@@ -780,6 +780,10 @@ pub struct Config {
     pub stamp_heading_font: Option<String>,
     pub stamp_heading_size: Option<f32>,
     pub stamp_heading_label: Option<String>,
+    pub stamp_heading_padding: Option<f32>,
+    pub page_vertical_alignment: Option<String>,
+    pub page_vertical_equal_spacing: Option<bool>,
+    pub stamp_caption_max_width_mm: Option<f32>,
     pub default_catalog_code: Option<String>,
     // Optional override: force a DPI to be used when converting pixels -> mm.
     // If present the generator will compute mm_per_pixel = 25.4 / dpi and
@@ -1076,7 +1080,7 @@ impl Config {
                 catalog_family_options: None,
             }),
             max_rows_per_page: Some(5),
-            max_page_vspace_mm: Some(10.0),
+            max_page_vspace_mm: Some(60.0),
             row_start_es_enabled: Some(true),
             row_start_es_font: Some("HN".to_string()),
             row_start_es_size: Some(6.0),
@@ -1163,6 +1167,10 @@ impl Config {
             stamp_heading_font: Some("HN".to_string()),
             stamp_heading_size: Some(6.0),
             stamp_heading_label: Some("auto".to_string()),
+            stamp_heading_padding: Some(2.5),
+            page_vertical_alignment: Some("center".to_string()),
+            page_vertical_equal_spacing: Some(true),
+            stamp_caption_max_width_mm: Some(45.0),
             default_catalog_code: Some("sg".to_string()),
             force_dpi: Some(96.0),
             sizing_mode: Some("fit_box".to_string()),
@@ -2327,6 +2335,24 @@ pub fn load_config(path: &str) -> Config {
                                 }
                                 if cfg.stamp_heading_label.is_none() {
                                     cfg.stamp_heading_label = defaults.stamp_heading_label;
+                                    has_missing = true;
+                                }
+                                if cfg.stamp_heading_padding.is_none() {
+                                    cfg.stamp_heading_padding = defaults.stamp_heading_padding;
+                                    has_missing = true;
+                                }
+                                if cfg.page_vertical_alignment.is_none() {
+                                    cfg.page_vertical_alignment = defaults.page_vertical_alignment;
+                                    has_missing = true;
+                                }
+                                if cfg.page_vertical_equal_spacing.is_none() {
+                                    cfg.page_vertical_equal_spacing =
+                                        defaults.page_vertical_equal_spacing;
+                                    has_missing = true;
+                                }
+                                if cfg.stamp_caption_max_width_mm.is_none() {
+                                    cfg.stamp_caption_max_width_mm =
+                                        defaults.stamp_caption_max_width_mm;
                                     has_missing = true;
                                 }
                                 if cfg.default_catalog_code.is_none() {

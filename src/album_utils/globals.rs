@@ -412,6 +412,8 @@ pub async fn write_globals<W: Write>(
     lines.push("#STAMP_BOXES_SIZE_ADJUST(-4.0)".to_string());
     lines.push("# To increase the border, e.g by 1mm use STAMP_BOXES_SIZE_ADJUST(2.0)".to_string());
     lines.push(format!("STAMP_BOXES_SIZE_ADJUST ({:.1})", stamp_box_adj));
+    let heading_pad = cfg.stamp_heading_padding.unwrap_or(2.5);
+    lines.push(format!("STAMP_HEADING_PADDING ({:.1})", heading_pad));
     // Emit each global line. Ensure we always insert a PAGE_START before any
     // PAGE_ command (PAGE_VSPACE, PAGE_TEXT_CENTRE, etc.) unless the last
     // emitted line was already a PAGE_START. This guarantees the generated

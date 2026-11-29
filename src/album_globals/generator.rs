@@ -258,29 +258,26 @@ fn pad_centre_body_for_side_columns(
     }
 
     let left_lines = count_nonempty_albumeasy_text_lines(left);
-    let right = format!("{}\n{}", right_first_line, right_second_line);
+    let right = format!(
+        "{}
+{}",
+        right_first_line, right_second_line
+    );
     let right_lines = count_nonempty_albumeasy_text_lines(&right);
     let side_lines = left_lines.max(right_lines);
-    // Only add padding if side columns wrap to multiple lines
-    // Add +1 safety margin only when there's actual wrapping to prevent overflow
-    let pad_lines = if side_lines > 1 {
-        side_lines.saturating_sub(1) + 1 // Base padding + 1 safety line
+
+    let full_content = if !top_block.trim().is_empty() && !body.trim().is_empty() {
+        format!("{}\n{}", top_block, body)
+    } else if !top_block.trim().is_empty() {
+        top_block.to_string()
     } else {
-        0 // No padding for single-line sides
+        body.to_string()
     };
 
-    if top_block.trim().is_empty() {
-        if pad_lines == 0 {
-            body.to_string()
-        } else {
-            format!("{}{}", "\\n".repeat(pad_lines), body)
-        }
-    } else if body.trim().is_empty() {
-        top_block.to_string()
-    } else if pad_lines == 0 {
-        format!("{}\\n{}", top_block, body)
+    if side_lines == 0 {
+        full_content
     } else {
-        format!("{}\\n{}{}", top_block, "\\n".repeat(pad_lines), body)
+        format!("{}{}", "\n".repeat(side_lines), full_content)
     }
 }
 
@@ -336,18 +333,24 @@ fn build_stamp_text(
     if !include_denomination {
         raw_left.clear();
     }
-    // Compute a conservative max chars for the left column from emit_width
+    let col_w = config
+        .stamp_caption_max_width_mm
+        .map(|v| v as f64)
+        .unwrap_or(45.0)
+        .max(emit_width);
+
+    // Compute a conservative max chars for the left column from column width
     let approx_char_width_mm_left = 2.6_f64;
     let padding_mm_left = 4.0_f64;
-    let avail_width_mm_left = if emit_width > padding_mm_left {
-        emit_width - padding_mm_left
+    let avail_width_mm_left = if col_w > padding_mm_left {
+        col_w - padding_mm_left
     } else {
-        emit_width
+        col_w
     };
     let mut chars_per_line_left =
-        (avail_width_mm_left / approx_char_width_mm_left / 2.5).floor() as usize; // left column is smaller portion
-    if chars_per_line_left < 4 {
-        chars_per_line_left = 4;
+        (avail_width_mm_left / approx_char_width_mm_left / 2.0).floor() as usize; // left column is smaller portion
+    if chars_per_line_left < 8 {
+        chars_per_line_left = 8;
     }
 
     let wrap_left = |s: &str, max_chars: usize| -> String {
@@ -416,16 +419,16 @@ fn build_stamp_text(
         String::new()
     };
 
-    // Simple wrapping: estimate characters per line from emit_width.
+    // Simple wrapping: estimate characters per line from column width.
     // Use an approximate character width (mm). This is heuristic but
     // prevents very long single-line descriptions from overwriting
     // neighboring fields. Leave short descriptions unchanged.
     let approx_char_width_mm = 2.2_f64; // base heuristic average char width
     let padding_mm = 4.0_f64; // horizontal padding to avoid tight wrap
-    let avail_width_mm = if emit_width > padding_mm {
-        emit_width - padding_mm
+    let avail_width_mm = if col_w > padding_mm {
+        col_w - padding_mm
     } else {
-        emit_width
+        col_w
     };
     // Wider-than-tall stamps can carry longer metadata lines safely,
     // while tall/narrow stamps should keep shorter lines.
@@ -527,7 +530,7 @@ fn build_stamp_text(
         }
     };
 
-    let wrapped_desc = wrap_description_words(&raw_description, (chars_per_line / 3).max(10));
+    let wrapped_desc = wrap_description_words(&raw_description, chars_per_line);
 
     // Get layout mode from config
     let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
@@ -902,6 +905,118 @@ fn stamp_content_height(
         + config.image_spacing_mm.unwrap_or(5.0) as f64
         + line_count as f64 * text_line_height
         + heading_lines as f64 * heading_line_height
+}
+
+fn stamp_content_width(
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    emit_width: f64,
+    emit_height: f64,
+) -> f64 {
+    let text = build_stamp_text(stamp, config, emit_width, emit_height);
+    let font = config
+        .row_start_es_font
+        .clone()
+        .unwrap_or_else(|| "HN".to_string());
+    let font_size = config.row_start_es_size.unwrap_or(6.0) as f64;
+
+    let measure = |t: &str| -> f64 {
+        let clean = t.replace("\\n", "\n");
+        if clean.trim().is_empty() {
+            return 0.0;
+        }
+        if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&font, font_size, &clean) {
+            m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max)
+        } else {
+            clean
+                .lines()
+                .map(|line| line.chars().count() as f64 * font_size * 0.5 * 25.4 / 72.0)
+                .fold(0.0, f64::max)
+        }
+    };
+
+    let mut max_w = emit_width;
+
+    let label = if config.include_catalog_numbers.unwrap_or(true) {
+        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+            config,
+            stamp.attrs.get("catalog_code").map(String::as_str),
+        )
+    } else {
+        String::new()
+    };
+    let number = stamp
+        .attrs
+        .get("catalog_number")
+        .or_else(|| stamp.attrs.get("scott_number"))
+        .or_else(|| stamp.attrs.get("sg_number"))
+        .map(String::as_str)
+        .unwrap_or("");
+    let sh_font = config
+        .stamp_heading_font
+        .clone()
+        .unwrap_or_else(|| "HN".to_string());
+    let sh_size = config.stamp_heading_size.unwrap_or(6.0) as f64;
+    let stamp_name = stamp.attrs.get("colnect_name").map(String::as_str);
+    let heading_perforation = stamp
+        .attrs
+        .get("colnect_perforation")
+        .or_else(|| stamp.attrs.get("perforation"))
+        .map(String::as_str);
+
+    if !label.is_empty()
+        && let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
+            &label,
+            number,
+            stamp_name,
+            heading_perforation,
+            config.include_perforation.unwrap_or(true),
+            emit_width,
+            sh_size as i32,
+        )
+    {
+        let clean_heading = heading.replace("\\n", "\n");
+        if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&sh_font, sh_size, &clean_heading)
+        {
+            let hw = m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max);
+            max_w = max_w.max(hw);
+        }
+    }
+
+    let mut heading_w = 0.0;
+    if !label.is_empty()
+        && let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
+            &label,
+            number,
+            stamp_name,
+            heading_perforation,
+            config.include_perforation.unwrap_or(true),
+            emit_width,
+            sh_size as i32,
+        )
+    {
+        let clean_heading = heading.replace("\\n", "\n");
+        if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&sh_font, sh_size, &clean_heading)
+        {
+            heading_w = m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max);
+        }
+    }
+
+    let centre_w = measure(&text.centre);
+    let left_w = measure(&text.left);
+    let right_w = measure(&text.right);
+
+    let extent_left = (emit_width / 2.0)
+        .max(centre_w / 2.0)
+        .max(heading_w / 2.0)
+        .max(emit_width / 2.0 + left_w);
+    let extent_right = (emit_width / 2.0)
+        .max(centre_w / 2.0)
+        .max(heading_w / 2.0)
+        .max(emit_width / 2.0 + right_w);
+    max_w = max_w.max(extent_left + extent_right);
+
+    max_w
 }
 
 /// Main entry point for AlbumEasy output generation.
@@ -1686,18 +1801,24 @@ where
                 .map(|s| {
                     let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
                     let emit_w = est_w + extra_width_mm + stamp_box_adjust;
-                    emit_w + margin
+                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                    let content_w = stamp_content_width(s, &config, emit_w, emit_h);
+                    content_w.max(emit_w) + margin
                 })
                 .sum();
             // If adding this stamp would exceed usable width or row has max stamps, start a new row before adding.
-            let new_stamp_footprint = est_width_mm + extra_width_mm + stamp_box_adjust;
+            let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust;
+            let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+            let content_w = stamp_content_width(&stamp, &config, emit_w, emit_h);
+            let new_stamp_footprint = content_w.max(emit_w);
             let new_stamp_total = new_stamp_footprint + margin;
-            if row.len() >= max_stamps_per_row || row_width + new_stamp_total > usable_width {
+            if row.len() >= max_stamps_per_row
+                || (!row.is_empty() && (row_width + new_stamp_total - margin > usable_width))
+            {
                 if !row.is_empty() {
                     stamp_rows.push(row);
                 }
                 row = Vec::new();
-                // row_width = 0.0;
             }
             row.push(stamp);
         }
@@ -2195,7 +2316,9 @@ where
                 for s in stamps_in_row.iter() {
                     let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
                     let emit_w = est_w + extra_width_mm + stamp_box_adjust_row;
-                    row_w += emit_w + margin;
+                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust_row;
+                    let content_w = stamp_content_width(s, &config, emit_w, emit_h);
+                    row_w += content_w.max(emit_w) + margin;
                 }
                 // The computed row_w currently includes a trailing margin; subtract one margin
                 // so row width represents the true occupied width.
@@ -2226,7 +2349,12 @@ where
                 total_row_height + row_start_total_height - series_gap) {
                 log::error!("Failed to write row height measurement: {}", error);
             }
-            let _ = crate::album_globals::generator_new::layout::emit_row_start(&mut output, RowSpacingMode::FS, &config);
+            let row_mode = if config.row_start_es_enabled.unwrap_or(true) {
+                RowSpacingMode::ES
+            } else {
+                RowSpacingMode::FS
+            };
+            let _ = crate::album_globals::generator_new::layout::emit_row_start(&mut output, row_mode, &config);
 
             // row start written (diagnostics suppressed)
             for stamp in stamps_in_row {

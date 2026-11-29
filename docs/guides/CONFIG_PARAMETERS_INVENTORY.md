@@ -369,6 +369,7 @@ AlbumEasy process itself. An unchanged pre-existing PDF is not accepted.
 | `stamp_heading_font` | String | "HN" | Font for stamp headings |
 | `stamp_heading_size` | f32 | 10.0 | Size for stamp headings |
 | `stamp_heading_label` | String | "auto" | Label prefix for stamp headings. Use `auto` to follow catalog family dynamically per stamp; set empty string to hide heading labels. |
+| `stamp_heading_padding` | f32 | 2.5 | Vertical padding between the bottom of heading text and the top frame of the stamp (mm) |
 | `stamp_heading_in_row_height` | bool | false | Legacy compatibility flag; visible headings are always measured |
 
 Generated stamp rows use `ROW_ALIGN_TOP` with `STAMP_HEADING_VA`, allowing

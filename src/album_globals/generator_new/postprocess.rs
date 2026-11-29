@@ -10,7 +10,7 @@ pub fn center_tmp_pages(
     config: &crate::config::Config,
     usable_height: f64,
 ) -> std::io::Result<()> {
-    let max_vspace = config.max_page_vspace_mm.unwrap_or(10.0).max(0.0) as f64;
+    let max_vspace = config.max_page_vspace_mm.unwrap_or(60.0).max(0.0) as f64;
     let content = std::fs::read_to_string(tmp_path)?;
     let mut output = Vec::new();
     let mut page = Vec::new();
@@ -56,9 +56,53 @@ fn center_page(
         .any(|line| line.starts_with("###") && line.contains("Flag"));
     let used = compute_page_used_height(&cleaned, config);
     let extra = (usable_height - used).max(0.0);
-    // Never round up into space that pagination reserved for the footer.
-    let top_gap = ((extra / 2.0).min(max_vspace) * 10.0).floor() / 10.0;
+
+    let alignment = config
+        .page_vertical_alignment
+        .as_deref()
+        .unwrap_or("center")
+        .to_lowercase();
+    let equal_spacing = config.page_vertical_equal_spacing.unwrap_or(true);
+
+    let (top_gap, row_gap) = if is_cover || rows == 0 || extra <= 0.0 {
+        (0.0, 0.0)
+    } else {
+        match alignment.as_str() {
+            "none" => (0.0, 0.0),
+            "top" => {
+                if equal_spacing && rows > 1 {
+                    let r_gap = ((extra / (rows as f64)).min(max_vspace) * 10.0).floor() / 10.0;
+                    (0.0, r_gap)
+                } else {
+                    (0.0, 0.0)
+                }
+            }
+            "bottom" => {
+                let t_gap = (extra.min(max_vspace) * 10.0).floor() / 10.0;
+                (t_gap, 0.0)
+            }
+            _ => {
+                if equal_spacing {
+                    let slot_gap =
+                        ((extra / ((rows + 1) as f64)).min(max_vspace) * 10.0).floor() / 10.0;
+                    (slot_gap, slot_gap)
+                } else {
+                    let t_gap = ((extra / 2.0).min(max_vspace) * 10.0).floor() / 10.0;
+                    (t_gap, 0.0)
+                }
+            }
+        }
+    };
+
+    let mut current_row_index = 0;
     for line in cleaned {
+        if line.starts_with("# ROW_HEIGHT ") {
+            if current_row_index > 0 && row_gap > 0.0 && !is_cover {
+                output.push(CENTERING_MARKER.to_string());
+                output.push(super::layout::format_page_vspace_mm(row_gap));
+            }
+            current_row_index += 1;
+        }
         output.push(line.to_string());
         if line.trim() == "PAGE_START" && rows > 0 && !is_cover && top_gap > 0.0 {
             output.push(CENTERING_MARKER.to_string());
@@ -102,7 +146,8 @@ mod tests {
             STAMP_ADD (24 28 \"test\" \"\" \"\" \"\")\nPAGE_VSPACE (4)\n\
             # ROW_HEIGHT mm=90.0\nROW_START_ES (HN 6 0.1 6)\n";
         std::fs::write(&path, original).expect("write output");
-        let config = crate::config::Config::with_defaults();
+        let mut config = crate::config::Config::with_defaults();
+        config.page_vertical_equal_spacing = Some(false);
         assert_eq!(
             compute_page_used_height(&original.lines().collect::<Vec<_>>(), &config),
             204.0
@@ -115,6 +160,24 @@ mod tests {
         }
         center_tmp_pages(&path, &config, 220.0).expect("repeat centering");
         assert_eq!(std::fs::read_to_string(&path).expect("read output"), once);
+    }
+
+    #[test]
+    fn equal_spacing_distributes_between_top_rows_and_bottom() {
+        let dir = tempfile::tempdir().expect("temporary output directory");
+        let path = dir.path().join("album.txt");
+        let original = "### Page 1 - Stamps ###\nPAGE_START\n# ROW_HEIGHT mm=95.0\n\
+            ROW_START_ES (HN 6 0.1 6)\nSTAMP_ADD (24 28 \"test\" \"\" \"\" \"\")\n\
+            # ROW_HEIGHT mm=90.0\nROW_START_ES (HN 6 0.1 6)\n";
+        std::fs::write(&path, original).expect("write output");
+        let mut config = crate::config::Config::with_defaults();
+        config.page_vertical_alignment = Some("center".to_string());
+        config.page_vertical_equal_spacing = Some(true);
+        // used = 185, usable = 200, extra = 15, rows = 2 => slots = 3 => gap = 5.0
+        center_tmp_pages(&path, &config, 200.0).expect("center pages");
+        let content = std::fs::read_to_string(&path).expect("read content");
+        let vspace_count = content.matches("PAGE_VSPACE (5)").count();
+        assert_eq!(vspace_count, 2); // 1 at PAGE_START, 1 before row 2
     }
 
     #[test]
