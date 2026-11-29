@@ -643,7 +643,7 @@ fn actual_decorative_pixels_and_transparency_match() -> Result<()> {
                 .decorative_border
                 .ok_or("edge layout")?;
             for (index, image) in border.edges.iter().enumerate() {
-                if name == "edge-mixed" && index == 3 {
+                if name == "edge-mixed" && index == 2 {
                     // This reference intentionally overlays body text on the top edge.
                     continue;
                 }

@@ -122,7 +122,7 @@ pub struct DecorativeLine {
 #[derive(Clone, Debug)]
 pub struct DecorativeBorderLayout {
     pub corners: Vec<DecorativeImageLayout>,
-    /// AlbumEasy emits vertical edges before bottom and top edges.
+    /// AlbumEasy emits vertical edges before top and bottom edges.
     pub edges: Vec<DecorativeImageLayout>,
     pub lines: Vec<DecorativeLine>,
     pub colour: NamedColour,
@@ -224,7 +224,7 @@ impl AlbumPagesDecorativeBorder {
                         "IMAGE_CORNER" => corner_name = Some(value.to_owned()),
                         "IMAGE_EDGE_LEFT" => edge_names[0] = Some(value.to_owned()),
                         "IMAGE_EDGE_RIGHT" => edge_names[1] = Some(value.to_owned()),
-                        "IMAGE_EDGE_BOTTOM" => edge_names[2] = Some(value.to_owned()),
+                        "IMAGE_EDGE_TOP" => edge_names[2] = Some(value.to_owned()),
                         _ => edge_names[3] = Some(value.to_owned()),
                     }
                 }
@@ -274,8 +274,8 @@ impl AlbumPagesDecorativeBorder {
             .zip([
                 "NativeDecorativeEdgeLeft",
                 "NativeDecorativeEdgeRight",
-                "NativeDecorativeEdgeBottom",
                 "NativeDecorativeEdgeTop",
+                "NativeDecorativeEdgeBottom",
             ])
             .enumerate()
         {
@@ -359,8 +359,8 @@ impl AlbumPagesDecorativeBorder {
             let resource_name = [
                 "NativeDecorativeEdgeLeft",
                 "NativeDecorativeEdgeRight",
-                "NativeDecorativeEdgeBottom",
                 "NativeDecorativeEdgeTop",
+                "NativeDecorativeEdgeBottom",
             ][index];
             edges.push(DecorativeImageLayout {
                 resource_name,
