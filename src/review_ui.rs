@@ -392,6 +392,8 @@ struct ReviewGeneratePdfRequest {
     #[serde(default)]
     open_pdf: bool,
     #[serde(default)]
+    sort_mode: Option<String>,
+    #[serde(default)]
     filters: crate::album_globals::selection::ColnectPdfFilters,
 }
 

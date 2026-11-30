@@ -3581,12 +3581,15 @@ async function generatePdfNowReview() {
     window.__reviewPdfRequestInFlight = true;
 
     try {
+        const sortSelect = document.getElementById('reviewPdfSortMode');
+        const sortMode = sortSelect ? sortSelect.value : (pdfSortMode || 'year_series_date_catalog');
         const res = await fetch('/generate-pdf-now', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 start_year: startYear,
                 end_year: endYear,
+                sort_mode: sortMode,
                 open_pdf: !!alwaysOpenPdfEl?.checked,
                 filters: reviewPdfFilters.getSelection()
             })

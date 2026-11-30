@@ -224,6 +224,10 @@ stamp_heading_label = "auto"
 stamp_heading_padding = 2.5
 # Maximum width allocated for wrapping stamp caption metadata lines (mm)
 stamp_caption_max_width_mm = 45.0
+# When true, adaptively widens caption text to keep a multi-row series on the same page
+keep_series_together_widen_captions = true
+# Order in which stamps are placed in albums and PDFs: "year_series_date_catalog", "catalog", "year_catalog", "series_catalog", "series_date_catalog", "rowid", "colnect_id"
+stamp_sort_order = "year_series_date_catalog"
 
 ###################################
 # Layout

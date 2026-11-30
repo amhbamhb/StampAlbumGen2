@@ -2949,28 +2949,30 @@ pub(super) fn serve_review_requests(
                 let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
                 tokio::task::block_in_place(|| {
                     tokio::runtime::Handle::current().block_on(
-                        crate::config::with_album_config_override_async(&album_dir, || async {
-                            if let Some(stamps) = prepared {
-                                crate::album_globals::generate_album_output_conn_with_prepared_pdf(
-                                    &input.conn,
-                                    &input.album_name,
-                                    req_start_year,
-                                    req_end_year,
-                                    Some(true),
-                                    stamps,
-                                )
-                                .await
-                            } else {
-                                crate::album_globals::generate_album_output_conn_with_pdf_override(
-                                    &input.conn,
-                                    &input.album_name,
-                                    None::<fn(usize)>,
-                                    req_start_year,
-                                    req_end_year,
-                                    Some(true),
-                                )
-                                .await
-                            }
+                        crate::config::with_sort_order_override_async(req.sort_mode.clone(), || {
+                            crate::config::with_album_config_override_async(&album_dir, || async {
+                                if let Some(stamps) = prepared {
+                                    crate::album_globals::generate_album_output_conn_with_prepared_pdf(
+                                        &input.conn,
+                                        &input.album_name,
+                                        req_start_year,
+                                        req_end_year,
+                                        Some(true),
+                                        stamps,
+                                    )
+                                    .await
+                                } else {
+                                    crate::album_globals::generate_album_output_conn_with_pdf_override(
+                                        &input.conn,
+                                        &input.album_name,
+                                        None::<fn(usize)>,
+                                        req_start_year,
+                                        req_end_year,
+                                        Some(true),
+                                    )
+                                    .await
+                                }
+                            })
                         }),
                     )
                 })

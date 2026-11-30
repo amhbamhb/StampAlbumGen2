@@ -1036,6 +1036,238 @@ where
         .await
 }
 
+fn parse_catalog_sort_key(raw: &str) -> (Option<i64>, String, String) {
+    let trimmed = raw.trim();
+    let mut end = 0usize;
+    for (idx, ch) in trimmed.char_indices() {
+        if ch.is_ascii_digit() {
+            end = idx + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    if end == 0 {
+        (
+            None,
+            trimmed.to_ascii_lowercase(),
+            trimmed.to_ascii_lowercase(),
+        )
+    } else {
+        let head = trimmed[..end].parse::<i64>().ok();
+        let tail = trimmed[end..].trim().to_ascii_lowercase();
+        (head, tail, trimmed.to_ascii_lowercase())
+    }
+}
+
+fn cmp_catalog_code(a: &Stamp, b: &Stamp) -> std::cmp::Ordering {
+    let a_code = a
+        .attrs
+        .get("catalog_number")
+        .or_else(|| a.attrs.get("sg_number"))
+        .or_else(|| a.attrs.get("scott_number"))
+        .map(|s| s.as_str())
+        .unwrap_or("");
+    let b_code = b
+        .attrs
+        .get("catalog_number")
+        .or_else(|| b.attrs.get("sg_number"))
+        .or_else(|| b.attrs.get("scott_number"))
+        .map(|s| s.as_str())
+        .unwrap_or("");
+    let (a_num, a_suffix, a_norm) = parse_catalog_sort_key(a_code);
+    let (b_num, b_suffix, b_norm) = parse_catalog_sort_key(b_code);
+    match (a_num, b_num) {
+        (Some(an), Some(bn)) => {
+            let num_cmp = an.cmp(&bn);
+            if num_cmp != std::cmp::Ordering::Equal {
+                return num_cmp;
+            }
+            let a_empty = a_suffix.is_empty();
+            let b_empty = b_suffix.is_empty();
+            if a_empty != b_empty {
+                return if a_empty {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Greater
+                };
+            }
+            a_suffix.cmp(&b_suffix).then_with(|| a_norm.cmp(&b_norm))
+        }
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => a_norm.cmp(&b_norm),
+    }
+}
+
+fn sort_stamps_by_mode(stamps: &mut [Stamp], mode: &str) {
+    let cmp_year = |a: &Stamp, b: &Stamp| -> std::cmp::Ordering {
+        let ay = a
+            .attrs
+            .get("year")
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .unwrap_or(0);
+        let by = b
+            .attrs
+            .get("year")
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .unwrap_or(0);
+        ay.cmp(&by)
+    };
+
+    let cmp_date = |a: &Stamp, b: &Stamp| -> std::cmp::Ordering {
+        let am = a
+            .attrs
+            .get("month_num")
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .unwrap_or(0);
+        let bm = b
+            .attrs
+            .get("month_num")
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .unwrap_or(0);
+        let month_cmp = am.cmp(&bm);
+        if month_cmp != std::cmp::Ordering::Equal {
+            return month_cmp;
+        }
+        let ad = parse_sort_day(a.attrs.get("day"));
+        let bd = parse_sort_day(b.attrs.get("day"));
+        ad.cmp(&bd)
+    };
+
+    let cmp_series = |a: &Stamp, b: &Stamp| -> std::cmp::Ordering {
+        let aser = a
+            .attrs
+            .get("series")
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let bser = b
+            .attrs
+            .get("series")
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        aser.cmp(&bser)
+    };
+
+    let cmp_colnect_id = |a: &Stamp, b: &Stamp| -> std::cmp::Ordering {
+        let acid = a
+            .attrs
+            .get("colnect_id")
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let bcid = b
+            .attrs
+            .get("colnect_id")
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        acid.cmp(&bcid)
+    };
+
+    let cmp_rowid = |a: &Stamp, b: &Stamp| -> std::cmp::Ordering {
+        let ar = a
+            .attrs
+            .get("rowid")
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+        let br = b
+            .attrs
+            .get("rowid")
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+        ar.cmp(&br)
+    };
+
+    stamps.sort_by(|a, b| {
+        match mode {
+            "rowid" => {
+                let r = cmp_rowid(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    r
+                } else {
+                    cmp_catalog_code(a, b)
+                }
+            }
+            "colnect_id" => {
+                let r = cmp_colnect_id(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    r
+                } else {
+                    cmp_catalog_code(a, b)
+                }
+            }
+            "catalog" => {
+                let r = cmp_catalog_code(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    r
+                } else {
+                    cmp_rowid(a, b)
+                }
+            }
+            "year_catalog" => {
+                let r = cmp_year(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    return r;
+                }
+                let r = cmp_catalog_code(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    r
+                } else {
+                    cmp_rowid(a, b)
+                }
+            }
+            "series_catalog" => {
+                let r = cmp_series(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    return r;
+                }
+                let r = cmp_catalog_code(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    r
+                } else {
+                    cmp_rowid(a, b)
+                }
+            }
+            "series_date_catalog" => {
+                let r = cmp_series(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    return r;
+                }
+                let r = cmp_date(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    return r;
+                }
+                let r = cmp_catalog_code(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    r
+                } else {
+                    cmp_rowid(a, b)
+                }
+            }
+            _ => {
+                // "year_series_date_catalog" (default)
+                let r = cmp_year(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    return r;
+                }
+                let r = cmp_series(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    return r;
+                }
+                let r = cmp_date(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    return r;
+                }
+                let r = cmp_catalog_code(a, b);
+                if r != std::cmp::Ordering::Equal {
+                    r
+                } else {
+                    cmp_rowid(a, b)
+                }
+            }
+        }
+    });
+}
+
 pub(crate) async fn generate_album_output_conn_prepared<F>(
     conn: &Connection,
     album_name: &str,
@@ -1387,91 +1619,13 @@ where
         if prepared.is_some() && stamps_vec.is_empty() {
             return;
         }
-        // Re-sort by year + issue date + catalog number right before layout emission so
-        // updates applied in Review UI are reflected in final PDF order.
-        let parse_catalog_key = |raw: &str| {
-            let trimmed = raw.trim();
-            let mut end = 0usize;
-            for (idx, ch) in trimmed.char_indices() {
-                if ch.is_ascii_digit() {
-                    end = idx + ch.len_utf8();
-                } else {
-                    break;
-                }
-            }
-
-            if end == 0 {
-                (None, trimmed.to_ascii_lowercase(), trimmed.to_ascii_lowercase())
-            } else {
-                let head = trimmed[..end].parse::<i64>().ok();
-                let tail = trimmed[end..].trim().to_ascii_lowercase();
-                (head, tail, trimmed.to_ascii_lowercase())
-            }
-        };
-        stamps_vec.sort_by(|a, b| {
-            let ay = a
-                .attrs
-                .get("year")
-                .and_then(|v| v.trim().parse::<i32>().ok())
-                .unwrap_or(0);
-            let by = b
-                .attrs
-                .get("year")
-                .and_then(|v| v.trim().parse::<i32>().ok())
-                .unwrap_or(0);
-            let year_cmp = ay.cmp(&by);
-            if year_cmp != std::cmp::Ordering::Equal {
-                return year_cmp;
-            }
-
-            let am = a
-                .attrs
-                .get("month_num")
-                .and_then(|v| v.trim().parse::<i32>().ok())
-                .unwrap_or(0);
-            let bm = b
-                .attrs
-                .get("month_num")
-                .and_then(|v| v.trim().parse::<i32>().ok())
-                .unwrap_or(0);
-            let month_cmp = am.cmp(&bm);
-            if month_cmp != std::cmp::Ordering::Equal {
-                return month_cmp;
-            }
-
-            let ad = parse_sort_day(a.attrs.get("day"));
-            let bd = parse_sort_day(b.attrs.get("day"));
-            let day_cmp = ad.cmp(&bd);
-            if day_cmp != std::cmp::Ordering::Equal {
-                return day_cmp;
-            }
-
-            let a_code = a.attrs.get("sg_number").map(|s| s.as_str()).unwrap_or("");
-            let b_code = b.attrs.get("sg_number").map(|s| s.as_str()).unwrap_or("");
-            let (a_num, a_suffix, a_norm) = parse_catalog_key(a_code);
-            let (b_num, b_suffix, b_norm) = parse_catalog_key(b_code);
-            match (a_num, b_num) {
-                (Some(an), Some(bn)) => {
-                    let num_cmp = an.cmp(&bn);
-                    if num_cmp != std::cmp::Ordering::Equal {
-                        return num_cmp;
-                    }
-                    let a_empty = a_suffix.is_empty();
-                    let b_empty = b_suffix.is_empty();
-                    if a_empty != b_empty {
-                        return if a_empty {
-                            std::cmp::Ordering::Less
-                        } else {
-                            std::cmp::Ordering::Greater
-                        };
-                    }
-                    a_suffix.cmp(&b_suffix).then_with(|| a_norm.cmp(&b_norm))
-                }
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a_norm.cmp(&b_norm),
-            }
-        });
+        // Re-sort stamps according to configured or requested sort order.
+        let effective_sort_mode = config
+            .stamp_sort_order
+            .as_deref()
+            .or(config.review_ui.as_ref().and_then(|r| r.default_sort_mode.as_deref()))
+            .unwrap_or("year_series_date_catalog");
+        sort_stamps_by_mode(&mut stamps_vec, effective_sort_mode);
         // Group stamps into rows (configurable max stamps per row). For rich
         // inline metadata, use a more conservative per-row cap to keep text
         // readable and avoid visual crowding in PDF output.
@@ -1495,8 +1649,6 @@ where
         } else {
             configured_max
         };
-        let mut stamp_rows: Vec<Vec<Stamp>> = Vec::new();
-        let mut row: Vec<Stamp> = Vec::new();
         // Compute a series-average estimated size (mm) from available images in this series.
         // This helps placeholders and missing-image stamps adopt the same size as their
         // series peers instead of falling back to the global reference size.
@@ -1770,61 +1922,114 @@ where
         }
 
         // Now perform layout using the finalized est_* values for REGULAR stamps
-        // let mut row_width = 0.0;
-        for stamp in deduped_regular_stamps.into_iter() {
-            let image_path = stamp.image_path.trim();
-            let _full_image_path = crate::file_utils::resolve_album_image_path(album_name, image_path)
-                .to_string_lossy()
-                .to_string();
-            // Use the est_width_mm precomputed in the pre-pass (should always be present)
-            let est_width_mm = stamp.est_width_mm.unwrap_or(reference_width_mm);
-            let _est_height_mm = stamp.est_height_mm.unwrap_or(reference_height_mm );
-            // Horizontal spacing between stamps (mm). Use packing horizontal safety
-            // config so users can tune how tightly stamps are packed horizontally.
-            let margin = config.packing_horizontal_safety_mm.unwrap_or(5.0) as f64;
-            // Page width and left/right margins come from config when present
-            let page_width = config.album_page_width_mm.unwrap_or(216.0) as f64; // default US Letter
-            let left_margin = config.page_left_margin_mm.unwrap_or(10.0) as f64;
-            let right_margin = config.page_right_margin_mm.unwrap_or(10.0) as f64;
-            // Subtract album pages horizontal spacing if configured (keeps conservative usable width)
-            let pages_spacing_h = config.album_pages_spacing_h.unwrap_or(0.0) as f64;
-            let usable_width = page_width
-                - left_margin
-                - right_margin
-                - pages_spacing_h
-                - (border_outer + border_inner1 + border_inner2 + border_spacing);
-            // Accumulate row width as stamps are added. In `separate_rows`
-            // mode we pack by the detail-box footprint so metadata boxes do
-            // not overlap even when stamp images themselves are narrow.
-            let row_width: f64 = row
-                .iter()
-                .map(|s| {
-                    let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
-                    let emit_w = est_w + extra_width_mm + stamp_box_adjust;
-                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
-                    let content_w = stamp_content_width(s, &config, emit_w, emit_h);
-                    content_w.max(emit_w) + margin
-                })
-                .sum();
-            // If adding this stamp would exceed usable width or row has max stamps, start a new row before adding.
-            let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust;
-            let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
-            let content_w = stamp_content_width(&stamp, &config, emit_w, emit_h);
-            let new_stamp_footprint = content_w.max(emit_w);
-            let new_stamp_total = new_stamp_footprint + margin;
-            if row.len() >= max_stamps_per_row
-                || (!row.is_empty() && (row_width + new_stamp_total - margin > usable_width))
-            {
-                if !row.is_empty() {
-                    stamp_rows.push(row);
+        let mut series_config = config.clone();
+        let keep_together = series_config.keep_series_together_widen_captions.unwrap_or(true);
+
+        let margin = series_config.packing_horizontal_safety_mm.unwrap_or(5.0) as f64;
+        let page_width = series_config.album_page_width_mm.unwrap_or(216.0) as f64;
+        let left_margin = series_config.page_left_margin_mm.unwrap_or(10.0) as f64;
+        let right_margin = series_config.page_right_margin_mm.unwrap_or(10.0) as f64;
+        let pages_spacing_h = series_config.album_pages_spacing_h.unwrap_or(0.0) as f64;
+        let usable_width = page_width
+            - left_margin
+            - right_margin
+            - pages_spacing_h
+            - (border_outer + border_inner1 + border_inner2 + border_spacing);
+
+        let partition_into_rows = |stamps: &[Stamp], cfg: &crate::config::Config| -> (Vec<Vec<Stamp>>, bool) {
+            let mut rows: Vec<Vec<Stamp>> = Vec::new();
+            let mut cur_row: Vec<Stamp> = Vec::new();
+            for stamp in stamps {
+                let est_width_mm = stamp.est_width_mm.unwrap_or(reference_width_mm);
+                let row_width: f64 = cur_row
+                    .iter()
+                    .map(|s| {
+                        let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
+                        let emit_w = est_w + extra_width_mm + stamp_box_adjust;
+                        let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                        let content_w = stamp_content_width(s, cfg, emit_w, emit_h);
+                        content_w.max(emit_w) + margin
+                    })
+                    .sum();
+                let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust;
+                let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                let content_w = stamp_content_width(stamp, cfg, emit_w, emit_h);
+                let new_stamp_footprint = content_w.max(emit_w);
+                let new_stamp_total = new_stamp_footprint + margin;
+                if cur_row.len() >= max_stamps_per_row
+                    || (!cur_row.is_empty() && (row_width + new_stamp_total - margin > usable_width))
+                {
+                    if !cur_row.is_empty() {
+                        rows.push(cur_row);
+                    }
+                    cur_row = Vec::new();
                 }
-                row = Vec::new();
+                cur_row.push(stamp.clone());
             }
-            row.push(stamp);
+            if !cur_row.is_empty() {
+                rows.push(cur_row);
+            }
+            let mut all_fit = true;
+            for r in &rows {
+                let mut rw = 0.0;
+                for s in r {
+                    let emit_w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust;
+                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                    let cw = stamp_content_width(s, cfg, emit_w, emit_h);
+                    rw += cw.max(emit_w) + margin;
+                }
+                if rw - margin > usable_width {
+                    all_fit = false;
+                }
+            }
+            (rows, all_fit)
+        };
+
+        let calc_series_total_h = |rows: &[Vec<Stamp>], cfg: &crate::config::Config| -> f64 {
+            let mut total_h = 25.0;
+            let vertical_safety = cfg
+                .packing_vertical_safety_mm
+                .unwrap_or(cfg_defaults.packing_vertical_safety_mm.unwrap()) as f64;
+            let row_start_es_h = cfg
+                .row_start_es_vspace
+                .unwrap_or(cfg_defaults.row_start_es_vspace.unwrap()) as f64;
+            for (idx, r) in rows.iter().enumerate() {
+                let mut max_rh = 0.0f64;
+                for s in r {
+                    let w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust;
+                    let h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                    max_rh = max_rh.max(stamp_content_height(s, cfg, w, h));
+                }
+                let gap = if idx > 0 { cfg.series_row_gap_mm.unwrap_or(0.0).max(0.0) as f64 } else { 0.0 };
+                total_h += max_rh + row_font_spacing + vertical_safety + gap + row_start_es_h;
+            }
+            total_h
+        };
+
+        let (mut stamp_rows, _) = partition_into_rows(&deduped_regular_stamps, &series_config);
+        if keep_together && stamp_rows.len() > 1 {
+            let initial_h = calc_series_total_h(&stamp_rows, &series_config);
+            if initial_h > effective_usable {
+                let base_w = series_config.stamp_caption_max_width_mm.unwrap_or(45.0) as f64;
+                for candidate_w in [50.0, 55.0, 60.0, 65.0, 70.0] {
+                    if candidate_w <= base_w {
+                        continue;
+                    }
+                    let mut trial_cfg = series_config.clone();
+                    trial_cfg.stamp_caption_max_width_mm = Some(candidate_w as f32);
+                    let (widened_rows, fits_width) = partition_into_rows(&deduped_regular_stamps, &trial_cfg);
+                    if fits_width && widened_rows.len() <= stamp_rows.len() {
+                        let widened_h = calc_series_total_h(&widened_rows, &trial_cfg);
+                        if widened_h <= effective_usable {
+                            series_config.stamp_caption_max_width_mm = Some(candidate_w as f32);
+                            stamp_rows = widened_rows;
+                            break;
+                        }
+                    }
+                }
+            }
         }
-        if !row.is_empty() {
-            stamp_rows.push(row);
-        }
+        let config = series_config;
 
         let mut header_written = false;
         // Buffer header lines so we only write them when we actually emit

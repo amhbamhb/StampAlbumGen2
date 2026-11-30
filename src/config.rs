@@ -25,6 +25,7 @@ const EMBEDDED_PDF_HELP: &[u8] = include_bytes!("../StampAlbumGenerator2HelpManu
 
 thread_local! {
     static SCOPED_ALBUM_CONFIG_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static SCOPED_STAMP_SORT_ORDER: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 pub fn embedded_config_template() -> &'static str {
@@ -784,6 +785,8 @@ pub struct Config {
     pub page_vertical_alignment: Option<String>,
     pub page_vertical_equal_spacing: Option<bool>,
     pub stamp_caption_max_width_mm: Option<f32>,
+    pub keep_series_together_widen_captions: Option<bool>,
+    pub stamp_sort_order: Option<String>,
     pub default_catalog_code: Option<String>,
     // Optional override: force a DPI to be used when converting pixels -> mm.
     // If present the generator will compute mm_per_pixel = 25.4 / dpi and
@@ -1171,6 +1174,8 @@ impl Config {
             page_vertical_alignment: Some("center".to_string()),
             page_vertical_equal_spacing: Some(true),
             stamp_caption_max_width_mm: Some(45.0),
+            keep_series_together_widen_captions: Some(true),
+            stamp_sort_order: Some("year_series_date_catalog".to_string()),
             default_catalog_code: Some("sg".to_string()),
             force_dpi: Some(96.0),
             sizing_mode: Some("fit_box".to_string()),
@@ -2350,6 +2355,15 @@ pub fn load_config(path: &str) -> Config {
                                         defaults.page_vertical_equal_spacing;
                                     has_missing = true;
                                 }
+                                if cfg.keep_series_together_widen_captions.is_none() {
+                                    cfg.keep_series_together_widen_captions =
+                                        defaults.keep_series_together_widen_captions;
+                                    has_missing = true;
+                                }
+                                if cfg.stamp_sort_order.is_none() {
+                                    cfg.stamp_sort_order = defaults.stamp_sort_order;
+                                    has_missing = true;
+                                }
                                 if cfg.stamp_caption_max_width_mm.is_none() {
                                     cfg.stamp_caption_max_width_mm =
                                         defaults.stamp_caption_max_width_mm;
@@ -2643,12 +2657,36 @@ where
     result
 }
 
+pub fn with_sort_order_override<R>(sort_order: Option<String>, f: impl FnOnce() -> R) -> R {
+    let previous = SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(sort_order));
+    let result = f();
+    SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(previous));
+    result
+}
+
+pub async fn with_sort_order_override_async<R, Fut>(
+    sort_order: Option<String>,
+    f: impl FnOnce() -> Fut,
+) -> R
+where
+    Fut: std::future::Future<Output = R>,
+{
+    let previous = SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(sort_order));
+    let result = f().await;
+    SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(previous));
+    result
+}
+
 pub fn load_effective_config(path: &str) -> Config {
     let album_dir = SCOPED_ALBUM_CONFIG_DIR.with(|slot| slot.borrow().clone());
-    match album_dir {
+    let mut config = match album_dir {
         Some(album_dir) => load_config_with_override(path, &album_dir),
         None => load_config(path),
+    };
+    if let Some(sort_order) = SCOPED_STAMP_SORT_ORDER.with(|slot| slot.borrow().clone()) {
+        config.stamp_sort_order = Some(sort_order);
     }
+    config
 }
 
 use std::collections::HashMap;

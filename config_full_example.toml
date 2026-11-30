@@ -103,6 +103,8 @@ stamp_heading_size = 10
 stamp_heading_label = "auto"
 stamp_heading_padding = 2.5
 stamp_caption_max_width_mm = 45.0
+keep_series_together_widen_captions = true
+stamp_sort_order = "year_series_date_catalog"
 
 # --- Grouped range handling ---
 expand_grouped_ranges = "placeholders"

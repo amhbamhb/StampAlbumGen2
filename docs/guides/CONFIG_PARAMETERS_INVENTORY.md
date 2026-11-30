@@ -564,6 +564,16 @@ The `[header_formatting]` section can contain parameters that may override top-l
 - [ ] `album_page_width_mm` / `album_page_height_mm` - Page layout
 - [ ] `row_start_es_enabled` - Controls ROW_START_ES generation
 
+### Page Layout & Stamp Layout Configuration
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `page_vertical_alignment` | `String` | `"center"` | Vertical positioning of album content inside the printable frame (`"center"`, `"top"`, `"bottom"`, or `"none"`). |
+| `page_vertical_equal_spacing` | `bool` | `true` | When centering content vertically, distributes unused vertical page space equally between header, inter-row gaps, and bottom padding. |
+| `stamp_caption_max_width_mm` | `f32` | `45.0` | Maximum column width in millimetres for wrapping stamp metadata and descriptions below stamps. |
+| `keep_series_together_widen_captions` | `bool` | `true` | When a multi-row series would otherwise overflow onto a second page due to tall description text, adaptively widens captions (50–70mm) to reduce line wrapping height and keep all rows together on a single page. |
+| `stamp_sort_order` | `String` | `"year_series_date_catalog"` | Sort mode for stamps in PDF and AlbumEasy generation. Options: `year_series_date_catalog`, `catalog`, `year_catalog`, `series_catalog`, `series_date_catalog`, `rowid`, `colnect_id`. |
+
 ### Updates Configuration
 
 | Parameter | Type | Default | Description |
