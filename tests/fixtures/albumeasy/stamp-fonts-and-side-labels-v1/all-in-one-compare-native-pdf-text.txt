@@ -1,0 +1,266 @@
+STAMP FONTS & SIDE LABELS SHOWCASE
+
+UNITED STATES - LIBERTY ISSUE
+Helvetica Bold 9pt
+
+HN 7.5pt
+
+HS 8pt
+
+1/2c Benjamin Franklin
+Helvetica Normal 6pt caption
+Perf 11 x 10 1/2
+
+1c Washington
+Helvetica Italic 6pt
+Typography Demo
+
+2c Jefferson
+Helvetica Bold Italic 5pt
+Compact Spec
+
+Times Bold 9pt
+
+Times Roman 8pt
+
+TS 8pt
+
+1c Washington
+Times Roman 6pt
+Classic Serif Tone
+
+2 1/2c Bunker Hill
+Times Italic 7pt caption font
+Boston Historical Landmark
+
+2c Jefferson
+Times Bold Italic 6pt
+Serif Emphasis
+
+Courier Bold 8.5pt
+
+CN 7pt
+
+CS 7.5pt
+
+1/2c Franklin
+Courier Monospace 6pt
+Philatelic Data Field
+
+1c Washington
+Courier Oblique 6pt
+Technical Table
+
+2c Jefferson
+Courier Bold Oblique 5.5pt
+Catalog Record
+
+Page 1 of 6
+
+STAMP FONTS & SIDE LABELS SHOWCASE
+
+UNITED STATES - LIBERTY ISSUE
+Named: DarkRed
+
+ForestGreen
+
+RoyalBlue
+
+1/2c Franklin
+Named SVG Palette
+Navy, ForestGreen, DarkRed
+
+1c Washington
+Color: Green
+
+2c Jefferson
+Color: Carmine
+
+#1B365D
+
+#B22222
+
+DarkSlateGray
+
+1c Washington
+Hex: #1B365D
+
+2 1/2c Bunker Hill
+Hex: #B22222
+Firebrick Red Tone
+
+2c Jefferson
+Shorthand: #F80
+
+Purple (#800080)
+
+DarkOrange
+
+SteelBlue
+
+1/2c Franklin
+Rich Purple Palette
+Regal Commemorative
+
+1c Washington
+Dark Goldenrod Accent
+
+2c Jefferson
+Steel Blue Hue
+
+Page 2 of 6
+
+STAMP FONTS & SIDE LABELS SHOWCASE
+
+UNITED STATES - LIBERTY ISSUE
+
+Catalog: SG 1125a
+Denomination: 1/2c
+Printing: Typography
+
+Series: Liberty
+Issued: 1954
+Color: Green
+
+1/2c Benjamin Franklin
+Perf 11 x 10 1/2
+
+1c Washington
+
+Battle of Bunker Hill
+Boston Historic Site
+Rotary Press 1959
+
+SG 1137b | 2c
+Thomas Jefferson
+Monticello Author
+
+2 1/2c Bunker Hill Monument
+
+2c Thomas Jefferson
+
+Page 3 of 6
+
+STAMP FONTS & SIDE LABELS SHOWCASE
+
+UNITED STATES - LIBERTY ISSUE
+
+First US President
+Patriot & Commander
+Chickering Engraving
+
+Statesman & Scientist
+Postmaster General
+Typography Printing
+
+1c Washington
+
+1/2c Benjamin Franklin
+Perf 11 x 10 1/2
+
+Revolutionary Battle
+Charlestown Obelisk
+Dedicated 1843
+
+Declaration Author
+Third US President
+Monticello Residence
+
+2c Thomas Jefferson
+
+2 1/2c Bunker Hill Monument
+
+Page 4 of 6
+
+STAMP FONTS & SIDE LABELS SHOWCASE
+
+UNITED STATES - LIBERTY ISSUE
+
+Catalog: SG 1137a
+Face Value: 1c
+Color: Deep Green
+
+First US President
+Continental Army
+Father of His Country
+
+Catalog: SG 1137b
+Face Value: 2c
+Color: Carmine Rose
+
+1c Washington
+
+Declaration Author
+Third US President
+Monticello Architect
+
+2c Thomas Jefferson
+
+SG 1125a | 1/2c
+Perf: 11 x 10.5
+Electric Eye
+
+Poor Richard
+Diplomat in Paris
+Philosopher
+
+1/2c Benjamin Franklin
+Definitive Series
+
+SG 1148a | 2 1/2c
+Issued: 1959
+Rotary Press
+
+Battle of Bunker Hill
+June 17, 1775
+New England Valor
+
+2 1/2c Bunker Hill Monument
+
+Page 5 of 6
+
+STAMP FONTS & SIDE LABELS SHOWCASE
+
+UNITED STATES - LIBERTY ISSUE
+
+Narrow wrap test wraps
+cleanly across lines
+
+Second label demonstrates
+right wrap constraint
+
+Compact side layout fits narrow
+margins
+
+1c Washington
+16mm Narrow Wrap
+
+Strict line limit prevents vertical
+bleed
+
+2c Jefferson
+16mm Narrow Wrap
+
+Medium wrap width allows
+comprehensive text
+Ideal for catalog codes and
+condition notes
+
+Right label carries historical
+annotations
+Printed by Bureau of Engraving
+and Printing
+
+1/2c Benjamin Franklin
+24mm Medium Wrap
+
+Wide wrap keeps text on two lines
+
+Bunker Hill monument obelisk Boston
+
+2 1/2c Bunker Hill
+30mm Wide Wrap
+
+Page 6 of 6
+
+

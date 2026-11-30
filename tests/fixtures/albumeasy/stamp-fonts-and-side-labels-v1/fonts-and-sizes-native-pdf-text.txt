@@ -1,0 +1,58 @@
+TYPOGRAPHY BENCHMARK | FONT FAMILIES & SCALES
+
+UNITED STATES - LIBERTY ISSUE
+Helvetica Bold 9pt
+
+HN 7.5pt
+
+HS 8pt
+
+1/2c Benjamin Franklin
+Helvetica Normal 6pt caption
+Perf 11 x 10 1/2
+
+1c Washington
+Helvetica Italic 6pt
+Typography Demo
+
+2c Jefferson
+Helvetica Bold Italic 5pt
+Compact Spec
+
+Times Bold 9pt
+
+Times Roman 8pt
+
+TS 8pt
+
+1c Washington
+Times Roman 6pt
+Classic Serif Tone
+
+2 1/2c Bunker Hill
+Times Italic 7pt caption font
+Boston Historical Landmark
+
+2c Jefferson
+Times Bold Italic 6pt
+Serif Emphasis
+
+Courier Bold 8.5pt
+
+CN 7pt
+
+CS 7.5pt
+
+1/2c Franklin
+Courier Monospace 6pt
+Philatelic Data Field
+
+1c Washington
+Courier Oblique 6pt
+Technical Table
+
+2c Jefferson
+Courier Bold Oblique 5.5pt
+Catalog Record
+
+

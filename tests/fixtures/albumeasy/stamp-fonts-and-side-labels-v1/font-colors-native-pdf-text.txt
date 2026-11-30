@@ -1,0 +1,52 @@
+COLOR MODELS BENCHMARK | SVG NAMES, HEX & RGB
+
+UNITED STATES - LIBERTY ISSUE
+Named: DarkRed
+
+ForestGreen
+
+RoyalBlue
+
+1/2c Franklin
+Named SVG Palette
+Navy, ForestGreen, DarkRed
+
+1c Washington
+Color: Green
+
+2c Jefferson
+Color: Carmine
+
+#1B365D
+
+#B22222
+
+DarkSlateGray
+
+1c Washington
+Hex: #1B365D
+
+2 1/2c Bunker Hill
+Hex: #B22222
+Firebrick Red Tone
+
+2c Jefferson
+Shorthand: #F80
+
+Purple (#800080)
+
+DarkOrange
+
+SteelBlue
+
+1/2c Franklin
+Rich Purple Palette
+Regal Commemorative
+
+1c Washington
+Dark Goldenrod Accent
+
+2c Jefferson
+Steel Blue Hue
+
+

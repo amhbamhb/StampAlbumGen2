@@ -1,0 +1,29 @@
+# Explicit proof settings for stamp-fonts-and-side-labels-v1
+album_page_width_mm = 215.9
+album_page_height_mm = 279.4
+page_left_margin_mm = 12.0
+page_right_margin_mm = 12.0
+page_top_margin_mm = 12.0
+page_bottom_margin_mm = 12.0
+album_pages_spacing_h = 4.0
+album_pages_spacing_v = 10.0
+page_border_outer = 0.5
+page_border_inner1 = 0.1
+page_border_inner2 = 0.0
+page_border_spacing = 2.0
+color_album_border = "navy"
+
+[native_pdf.proof]
+page_count = 1
+guide_enabled = false
+guide_width_mm = 0.1
+guide_colour = "grey"
+
+[native_pdf.stamp_image_side_labels]
+font_size_pt = 4.0
+wrap_width_mm = 22.0
+minimum_wrap_width_mm = 5.0
+maximum_wrap_width_mm = 50.0
+max_lines = 8
+minimum_max_lines = 1
+maximum_max_lines = 32

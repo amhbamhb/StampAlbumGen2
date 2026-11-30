@@ -1,0 +1,47 @@
+# Native typography test: color models and palettes
+STAMPALBUM 1
+
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12 12 12 12)
+ALBUM_PAGES_SPACING (4 12)
+ALBUM_PAGES_BORDER (0.5 0.1 0 2)
+COLOUR_ALBUM_BORDER (#1B365D)
+NATIVE_PAGE_HEADER (HN 9 C "COLOR MODELS BENCHMARK | SVG NAMES, HEX & RGB" 0 0 #1B365D)
+NATIVE_PAGE_TITLE (TB 16 "UNITED STATES - LIBERTY ISSUE" 4 crimson)
+NATIVE_ROW_ALIGNMENT (center)
+NATIVE_STAMP_FRAME (0.25 #1B365D 6)
+NATIVE_STAMP_TEXT_POLICY (wrap_to_frame percent 100 0 0 1.5)
+NATIVE_STAMP_HEADING_PADDING (1.5)
+
+# Row 1: SVG Named Colors
+NATIVE_STAMP_IMAGE_POLICY (millimetres 0.7 0.7 false fit colour show)
+STAMP_IMAGE ("images/us-150.png" 52 29 0.05078125 "HN" 6 "1/2c Franklin\nNamed SVG Palette\nNavy, ForestGreen, DarkRed")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "Named: DarkRed" 0 0 darkred)
+
+STAMP_IMAGE ("images/us-151.png" 26 29 0.0534979424 "HN" 6 "1c Washington\nColor: Green")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "ForestGreen" 0 0 forestgreen)
+
+STAMP_IMAGE ("images/us-152.png" 26 29 0.052 "HN" 6 "2c Jefferson\nColor: Carmine")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "RoyalBlue" 0 0 royalblue)
+NATIVE_ROW_BREAK ()
+
+# Row 2: Hex Colors (#RRGGBB and 3-digit shorthand)
+STAMP_IMAGE ("images/us-151.png" 26 29 0.0534979424 "HN" 6 "1c Washington\nHex: #1B365D")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "#1B365D" 0 0 #1B365D)
+
+STAMP_IMAGE ("images/us-156.png" 52 29 0.0506822612 "HN" 6 "2 1/2c Bunker Hill\nHex: #B22222\nFirebrick Red Tone")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "#B22222" 0 0 #B22222)
+
+STAMP_IMAGE ("images/us-152.png" 26 29 0.052 "HN" 6 "2c Jefferson\nShorthand: #F80")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "DarkSlateGray" 0 0 darkslategray)
+NATIVE_ROW_BREAK ()
+
+# Row 3: Functional RGB and Thematic Palettes
+STAMP_IMAGE ("images/us-150.png" 52 29 0.05078125 "HN" 6 "1/2c Franklin\nRich Purple Palette\nRegal Commemorative")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "Purple (#800080)" 0 0 purple)
+
+STAMP_IMAGE ("images/us-151.png" 26 29 0.0534979424 "HN" 6 "1c Washington\nDark Goldenrod Accent")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "DarkOrange" 0 0 darkorange)
+
+STAMP_IMAGE ("images/us-152.png" 26 29 0.052 "HN" 6 "2c Jefferson\nSteel Blue Hue")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "SteelBlue" 0 0 steelblue)

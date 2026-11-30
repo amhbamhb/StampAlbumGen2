@@ -1,0 +1,23 @@
+# Raw AlbumEasy compatible wrapping representation
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12 12 12 12)
+ALBUM_PAGES_SPACING (4 10)
+ALBUM_PAGES_BORDER (0.5 0.1 0 2)
+COLOUR_ALBUM_BORDER (navy)
+ALBUM_PAGES_HEADER (HN 9 C "STAMP SIDE LABELS | WRAPPING & LINE LIMITS")
+PAGE_START
+PAGE_VSPACE (4.0)
+PAGE_TEXT_CENTRE (TB 16 "UNITED STATES - LIBERTY ISSUE" 6.0)
+
+# Row 1: Narrow wrap width (16mm) constraint
+ROW_START_FS (HN 6 4 10)
+STAMP_ADD_IMG (26 29 "images/us-151.png" "" "1c Washington\nNarrow 16mm wrap constraint\nRight wrap boundary test" "")
+STAMP_ADD_IMG (26 29 "images/us-152.png" "" "2c Jefferson\nCompact layout margins\nStrict line limit test" "")
+
+# Row 2: Standard wrap width (24mm) constraint
+ROW_START_FS (HN 6 4 10)
+STAMP_ADD_IMG (52 29 "images/us-150.png" "" "1/2c Benjamin Franklin\nMedium 24mm wrap allows catalog notes\nBureau of Engraving and Printing" "")
+
+# Row 3: Generous wrap width (30mm) constraint
+ROW_START_FS (HN 6 4 10)
+STAMP_ADD_IMG (52 29 "images/us-156.png" "" "2 1/2c Bunker Hill Monument\nWide 30mm wrap keeps clean lines\nBunker Hill obelisk in Boston" "")
