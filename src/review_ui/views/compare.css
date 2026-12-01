@@ -58,10 +58,9 @@
   margin: 0 0 0 0.4em;
   font-size: 0.9em;
 }
-.reviewPdfSortSelect,
-.reviewPdfYearInput {
-  padding: 2px 4px;
-  font-size: 0.9em;
+.reviewPdfSortSelect {
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .reviewPdfYearLine {
   display: flex;

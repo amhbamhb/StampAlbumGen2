@@ -325,10 +325,10 @@ body.pageEnter {
 }
 /* Guide buttons inherit unified bootstrap-matched semantic classes */
 .controlGroups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 .groupCard {
   border: 1px solid #dbe4ec;
@@ -356,38 +356,182 @@ body.pageEnter {
   align-items: center;
   flex-wrap: wrap;
 }
+.topActionsRight {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.statusPillTop {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  font-weight: 600;
+}
 .sessionStack {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
   width: 100%;
 }
+@media (max-width: 980px) {
+  .sessionStack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .sessionSection {
-  border-radius: 8px;
-  padding: 8px;
+  border-radius: 10px;
+  padding: 12px 14px;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 .sessionSectionBlue {
-  border: 1px solid #cddff2;
-  background: #f2f8ff;
+  border: 1px solid #d5e3f0;
+  border-top: 3px solid #1b629b;
 }
 .sessionSectionGreen {
-  border: 1px solid #cfe8da;
-  background: #f2fbf6;
+  border: 1px solid #cfe4d8;
+  border-top: 3px solid #1e8557;
 }
 .sessionSectionAmber {
-  border: 1px solid #ead8bc;
-  background: #fff8ef;
+  border: 1px solid #ebd7b7;
+  border-top: 3px solid #d97706;
 }
 .sessionSectionSlate {
   border: 1px solid #d5dbe3;
-  background: #f5f6f8;
+  border-top: 3px solid #5a7082;
 }
 .sessionSectionTitle {
-  margin: 0 0 6px 0;
-  font-size: 12px;
+  margin: 0;
+  font-size: 13px;
   font-weight: 700;
-  color: #2a4458;
-  letter-spacing: 0.2px;
+  color: #173952;
+  letter-spacing: 0.15px;
+}
+.sessionSection select,
+.sessionSection input[type="text"],
+.sessionSection input[type="number"],
+.pdfSectionCard select,
+.pdfSectionCard input[type="text"],
+.pdfSectionCard input[type="number"] {
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.sessionSection select:focus,
+.sessionSection input:focus,
+.pdfSectionCard select:focus,
+.pdfSectionCard input:focus {
+  outline: none;
+  border-color: #1b629b;
+  box-shadow: 0 0 0 2px rgba(27, 98, 155, 0.16);
+}
+.pdfSectionCard {
+  border-left: 5px solid #c26522;
+  padding: 14px 16px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+.pdfSectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.pdfSectionHeader h4 {
+  margin: 0;
+  font-size: 15px;
+  color: #173952;
+}
+.pdfToolbarRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pdfOptionsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .pdfOptionsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pdfOptionsCol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.pdfFieldBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pdfFieldLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pdfFieldLabel {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #26435a;
+}
+.pdfOrderControlRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.pdfOrderControlRow select {
+  flex: 1 1 260px;
+  min-width: 0;
+  width: 100%;
+}
+.pdfYearsRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pdfRefreshFiltersBtn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.pdfStatusFooter {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+}
+.reviewColnectDestination {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
 }
 .sessionRow {
   display: flex;

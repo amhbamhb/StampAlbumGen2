@@ -1,7 +1,4 @@
-pub(super) fn render_compare_top_html(
-    reconnect_banner_compare_html: &str,
-    runtime_log_compare_panel_html: &str,
-) -> String {
+pub(super) fn render_compare_top_html(reconnect_banner_compare_html: &str) -> String {
     format!(
         r#"<body>
 <div class='wrap'>
@@ -9,19 +6,21 @@ pub(super) fn render_compare_top_html(
     <div class='top'>
         <button class='btn-refresh' onclick='returnToStartReviewPage()'>Back To Country Selection</button>
         <span class='badge'>Switch country without closing Review UI</span>
-        <div style='margin-left:auto;display:flex;gap:8px;align-items:center;'>
+        <span id='status' class='badge statusPillTop' role='status' aria-live='polite'>Ready</span>
+        <div class='topActionsRight'>
             <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualTop' class='btn-help' title='Open Help Manual (PDF)'>❓ Help Manual</a>
             <button id='btnConfigStaleBadge' class='btn-config-stale' style='display:none;' onclick='openConfigStalenessDialog()'>⚙️ New Settings Available</button>
             <button id='btnUpdateBadge' class='btn-update' style='display:none;' onclick='openUpdateDialog()'>✨ Update Available</button>
+            <button class='danger' onclick='closeReviewUi()' title='Close Review UI and exit the program'>Close Review UI</button>
         </div>
     </div>
     <div id='startGuide' class='startGuide'>
         <h2>Start Country Review Session</h2>
-        <h2 ><strong>Current country:</strong> <span class='currentReviewCountry' style='color:#b45309;' >Unknown</span></h2>
+        <h2><strong>Current country:</strong> <span class='currentReviewCountry' style='color:#b45309;'>Unknown</span></h2>
         <p>Use the grouped controls to navigate candidates, assign matches, and apply updates safely without losing CLI/config capabilities.</p>
         <div class='guideStats'>
-            <span id='statLeftCount'  class='badge'>Main Collection: 0</span>
-            <span id='statRightCount'  class='badge'>Potential Candidates: 0</span>
+            <span id='statLeftCount' class='badge'>Main Collection: 0</span>
+            <span id='statRightCount' class='badge'>Potential Candidates: 0</span>
             <span id='statAssignedCount' class='badge'>Assigned: 0</span>
         </div>
         <div class='guideActions'>
@@ -36,23 +35,9 @@ pub(super) fn render_compare_top_html(
             <img src='/app-icon.ico' alt='SAG2' style='width:24px;height:24px;vertical-align:middle;object-fit:contain;' />
             <span style='font-size:12px;color:#64748b;font-weight:600;'>Stamp Album Generator 2</span>
         </div>
-  </div>
-    {runtime_log_compare_panel_html}"#,
+    </div>"#,
         reconnect_banner_compare_html = reconnect_banner_compare_html,
-        runtime_log_compare_panel_html = runtime_log_compare_panel_html
     )
-}
-
-pub(super) fn render_compare_navigation_html() -> String {
-    r#"        <div class='sessionSection sessionSectionSlate'>
-                    <div class='sessionSectionTitle'>Navigation</div>
-                    <div class='sessionRow'>
-                        <button class='btn-refresh reviewNavigationBackButton' onclick='returnToStartReviewPage()'>Back To Country Selection</button>
-                        <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualNav' class='btn-help' title='Open Help Manual (PDF)'>❓ Help Manual</a>
-                        <button class='danger reviewNavigationExitButton' onclick='closeReviewUi()'>Close Review UI and exit the program</button>
-                    </div>
-                    <div id='status' class='sessionStatusBox sessionStatusSlate'>Ready</div>
-                </div>"#.to_string()
 }
 
 pub(super) fn render_compare_filters_html() -> String {

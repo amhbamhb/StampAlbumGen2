@@ -174,5 +174,17 @@ fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
     assert!(html.contains("button.btn-create-theme"));
     assert!(html.contains("button.btn-info"));
     assert!(html.contains("class='btn-pdf reviewPdfGenerateButton'"));
+    assert!(html.contains("class='groupCard pdfSectionCard'"));
+    assert!(!html.contains("sessionSectionTitle'>Navigation<"));
+    let panels_pos = html
+        .find("id='comparePanels'")
+        .expect("comparePanels present");
+    let log_pos = html
+        .find("id='runtimeLogComparePanel'")
+        .expect("runtimeLogComparePanel present");
+    assert!(
+        log_pos > panels_pos,
+        "runtime log should appear at the bottom below comparePanels"
+    );
     assert!(html.contains("\"pdf_renderer\":\"native_pdf\""));
 }

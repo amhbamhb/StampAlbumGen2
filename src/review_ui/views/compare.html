@@ -9,7 +9,7 @@
 {compare_top_html}
     <div class='controlGroups'>
         <div class='groupCard session'>
-            <h4>Session</h4>
+            <h4>Session Setup &amp; Data Sources</h4>
             <div class='sessionStack'>
                 <div class='sessionSection sessionSectionBlue'>
                     <div class='sessionSectionTitle'>Configuration</div>
@@ -20,7 +20,6 @@
                     {import_colnect_files}
                     {colnect_destination_dir_path}
                     {colnect_import_status}
-
                 </div>
                 <div class='sessionSection sessionSectionAmber reviewStampWorldSection'>
                     <div class='sessionSectionTitle'>StampWorld Pull</div>
@@ -34,26 +33,34 @@
                     </div>
                     <div id='reviewSwImportStatus' class='sessionStatusBox' role='status'>Ready to import into the current country.</div>
                 </div>
-                <div class='sessionSection sessionSectionAmber'>
-                        <div class='sessionSectionTitle'>PDF</div>
-                        <div class='sessionRow'>
+            </div>
+        </div>
 
-                            {stampworld_generate_pdf_button}
-
-                            {stampworld_sort_order_selector}
-                            {stampworld_start_end_year}
-                            {stampworld_pdf_status}
-
-                    </div>
-
+        <div class='groupCard pdfSectionCard'>
+            <div class='pdfSectionHeader'>
+                <h4>Album &amp; PDF Generation</h4>
+                <div class='pdfToolbarRow'>
+                    {stampworld_generate_pdf_button}
                 </div>
-                {compare_navigation_html}
+            </div>
+            <div class='pdfOptionsGrid'>
+                <div class='pdfOptionsCol'>
+                    {stampworld_sort_order_selector}
+                    {stampworld_start_end_year}
+                </div>
+                <div class='pdfOptionsCol'>
+                    {stampworld_pdf_filters}
+                </div>
+            </div>
+            <div class='pdfStatusFooter'>
+                {stampworld_pdf_status}
             </div>
         </div>
     </div>
 {compare_filters_html}
 {compare_action_rows_html}
 {compare_panels_html}
+{runtime_log_compare_panel_html}
 </div>
 
 {compare_add_modal_html}
