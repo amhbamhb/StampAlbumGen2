@@ -247,6 +247,14 @@ function renderUpdateDialogNotes(data) {
     if (cur) cur.textContent = 'v' + (data.current_version || '');
     var lat = document.getElementById('updateLatestVer');
     if (lat) lat.textContent = 'v' + (data.latest_version || '');
+    var docLink = document.getElementById('updateReleaseDocLink');
+    if (docLink) {
+        if (data.release_url && /^https?:\/\//i.test(data.release_url)) {
+            docLink.href = data.release_url;
+        } else {
+            docLink.href = '/release-notes';
+        }
+    }
     var notes = document.getElementById('updateReleaseNotes');
     if (notes) {
         var raw = data.release_notes || 'Performance enhancements and bug fixes.';
@@ -576,3 +584,15 @@ if (document.readyState === 'loading') {
     checkConfigStalenessStatus();
 }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_dialog_wires_full_release_notes_link_to_release_url() {
+        assert!(render_update_dialog_html().contains("id='updateReleaseDocLink'"));
+        assert!(UPDATE_CLIENT_JS.contains("document.getElementById('updateReleaseDocLink')"));
+        assert!(UPDATE_CLIENT_JS.contains("data.release_url"));
+    }
+}

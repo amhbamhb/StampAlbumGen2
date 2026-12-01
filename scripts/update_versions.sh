@@ -261,15 +261,38 @@ update_line_patterns() {
     # Version and date lines that are intentionally repeated in this repo are all updated.
     sed -E -i "s|^# Version: .*|# Version: ${new_version}|" "$file"
     sed -E -i "s|^# Last Updated: .*|# Last Updated: ${date}|" "$file"
-    sed -E -i "s|^# Stamp Album Generator v.* Release Notes$|# Stamp Album Generator v${new_version} Release Notes|" "$file"
-    if [[ "$file" == "RELEASE_NOTES.md" ]]; then
-        sed -E -i "s|^# Stamp Album Generator v.*$|# Stamp Album Generator v${new_version} Release Notes|" "$file"
-    fi
     sed -E -i "s|^# Stamp Album Generator v[^ ]*$|# Stamp Album Generator v${new_version}|" "$file"
     sed -E -i "s|^\*\*Version\*\*: .*|**Version**: ${new_version}|" "$file"
     sed -E -i "s|^\*\*Release Date\*\*: .*|**Release Date**: ${date}|" "$file"
     sed -E -i "s@^Version: .* \| Last Updated: .*@Version: ${new_version} | Last Updated: ${date}@" "$file"
     sed -E -i "s@<!-- Version: .* \| Last Updated: .* \| Previous:@<!-- Version: ${new_version} | Last Updated: ${date} | Previous:@" "$file"
+}
+
+update_release_notes_file() {
+    local file="$1"
+    local new_version="$2"
+
+    if [[ "$DRY_RUN" == true ]]; then
+        return
+    fi
+
+    # Never overwrite historical versioned release-note sections (e.g. v1.15.9).
+    # Only promote an explicit Unreleased heading when one is present.
+    local tmp
+    tmp="$(mktemp)"
+    awk -v nv="$new_version" '
+        BEGIN { promoted=0 }
+        !promoted && ( \
+            $0 ~ /^#[[:space:]]+Stamp Album Generator[[:space:]]+Unreleased[[:space:]]+Release Notes[[:space:]]*$/ || \
+            $0 ~ /^#{1,2}[[:space:]]+Unreleased[[:space:]]*$/ \
+        ) {
+            print "# Stamp Album Generator v" nv " Release Notes"
+            promoted=1
+            next
+        }
+        { print }
+    ' "$file" > "$tmp"
+    mv "$tmp" "$file"
 }
 
 create_backups() {
@@ -398,7 +421,7 @@ main() {
     update_cargo_toml "$new_version"
     update_line_patterns ".github/instructions" "$new_version" "$DATE"
     update_line_patterns "README.md" "$new_version" "$DATE"
-    update_line_patterns "RELEASE_NOTES.md" "$new_version" "$DATE"
+    update_release_notes_file "RELEASE_NOTES.md" "$new_version"
 
     consistency_check "$new_version"
     run_release_build
@@ -411,7 +434,7 @@ main() {
     echo "  - Cargo.toml ([package] version)"
     echo "  - .github/instructions"
     echo "  - README.md"
-    echo "  - RELEASE_NOTES.md"
+    echo "  - RELEASE_NOTES.md (only if Unreleased section existed)"
 }
 
 main "$@"

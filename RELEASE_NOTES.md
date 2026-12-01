@@ -2,29 +2,106 @@
 
 ## 🌟 What's New for Stamp Collectors
 
+### Align decorative border rules and add classical artwork (#168)
+
+This update refines the presentation of vintage and exhibition album pages using decorative page borders (`ALBUM_PAGES_DECORATIVE_BORDER`):
+
+- **Clean Border Alignment**: Border rules and corner ornaments now meet cleanly without overlapping lines cutting through ornaments or margin decorations.
+- **Improved Side & Margin Accents**: Side pillars and top/bottom page ornaments are positioned with proper breathing room, preventing border frame lines from obscuring delicate ornamental artwork.
+- **Classical Philatelic Engravings**: Replaced crude placeholder blocks with elegant, high-resolution classical acanthus scrollwork, floral corner volutes, and laurel friezes inspired by 19th-century philatelic albums.
+
+### Add native page-start-var commands and showcase (#164)
+
+This update adds full support for **Variable Page Spacing** (`PAGE_START_VAR` and `NATIVE_PAGE_START_VAR`) across both our modern native vector PDF renderer and raw AlbumEasy format.
+
+#### Why Variable Page Spacing Helps Collectors
+
+- **Custom Spacing Per Page**: Real-world stamp albums often require customized spacing on specific pages—such as accommodating large souvenir sheets, miniature sheets, or varied stamp sizes—without altering your entire album's global spacing.
+- **Automatic Spacing Restoration**: When you customize the spacing on one page using `PAGE_START_VAR (12 6)` (widening horizontal gaps and tightening row gaps), subsequent ordinary pages automatically restore your album's default spacing. Spacing overrides are strictly page-local and never leak into following sheets.
+- **Zero-Gap Layouts**: Supports setting horizontal and vertical spacing to zero (`0 0`) for adjacent stamp displays, gutter pairs, and specialized mounting formats.
+- **Interactive Website Showcase**: Added interactive variations and vector PDFs for all variable spacing modes to the online gallery with downloadable PDFs and source templates.
+
+---
+
+# Stamp Album Generator v1.15.12 Release Notes
+
+## 🌟 What's New for Stamp Collectors
+
+### Update user manual with screenshots, clean startup UI and button palette (#162)
+
+This update introduces comprehensive visual illustrations, screenshots, and step-by-step guidance directly into the official StampAlbumGen2 User Help Manual (`StampAlbumGenerator2HelpManual.pdf`), alongside an updated and streamlined startup dashboard:
+
+- **Desktop Launchers & Quick Start:** Clear illustrated guide on launching StampAlbumGen2 directly from Windows or Linux desktop shortcuts and automatically opening your default web browser to the dashboard.
+- **In-Place Software Updates:** Detailed visual walkthrough of the software update modal, reviewing release highlights ("What's New for Stamp Collectors"), clicking full release notes on GitHub, automatic download progress, and application restart.
+- **Configuration Compatibility Dialog:** Visual explanation of newly introduced configuration settings, detailing safe in-memory defaults so collectors never lose their customized settings.
+- **Precompiled Release Verification:** Step-by-step guidance on downloading official standalone releases, complete with SHA-256 checksums and Sigstore verification signatures.
+- **Streamlined Startup Dashboard:** Removed redundant panels from the startup screen (such as duplicate StampWorld and Colnect import boxes), focusing the main screen on choosing your collection and launching directly into the Review UI.
+- **Distinct & Harmonious Button Colors:** Refreshed all dashboard buttons with distinct, elegant, philatelic colors so each action (Open Review, Refresh, Edit Config, Generate PDF Now, Import Colnect, Help Manual, and Create Country) is instantly recognizable.
+- **Interactive Links:** The official website footer link (`stampalbumgenerator2.com`) is now directly clickable across every page of the manual.
+
+---
+
+# Stamp Album Generator v1.15.11 Release Notes
+
+## 🌟 What's New for Stamp Collectors
+
+### Add native page-start commands and all-in-one showcase (#160)
+
+This update brings complete support and visual showcases for **Page Breaks, Group Header Templates, and Intentional Blank Pages** (`page-start-v1`), helping stamp collectors organize album sets cleanly and professionally:
+
+- **Clean Set & Series Boundaries**: An explicit page break (`PAGE_START`, `NATIVE_PAGE_START`, or `NATIVE_PAGE_BREAK`) ensures that definitive issues, commemorative sets, or thematic topics always begin on a fresh, dedicated album page—even when empty vertical space remains on the preceding leaf.
+- **Automatic Row Completion**: Any stamp row currently in progress is cleanly completed and rendered on the active page before the renderer advances to the next sheet, eliminating awkward stamp overflows.
+- **Reusable Header Templates**: Collectors can define a common page header structure once (`PAGE_START_GROUP_BEGIN` / `PAGE_START_GROUP_END`) and reuse it across pages with dynamic placeholders (`$$1`, `$$2`, etc.) for issue years, series titles, or country names.
+- **Intentional Blank Pages**: Consecutive or leading page breaks now cleanly produce blank, bordered, and numbered pages. This is ideal for inserting glassine interleaving sheets or reserving facing (verso) pages for mounting postal covers, souvenir cards, and research notes.
+- **Comprehensive All-In-One Showcase**: Added a 9-page all-in-one showcase (`all-in-one-compare.stampalbum` and `all-in-one-compare-raw.stampalbum`) demonstrating all variations across consecutive pages, complete with rendered native PDFs and website gallery integration.
+
+---
+
+# Stamp Album Generator v1.15.10 Release Notes
+
+## 🌟 What's New for Stamp Collectors
+
+### Render formatted markdown in update dialog & notes (#158)
+
+When opening the **Software Update Available** dialog, the release notes now display cleanly formatted and styled text instead of raw Markdown formatting characters (like `##`, `**`, and bullet dashes):
+
+- **Clean Typography & Headings**: Section titles and highlights render as clean, distinct headings with balanced margins.
+- **Bulleted Lists & Highlights**: Feature summaries and improvements display as clean bullet lists with bold terms highlighted.
+- **Direct Web Links**: Documentation and changelog links remain fully interactive and clickable.
+- **Dedicated Release Notes Page (`/release-notes`)**: The full release notes page now defaults to formatted HTML documentation, and includes a handy **"View Raw Markdown"** button if you ever prefer to inspect the raw Markdown source.
+
+---
+
+# Stamp Album Generator v1.15.7 Release Notes
+
+## 🌟 What's New for Stamp Collectors
+
 This release introduces comprehensive page layout, binding margin, and custom dimension enhancements for creating stamp album pages:
 
 ### 📐 Printer Crop Marks & Cutting Guides (`crop-marks-v1`)
+
 - **Precise Trimming Guides**: Easily add crosshair crop marks to all four corners of your pages, making it simple to trim printed pages to exact album dimensions with a paper trimmer or guillotine cutter.
 - **Custom Color Accents**: Set crop mark colors using hex codes (`#1E4A7A`), functional RGB, or named colors (`forestgreen`, `darkred`, etc.) to match page borders or stand out against cream/textured archival paper.
 - **Flexible Styling**: All dimensions (hairline thickness, padding, arm lengths) are fully customizable or can be safely omitted for standard defaults.
 
 ### 📖 Binding Margins & Facing Pages (`margins-v1`)
+
 - **Binder Clearance**: Set custom left, right, top, and bottom margins to provide ample clearance for 3-ring, 4-ring, spring-back, or screw-post binders so stamps and borders never get clipped.
 - **Book-Binding / Facing Pages (`ALBUM_PAGES_MARGINSE` / `NATIVE_PAGES_MARGINSE`)**: Configure independent odd and even page margins. Right-hand (recto) pages expand the left binding clearance, while left-hand (verso) pages expand the right clearance automatically across page breaks.
 
 ### 📄 Page Dimensions & Orientations (`page-size-v1`)
+
 - **Standard & International Formats**: Full support for North American **US Letter** (8.5 × 11 in), international ISO **A4** (210 × 297 mm), and custom millimeter dimensions for European specialty albums (Lindner, Schaubek, Davo).
 - **Automatic Orientation**: Pages automatically render in Portrait (upright) or Landscape (horizontal) based on width and height without manual flags.
 - **Mixed Orientations in a Single Album**: Seamlessly include both portrait and landscape pages within the same album—ideal for mounting wide souvenir sheets or postal history covers on dedicated landscape pages!
 
 ---
 
-# Stamp Album Generator v1.15.13 Release Notes
+# Stamp Album Generator v1.15.0 Release Notes
 
 ## Overview
 
-This release fixes critical page numbering issues and eliminates blank pages in album generation. The embedded reference stamp sizing system from v0.5.0 is maintained with improved reliability.
+This release introduces the built-in Auto-Update Application System alongside earlier page numbering fixes and the embedded reference stamp sizing system from v0.5.0.
 
 ## 🚀 New Features
 
@@ -86,11 +163,11 @@ This release fixes critical page numbering issues and eliminates blank pages in 
 
 ## 📊 Stamp Dimension Results
 
-| Series | Target Dimensions | Actual Dimensions | Scaling Factors |
-|--------|------------------|-------------------|-----------------|
-| L-series | 49.0mm x 21.0mm | 49.0mm x 21.0mm ✅ | (1.25, 2.45) |
-| M-series | ~31mm x ~24mm | 31.1mm x 24.1mm ✅ | (1.15, 1.45) |
-| N-series | ~26mm x ~21mm | 26.1mm x 21.0mm ✅ | (1.10, 1.40) |
+| Series   | Target Dimensions | Actual Dimensions  | Scaling Factors |
+| -------- | ----------------- | ------------------ | --------------- |
+| L-series | 49.0mm x 21.0mm   | 49.0mm x 21.0mm ✅ | (1.25, 2.45)    |
+| M-series | ~31mm x ~24mm     | 31.1mm x 24.1mm ✅ | (1.15, 1.45)    |
+| N-series | ~26mm x ~21mm     | 26.1mm x 21.0mm ✅ | (1.10, 1.40)    |
 
 ## 🛠️ Installation & Usage
 
@@ -163,29 +240,13 @@ For issues or questions, please check the embedded documentation in the source c
 
 ---
 
-**Release Date**: 2026-11-29
-**Version**: 1.15.13
-**Build**: Release (optimized)</content>
-
----
-
-## Overview 1
+## Earlier Patch Notes
 
 This patch fixes a header aggregation bug and improves placeholder image sizing so that generated AlbumEasy output uses a representative real-image size when available (falls back to 22.0 x 25.0 mm otherwise). It also adds tests to prevent regressions and minor cleanup.
 
-## Bug fixes & improvements
+### Bug fixes & improvements
 
 - Aggregate header fields (Design, Engraving, Watermark, Perforation) across all stamps in a year group instead of taking values only from the first stamp. This fixes missing header entries when present on later stamps in the group.
 - Placeholder sizing: if a real image exists in the same series/year, placeholders now inherit that image's measured mm dimensions so page layout remains consistent. If no representative image is available, placeholders default to 22.0 × 25.0 mm.
 - Added unit tests covering header aggregation and direct emission checks for `write_page_header` to ensure fields are written into AlbumEasy output.
-
 - Page-fit robustness: added a new configuration key `page_fit_conservative_buffer_mm` (default 11.0 mm) to reserve extra vertical space at the bottom of each page to avoid footer overlap. Also added a regression test (`tests/page_fit_regression.rs`) to prevent regressions to page-fit behavior.
-
-## Notes
-
-- A small lint/cleanup pass remains (non-functional dead_code warnings) and can be addressed in a follow-up.
-
-**Release Date**: 2026-11-29
-**Version**: 1.15.13
-
-<parameter name="filePath">RELEASE_NOTES.md
