@@ -165,5 +165,9 @@ fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
     assert!(html.contains("id='reviewPdfActionLogBtn'"));
     assert!(html.contains("id='reviewPdfActionLogPanel'"));
     assert!(html.contains("togglePdfActionLogPanel()"));
+    assert!(html.contains("id='convertStampalbumModalBackdrop'"));
+    assert!(html.contains("id='convertModalIssues'"));
+    assert!(html.contains("id='convertModalChanges'"));
+    assert!(html.contains("openConvertStampalbumModal("));
     assert!(html.contains("\"pdf_renderer\":\"native_pdf\""));
 }

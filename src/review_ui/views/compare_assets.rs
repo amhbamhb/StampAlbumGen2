@@ -185,6 +185,47 @@ pub(super) fn render_op_busy_modal_html() -> String {
 </div>"#.to_string()
 }
 
+pub(super) fn render_convert_stampalbum_modal_html() -> String {
+    r#"<div id='convertStampalbumModalBackdrop' class='modal-backdrop' onclick='if (event.target === this) closeConvertStampalbumModal()'>
+    <div id='convertStampalbumModal' class='modal convertModal' role='dialog' aria-modal='true' aria-labelledby='convertModalTitle'>
+        <div class='convertModalHeader'>
+            <div class='convertModalTitleWrap'>
+                <h3 id='convertModalTitle' class='convertModalTitle'>Convert to .stampalbum — Summary</h3>
+                <span id='convertModalStatusBadge' class='convertStatusPill'>Ready</span>
+            </div>
+            <button type='button' class='convertModalCloseBtn' onclick='closeConvertStampalbumModal()' aria-label='Close'>&times;</button>
+        </div>
+        <div id='convertModalSummaryMsg' class='convertModalSummaryMsg'></div>
+        <div id='convertModalFiles' class='convertModalFiles'></div>
+        <div id='convertModalStats' class='convertModalStats'></div>
+        <div class='convertModalSection'>
+            <div class='convertModalSectionHead'>
+                <h4>Validation &amp; Suggestions</h4>
+                <span id='convertModalIssuesCount' class='convertSectionCount'>0</span>
+            </div>
+            <div id='convertModalIssues' class='convertModalList'></div>
+        </div>
+        <div class='convertModalSection'>
+            <div class='convertModalSectionHead'>
+                <h4>Changes Made</h4>
+                <span id='convertModalChangesCount' class='convertSectionCount'>0</span>
+            </div>
+            <div id='convertModalChanges' class='convertModalList'></div>
+        </div>
+        <div class='convertModalFooter'>
+            <div class='convertModalFooterLeft'>
+                <button type='button' id='convertModalCopyBtn' onclick='copyConvertSummaryReport()'>Copy Report</button>
+                <button type='button' onclick='closeConvertStampalbumModal(); togglePdfActionLogPanel(true);'>Show Action Log</button>
+            </div>
+            <div class='convertModalFooterRight'>
+                <button type='button' id='convertModalGeneratePdfBtn' class='primary' onclick='generatePdfFromConvertModal()'>Generate PDF Now</button>
+                <button type='button' onclick='closeConvertStampalbumModal()'>Close</button>
+            </div>
+        </div>
+    </div>
+</div>"#.to_string()
+}
+
 pub(super) fn compare_head_css() -> String {
     format!(
         "<style>{}{}{}</style>",

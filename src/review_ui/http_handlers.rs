@@ -3137,31 +3137,84 @@ pub(super) fn serve_review_requests(
                         &output_path,
                     ) {
                         Ok(report) => {
-                            let msg = if report.unsupported_commands.is_empty() {
+                            let mut issues = report.issues;
+                            let mut validated_pages = None;
+                            log_runtime_event("[Convert] Running dry-run Native PDF validation...");
+                            match crate::config::load_effective_native_pdf_config("config.toml") {
+                                Ok(native_cfg) => {
+                                    match crate::native_pdf::albumeasy::validate_file_with_config(
+                                        &output_path,
+                                        Some(&native_cfg),
+                                    ) {
+                                        Ok(pages) => {
+                                            validated_pages = Some(pages);
+                                            log_runtime_event(&format!(
+                                                "[Convert] Dry-run Native PDF check passed: {} page(s) ready.",
+                                                pages
+                                            ));
+                                        }
+                                        Err(val_err) => {
+                                            log_runtime_event(&format!(
+                                                "[Convert] Dry-run Native PDF check found an issue: {}",
+                                                val_err
+                                            ));
+                                            issues.push(
+                                                crate::native_pdf::albumeasy::suggest_for_validation_error(
+                                                    &val_err,
+                                                ),
+                                            );
+                                        }
+                                    }
+                                }
+                                Err(cfg_err) => {
+                                    log_runtime_event(&format!(
+                                        "[Convert] Config validation issue: {}",
+                                        cfg_err
+                                    ));
+                                    issues.push(
+                                        crate::native_pdf::albumeasy::suggest_for_validation_error(
+                                            &cfg_err,
+                                        ),
+                                    );
+                                }
+                            }
+
+                            let src_name = src
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| src.display().to_string());
+                            let out_name = output_path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| output_path.display().to_string());
+                            let error_count = issues
+                                .iter()
+                                .filter(|i| i.severity.eq_ignore_ascii_case("error"))
+                                .count();
+                            let msg = if error_count > 0 {
                                 format!(
-                                    "Converted {} -> {} ({} commands ready; 0 unsupported). Original .txt preserved.",
-                                    src.file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_else(|| src.display().to_string()),
-                                    output_path
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_else(|| output_path.display().to_string()),
-                                    report.supported_commands
+                                    "Converted {src_name} -> {out_name} ({} commands; {} validation issue(s) found — see suggestions). Original .txt preserved.",
+                                    report.supported_commands, error_count
                                 )
+                            } else if let Some(pages) = validated_pages {
+                                if report.unsupported_commands.is_empty() {
+                                    format!(
+                                        "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; 0 issues). Original .txt preserved.",
+                                        report.supported_commands, pages
+                                    )
+                                } else {
+                                    format!(
+                                        "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; {} unsupported commented with # NATIVE-TODO). Original .txt preserved.",
+                                        report.supported_commands,
+                                        pages,
+                                        report.unsupported_commands.len()
+                                    )
+                                }
                             } else {
                                 format!(
-                                    "Converted {} -> {} ({} commands ready; {} unsupported commented with # NATIVE-TODO: {}). Original .txt preserved.",
-                                    src.file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_else(|| src.display().to_string()),
-                                    output_path
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_else(|| output_path.display().to_string()),
+                                    "Converted {src_name} -> {out_name} ({} commands ready; {} unsupported). Original .txt preserved.",
                                     report.supported_commands,
-                                    report.unsupported_commands.len(),
-                                    report.unsupported_commands.join(", ")
+                                    report.unsupported_commands.len()
                                 )
                             };
                             log_runtime_event(&format!("Review UI: {}", msg));
@@ -3170,8 +3223,12 @@ pub(super) fn serve_review_requests(
                                 message: msg,
                                 source_path: Some(src.display().to_string()),
                                 output_path: Some(output_path.display().to_string()),
+                                total_lines: report.total_lines,
                                 supported_commands: report.supported_commands,
                                 unsupported_commands: report.unsupported_commands,
+                                validated_pages,
+                                changes: report.changes,
+                                issues,
                                 action_log: get_runtime_log_since(log_start),
                             }
                         }
@@ -3186,8 +3243,16 @@ pub(super) fn serve_review_requests(
                                 message: format!("Conversion to .stampalbum failed: {err}"),
                                 source_path: Some(src.display().to_string()),
                                 output_path: Some(output_path.display().to_string()),
+                                total_lines: 0,
                                 supported_commands: 0,
                                 unsupported_commands: Vec::new(),
+                                validated_pages: None,
+                                changes: Vec::new(),
+                                issues: vec![
+                                    crate::native_pdf::albumeasy::suggest_for_validation_error(
+                                        &err,
+                                    ),
+                                ],
                                 action_log: get_runtime_log_since(log_start),
                             }
                         }
@@ -3201,20 +3266,34 @@ pub(super) fn serve_review_requests(
                     ReviewConvertStampalbumResponse {
                         ok: false,
                         message: format!(
-                            "No album .txt file found in '{}'. Click 'Generate PDF Now' first to generate the album .txt file, then convert to .stampalbum.",
+                            "No album .txt file found in '{}'.",
                             album_dir.display()
                         ),
                         source_path: None,
                         output_path: None,
+                        total_lines: 0,
                         supported_commands: 0,
                         unsupported_commands: Vec::new(),
+                        validated_pages: None,
+                        changes: Vec::new(),
+                        issues: vec![crate::native_pdf::albumeasy::ConversionIssue {
+                            severity: "error".to_string(),
+                            line: None,
+                            command: None,
+                            message: format!(
+                                "No album .txt file was found in '{}'.",
+                                album_dir.display()
+                            ),
+                            suggestion: "Click 'Generate PDF Now' first to generate the album file for this country, or place an existing AlbumEasy .txt file in the album folder and try again."
+                                .to_string(),
+                        }],
                         action_log: get_runtime_log_since(log_start),
                     }
                 }
             };
 
             let resp_json = serde_json::to_string(&response).unwrap_or_else(|_| {
-                "{\"ok\":false,\"message\":\"serialization failed\",\"source_path\":null,\"output_path\":null,\"supported_commands\":0,\"unsupported_commands\":[]}"
+                "{\"ok\":false,\"message\":\"serialization failed\",\"source_path\":null,\"output_path\":null,\"total_lines\":0,\"supported_commands\":0,\"unsupported_commands\":[],\"validated_pages\":null,\"changes\":[],\"issues\":[],\"action_log\":[]}"
                     .to_string()
             });
             let mut resp = Response::from_string(resp_json);

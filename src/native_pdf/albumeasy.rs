@@ -75,12 +75,153 @@ pub struct UnsupportedCommand {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
+pub struct ConversionChange {
+    pub line: usize,
+    pub kind: String,
+    pub before: Option<String>,
+    pub after: String,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ConversionIssue {
+    pub severity: String,
+    pub line: Option<usize>,
+    pub command: Option<String>,
+    pub message: String,
+    pub suggestion: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct StampAlbumConversionReport {
     pub source_path: String,
     pub output_path: String,
     pub total_lines: usize,
     pub supported_commands: usize,
     pub unsupported_commands: Vec<String>,
+    pub validated_pages: Option<usize>,
+    pub changes: Vec<ConversionChange>,
+    pub issues: Vec<ConversionIssue>,
+}
+
+/// Provide a collector-friendly suggestion for an AlbumEasy command that is
+/// not yet implemented in `native_pdf`.
+pub fn suggest_for_unsupported_command(cmd_name: &str) -> String {
+    let upper = cmd_name.trim().to_ascii_uppercase();
+    if upper.contains("FONT") {
+        "Built-in fonts (HN, HB, HI, TN, TB, TI, CN, CB, CI) work automatically in Native PDF. Custom font definitions are commented with '# NATIVE-TODO:' until custom font embedding is added."
+            .to_string()
+    } else if upper.contains("FOOTER") {
+        "Configure page footers in Review UI -> Config Editor under [native_pdf.footer], or use ALBUM_PAGES_FOOTER_NUMBER."
+            .to_string()
+    } else if upper.contains("HEADER") {
+        "Use ALBUM_PAGES_HEADER / ALBUM_PAGES_HEADER_NUMBER, or configure [native_pdf.header] in Config Editor."
+            .to_string()
+    } else if upper.contains("BACKGROUND") {
+        "Stamp background colors work via COLOR_STAMP_BACKGROUND. Unsupported page/background directives were commented with '# NATIVE-TODO:' so the rest of the album still generates."
+            .to_string()
+    } else if upper.starts_with("STAMP_ADD_")
+        && (upper.contains("TRIANGLE")
+            || upper.contains("DIAMOND")
+            || upper.contains("OVAL")
+            || upper.contains("ROUND")
+            || upper.contains("HEX")
+            || upper.contains("OCTAGON"))
+    {
+        "Shaped stamp frames are not yet supported in Native PDF and were commented with '# NATIVE-TODO:'. As a workaround, replace with a rectangular STAMP_ADD or STAMP_ADD_IMG box."
+            .to_string()
+    } else if upper.starts_with("ROW_START_") {
+        "Supported row commands are ROW_START_ES, ROW_START_FS, and ROW_START_JS. Change this row command to one of those modes."
+            .to_string()
+    } else if upper.starts_with("PAGE_TEXT") {
+        "Supported page text commands are PAGE_TEXT, PAGE_TEXT_CENTRE, PAGE_TEXT_RIGHT, and PAGE_TEXT_PARAGRAPH_START / PAGE_TEXT_PARAGRAPH_END."
+            .to_string()
+    } else if upper.starts_with("COLOR_") || upper.starts_with("COLOUR_") {
+        "Supported color commands include COLOR_ALBUM_BORDER, COLOR_ALBUM_TITLE, COLOR_ALBUM_HEADER, COLOR_ALBUM_FOOTER, COLOR_STAMP_BORDER, COLOR_STAMP_TEXT, COLOR_STAMP_HEADING, and COLOR_STAMP_BACKGROUND (both COLOR_ and COLOUR_ spellings work)."
+            .to_string()
+    } else if upper.contains("BORDER") {
+        "Check ALBUM_PAGES_BORDER, STAMP_BORDER_STYLE, STAMP_INNER_BORDER, or [native_pdf.border_colours] / [native_pdf.stamp_border] in Config Editor."
+            .to_string()
+    } else {
+        format!(
+            "Command '{upper}' is not yet supported by Native PDF. It was commented out with '# NATIVE-TODO:' so the rest of your album can still render; your original .txt file is untouched."
+        )
+    }
+}
+
+/// Convert a dry-run Native PDF parser, layout, or config error string into a
+/// structured `ConversionIssue` with line/command extraction and a collector-friendly suggestion.
+pub fn suggest_for_validation_error(err: &str) -> ConversionIssue {
+    let trimmed = err.trim();
+    let mut line_num: Option<usize> = None;
+    let mut command_name: Option<String> = None;
+
+    if let Some(rest) = trimmed.strip_prefix("Line ") {
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(parsed_line) = digits.parse::<usize>() {
+            line_num = Some(parsed_line);
+            let after_digits = rest[digits.len()..].trim_start();
+            if let Some(after_open) = after_digits.strip_prefix('(')
+                && let Some(close_idx) = after_open.find(')')
+            {
+                let cmd = after_open[..close_idx].trim();
+                if !cmd.is_empty() {
+                    command_name = Some(cmd.to_string());
+                }
+            }
+        }
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    let suggestion = if lower.contains("invalid [native_pdf") || lower.contains("native_pdf.") {
+        "Open Config Editor in Review UI and fix the [native_pdf.*] value shown above, then click Save."
+            .to_string()
+    } else if lower.contains("cannot read")
+        || lower.contains("no such file")
+        || lower.contains("image") && (lower.contains("not found") || lower.contains("missing"))
+    {
+        "A referenced stamp image file could not be found in the album folder. Verify the images folder exists next to the .stampalbum file, or check the image path on this line."
+            .to_string()
+    } else if lower.contains("exceeds content width")
+        || lower.contains("exceeds content bounds")
+        || lower.contains("wider than")
+        || lower.contains("overflow")
+        || lower.contains("no text width")
+    {
+        "A stamp row, text block, or image is larger than the printable page area. Reduce stamp/font size, increase page width/height, or reduce page margins in Config Editor."
+            .to_string()
+    } else if lower.contains("page_text_paragraph") {
+        "Make sure every PAGE_TEXT_PARAGRAPH_START has a matching PAGE_TEXT_PARAGRAPH_END on its own line."
+            .to_string()
+    } else if lower.contains("missing album_pages_") {
+        "Add the required page setup command (such as ALBUM_PAGES_SIZE, ALBUM_PAGES_MARGINS, or ALBUM_PAGES_SPACING) near the top of the file before the first PAGE_START."
+            .to_string()
+    } else if lower.contains("no pages") || lower.contains("requires page_start") {
+        "No PAGE_START command was found before page content. Ensure the album includes at least one PAGE_START."
+            .to_string()
+    } else if lower.contains("after page_start") {
+        "Move page-level setup commands (ALBUM_PAGES_*) above the first PAGE_START command."
+            .to_string()
+    } else if lower.contains("expected")
+        || lower.contains("argument")
+        || lower.contains("invalid number")
+        || lower.contains("parse")
+        || lower.contains("unterminated")
+    {
+        "Check the command syntax and parameter count on this line (missing quotes around text, stray parenthesis, or non-numeric mm value)."
+            .to_string()
+    } else {
+        "Review the line shown above in the generated .stampalbum file (your original .txt is preserved), or temporarily switch [runtime].pdf_renderer to 'albumeasy' in Config Editor if needed."
+            .to_string()
+    };
+
+    ConversionIssue {
+        severity: "error".to_string(),
+        line: line_num,
+        command: command_name,
+        message: trimmed.to_string(),
+        suggestion,
+    }
 }
 
 /// Convert an AlbumEasy `.txt` file into a `.stampalbum` file in place,
@@ -95,6 +236,8 @@ pub fn convert_txt_to_stampalbum(
     let mut unsupported_names = Vec::new();
     let mut supported_commands = 0usize;
     let mut lines = Vec::new();
+    let mut changes = Vec::new();
+    let mut issues = Vec::new();
     let mut in_paragraph = false;
     let has_marker = source
         .lines()
@@ -105,9 +248,16 @@ pub fn convert_txt_to_stampalbum(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("album.txt");
-        lines.push(format!(
-            "# Format: .stampalbum (converted from {src_name} for native_pdf)"
-        ));
+        let header_line =
+            format!("# Format: .stampalbum (converted from {src_name} for native_pdf)");
+        changes.push(ConversionChange {
+            line: 1,
+            kind: "header_added".to_string(),
+            before: None,
+            after: header_line.clone(),
+            note: "Added .stampalbum format header marker".to_string(),
+        });
+        lines.push(header_line);
     }
     let total_lines = source.lines().count();
     for (index, raw) in source.lines().enumerate() {
@@ -140,8 +290,26 @@ pub fn convert_txt_to_stampalbum(
             supported_commands += 1;
             lines.push(raw.trim_end().to_string());
         } else {
-            unsupported_names.push(format!("Line {}: {}", index + 1, cmd_name));
-            lines.push(format!("# NATIVE-TODO: {raw}"));
+            let line_no = index + 1;
+            let commented = format!("# NATIVE-TODO: {raw}");
+            unsupported_names.push(format!("Line {line_no}: {cmd_name}"));
+            changes.push(ConversionChange {
+                line: line_no,
+                kind: "commented_unsupported".to_string(),
+                before: Some(raw.trim_end().to_string()),
+                after: commented.clone(),
+                note: format!("Commented unsupported command {cmd_name} with # NATIVE-TODO:"),
+            });
+            issues.push(ConversionIssue {
+                severity: "warning".to_string(),
+                line: Some(line_no),
+                command: Some(cmd_name.clone()),
+                message: format!(
+                    "Unsupported command '{cmd_name}' commented out with '# NATIVE-TODO:'"
+                ),
+                suggestion: suggest_for_unsupported_command(&cmd_name),
+            });
+            lines.push(commented);
         }
     }
     let content = format!("{}\n", lines.join("\n"));
@@ -152,6 +320,9 @@ pub fn convert_txt_to_stampalbum(
         total_lines,
         supported_commands,
         unsupported_commands: unsupported_names,
+        validated_pages: None,
+        changes,
+        issues,
     })
 }
 
@@ -1000,6 +1171,36 @@ pub fn render_file_with_config(
     )
 }
 
+/// Dry-run parse and layout validation of an album `.txt` or `.stampalbum` file
+/// without writing a PDF. Returns the validated page count on success.
+pub fn validate_file_with_config(
+    input: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
+    if !matches!(
+        input.extension().and_then(|e| e.to_str()),
+        Some("txt" | "stampalbum")
+    ) {
+        return Err("AlbumEasy input must use .txt or .stampalbum".into());
+    }
+    let source =
+        fs::read_to_string(input).map_err(|e| format!("Cannot read {}: {e}", input.display()))?;
+    validate_with_config(
+        &source,
+        input.parent().unwrap_or_else(|| Path::new("")),
+        native_cfg,
+    )
+}
+
+/// Dry-run parse and layout validation of album source text without writing a PDF.
+pub fn validate_with_config(
+    source: &str,
+    assets: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
+    build_or_render_with_config(source, assets, None, native_cfg)
+}
+
 pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
     render_with_config(source, assets, output, None)
 }
@@ -1055,6 +1256,15 @@ pub fn render_with_config(
     source: &str,
     assets: &Path,
     output: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
+    build_or_render_with_config(source, assets, Some(output), native_cfg)
+}
+
+fn build_or_render_with_config(
+    source: &str,
+    assets: &Path,
+    output: Option<&Path>,
     native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
 ) -> Result<usize> {
     let commands = input_commands(source)?;
@@ -2223,7 +2433,9 @@ pub fn render_with_config(
         page_settings.spacing().vertical_mm(),
     )?;
     let count = pages.len();
-    write_imported_album_pdf(&settings, pages, output)?;
+    if let Some(output_path) = output {
+        write_imported_album_pdf(&settings, pages, output_path)?;
+    }
     Ok(count)
 }
 
@@ -2458,6 +2670,8 @@ width_policy = "wrap_to_frame"
         let input = dir.path().join("sample.txt");
         let output = dir.path().join("sample.stampalbum");
         let original = r#"ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
 PAGE_START
 PAGE_TEXT_PARAGRAPH_START (HN 10 LEFT 4.0 2.0 4.0)
 Paragraph body line that looks like FREEFORM TEXT without parentheses
@@ -2468,10 +2682,10 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
 "#;
         fs::write(&input, original).map_err(|e| e.to_string())?;
         let report = convert_txt_to_stampalbum(&input, &output)?;
-        assert_eq!(report.supported_commands, 6);
+        assert_eq!(report.supported_commands, 8);
         assert_eq!(
             report.unsupported_commands,
-            vec!["Line 6: CUSTOM_UNSUPPORTED_CMD".to_string()]
+            vec!["Line 8: CUSTOM_UNSUPPORTED_CMD".to_string()]
         );
         // Original .txt must remain untouched
         assert_eq!(
@@ -2481,6 +2695,33 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
         let converted = fs::read_to_string(&output).map_err(|e| e.to_string())?;
         assert!(converted.contains("# NATIVE-TODO: CUSTOM_UNSUPPORTED_CMD (1 2 3)"));
         assert!(converted.contains("Paragraph body line that looks like FREEFORM TEXT"));
+        assert_eq!(report.changes.len(), 2);
+        assert_eq!(report.changes[0].kind, "header_added");
+        assert_eq!(report.changes[1].kind, "commented_unsupported");
+        assert_eq!(report.changes[1].line, 8);
+        assert_eq!(report.issues.len(), 1);
+        assert_eq!(report.issues[0].severity, "warning");
+        assert_eq!(report.issues[0].line, Some(8));
+        assert!(!report.issues[0].suggestion.is_empty());
+        // Dry-run validation on the converted .stampalbum should succeed with 1 page
+        let pages = validate_file_with_config(&output, None)?;
+        assert_eq!(pages, 1);
         Ok(())
+    }
+
+    #[test]
+    fn suggest_for_validation_error_extracts_line_command_and_guidance() {
+        let issue =
+            suggest_for_validation_error("Line 42 (STAMP_ADD): STAMP_ADD exceeds content width");
+        assert_eq!(issue.severity, "error");
+        assert_eq!(issue.line, Some(42));
+        assert_eq!(issue.command.as_deref(), Some("STAMP_ADD"));
+        assert!(issue.suggestion.contains("printable page area"));
+
+        let cfg_issue = suggest_for_validation_error(
+            "Invalid [native_pdf.*] configuration: native_pdf.footer.position must be L, C, R, LR or RL",
+        );
+        assert_eq!(cfg_issue.line, None);
+        assert!(cfg_issue.suggestion.contains("Config Editor"));
     }
 }

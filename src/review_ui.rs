@@ -495,8 +495,12 @@ struct ReviewConvertStampalbumResponse {
     message: String,
     source_path: Option<String>,
     output_path: Option<String>,
+    total_lines: usize,
     supported_commands: usize,
     unsupported_commands: Vec<String>,
+    validated_pages: Option<usize>,
+    changes: Vec<crate::native_pdf::albumeasy::ConversionChange>,
+    issues: Vec<crate::native_pdf::albumeasy::ConversionIssue>,
     action_log: Vec<String>,
 }
 
