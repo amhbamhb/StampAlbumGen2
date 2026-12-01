@@ -3972,7 +3972,9 @@ function openConvertStampalbumModal(report) {
                     ? 'Header Added'
                     : (ch.kind === 'upgraded_to_native'
                         ? 'Upgraded to Native'
-                        : (ch.kind === 'commented_unsupported' ? 'Commented (# NATIVE-TODO)' : ch.kind));
+                        : (ch.kind === 'tagged_legacy_comment'
+                            ? 'Tagged Legacy Comment ([LEGACY_INFO])'
+                            : (ch.kind === 'commented_unsupported' ? 'Commented (# NATIVE-TODO)' : ch.kind)));
                 const beforeHtml = ch.before != null
                     ? '<div class="convertChangeCode before">- ' + convertEscapeHtml(ch.before) + '</div>'
                     : '';

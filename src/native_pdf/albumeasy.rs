@@ -324,11 +324,87 @@ pub fn convert_txt_to_stampalbum(
         lines.push(version_line);
         lines.push(format!("# Converted from {src_name} for native_pdf"));
     }
+    const LEGACY_INFO_START: &str = "# === [LEGACY_INFO — carried over from old AlbumEasy .txt; may not apply to .stampalbum] ===";
+    const LEGACY_INFO_END: &str = "# === [END LEGACY_INFO] ===";
+
+    fn is_legacy_comment_line(raw: &str) -> bool {
+        let t = raw.trim_start();
+        if !t.starts_with('#') {
+            return false;
+        }
+        let body = t.trim_start_matches('#').trim_start();
+        let upper = body.to_ascii_uppercase();
+        if upper.starts_with("=== [LEGACY_INFO")
+            || upper.starts_with("=== [END LEGACY_INFO")
+            || upper.starts_with("[LEGACY_INFO]")
+            || upper.starts_with("NATIVE-TODO:")
+            || upper.starts_with("CONVERTED FROM ")
+            || upper.starts_with("FORMAT: .STAMPALBUM")
+            || upper.starts_with("CONFIG:")
+            || upper.starts_with("CONFIG_SAFETY:")
+        {
+            return false;
+        }
+        true
+    }
+
+    fn flush_legacy_comment_block(
+        block: &mut Vec<(usize, String)>,
+        out_lines: &mut Vec<String>,
+        changes: &mut Vec<ConversionChange>,
+    ) {
+        if block.is_empty() {
+            return;
+        }
+        let start_line = block[0].0;
+        let first_before = block[0].1.clone();
+        let count = block.len();
+        out_lines.push(LEGACY_INFO_START.to_string());
+        let mut first_after = String::new();
+        for (_, orig) in block.iter() {
+            let trimmed = orig.trim_end();
+            let after_hash = trimmed.trim_start().trim_start_matches('#');
+            let body = after_hash.strip_prefix(' ').unwrap_or(after_hash);
+            let tagged = if body.is_empty() {
+                "# [LEGACY_INFO]".to_string()
+            } else {
+                format!("# [LEGACY_INFO] {body}")
+            };
+            if first_after.is_empty() {
+                first_after = tagged.clone();
+            }
+            out_lines.push(tagged);
+        }
+        out_lines.push(LEGACY_INFO_END.to_string());
+        let preview_before = if count > 1 {
+            format!("{first_before} (+{} more line(s))", count - 1)
+        } else {
+            first_before
+        };
+        let preview_after = if count > 1 {
+            format!("{first_after} (+{} more line(s))", count - 1)
+        } else {
+            first_after
+        };
+        changes.push(ConversionChange {
+            line: start_line,
+            kind: "tagged_legacy_comment".to_string(),
+            before: Some(preview_before),
+            after: preview_after,
+            note: format!(
+                "Preserved {count} legacy .txt comment line(s) inside [LEGACY_INFO] block"
+            ),
+        });
+        block.clear();
+    }
+
     let total_lines = source.lines().count();
     let mut first_statement_seen = false;
+    let mut legacy_block: Vec<(usize, String)> = Vec::new();
     for (index, raw) in source.lines().enumerate() {
         let trimmed_upper = strip_comment(raw).trim().trim_end_matches(';').trim();
         if in_paragraph {
+            flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
             lines.push(raw.trim_end().to_string());
             if trimmed_upper.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
                 in_paragraph = false;
@@ -337,9 +413,15 @@ pub fn convert_txt_to_stampalbum(
             continue;
         }
         if trimmed_upper.is_empty() {
-            lines.push(raw.to_string());
+            if is_legacy_comment_line(raw) {
+                legacy_block.push((index + 1, raw.trim_end().to_string()));
+            } else {
+                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+                lines.push(raw.to_string());
+            }
             continue;
         }
+        flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
         if !first_statement_seen {
             first_statement_seen = true;
             if trimmed_upper.eq_ignore_ascii_case("STAMPALBUM 1") {
@@ -399,6 +481,7 @@ pub fn convert_txt_to_stampalbum(
             lines.push(commented);
         }
     }
+    flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
     let content = format!("{}\n", lines.join("\n"));
     fs::write(output, content).map_err(|e| format!("Cannot write {}: {e}", output.display()))?;
     Ok(StampAlbumConversionReport {
@@ -2883,5 +2966,56 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
         );
         assert_eq!(cfg_issue.line, None);
         assert!(cfg_issue.suggestion.contains("Config Editor"));
+    }
+
+    #[test]
+    fn convert_txt_to_stampalbum_tags_legacy_comments_losslessly_and_idempotently() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let input = dir.path().join("legacy.txt");
+        let output = dir.path().join("legacy.stampalbum");
+        let output2 = dir.path().join("legacy_reconverted.stampalbum");
+        let original = r#"# Config: active_setting=true
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
+# The stamp boxes in this album are sized approximately
+# 4mm larger than the actual stamps giving a 2mm border
+#STAMP_BOXES_SIZE_ADJUST(-4.0)
+STAMP_BOXES_SIZE_ADJUST (0.0)
+PAGE_START
+ROW_START_JS (HN 7 0.1)
+STAMP_ADD (25 30 "1c" "A" "B" "C")
+"#;
+        fs::write(&input, original).map_err(|e| e.to_string())?;
+        let report = convert_txt_to_stampalbum(&input, &output)?;
+        let converted = fs::read_to_string(&output).map_err(|e| e.to_string())?;
+        // # Config: stays untagged
+        assert!(converted.contains("\n# Config: active_setting=true\n"));
+        // Legacy comment block is wrapped cleanly with [LEGACY_INFO]
+        assert!(converted.contains("# === [LEGACY_INFO — carried over from old AlbumEasy .txt; may not apply to .stampalbum] ==="));
+        assert!(
+            converted
+                .contains("# [LEGACY_INFO] The stamp boxes in this album are sized approximately")
+        );
+        assert!(
+            converted
+                .contains("# [LEGACY_INFO] 4mm larger than the actual stamps giving a 2mm border")
+        );
+        assert!(converted.contains("# [LEGACY_INFO] STAMP_BOXES_SIZE_ADJUST(-4.0)"));
+        assert!(converted.contains("# === [END LEGACY_INFO] ==="));
+        assert!(
+            report
+                .changes
+                .iter()
+                .any(|c| c.kind == "tagged_legacy_comment")
+        );
+        assert_eq!(validate_file_with_config(&output, None)?, 1);
+
+        // Re-converting the generated .stampalbum must be idempotent (no double-tagging)
+        let report2 = convert_txt_to_stampalbum(&output, &output2)?;
+        let converted2 = fs::read_to_string(&output2).map_err(|e| e.to_string())?;
+        assert_eq!(converted2, converted);
+        assert!(report2.changes.is_empty());
+        Ok(())
     }
 }
