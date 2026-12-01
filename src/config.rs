@@ -933,6 +933,11 @@ pub struct ReviewUiConfig {
     pub default_colnect_metadata_checked: Option<bool>,
     pub default_replace_sg_number_checked: Option<bool>,
     pub default_right_unmatched_only_checked: Option<bool>,
+    #[serde(
+        alias = "show_imageless_left_rows",
+        alias = "default_show_imageless_left_checked"
+    )]
+    pub default_show_imageless_left_rows: Option<bool>,
     // Optional catalog family list for Review UI selectors.
     // Format per entry: "code|label|count" (count optional)
     // Example: "sn|Stamp Number|814224"
@@ -1080,6 +1085,7 @@ impl Config {
                 default_colnect_metadata_checked: Some(true),
                 default_replace_sg_number_checked: Some(false),
                 default_right_unmatched_only_checked: Some(false),
+                default_show_imageless_left_rows: Some(true),
                 catalog_family_options: None,
             }),
             max_rows_per_page: Some(5),
@@ -1558,6 +1564,13 @@ impl Config {
             .as_ref()
             .and_then(|r| r.default_right_unmatched_only_checked)
             .unwrap_or(false)
+    }
+
+    pub fn review_ui_show_imageless_left_rows_default(&self) -> bool {
+        self.review_ui
+            .as_ref()
+            .and_then(|r| r.default_show_imageless_left_rows)
+            .unwrap_or(true)
     }
 
     pub fn review_ui_catalog_family_options(&self) -> Vec<String> {
@@ -3212,5 +3225,30 @@ include_used = false
         assert_eq!(cfg.include_color, Some(false));
         assert_eq!(cfg.include_mint_unused, Some(false));
         assert_eq!(cfg.include_used, Some(false));
+    }
+
+    #[test]
+    fn review_ui_show_imageless_left_rows_defaults_to_true() {
+        let default_cfg = super::Config::default();
+        assert!(default_cfg.review_ui_show_imageless_left_rows_default());
+
+        let toml_empty: super::Config = toml::from_str("").expect("parse empty toml");
+        assert!(toml_empty.review_ui_show_imageless_left_rows_default());
+
+        let toml_explicit_false: super::Config = toml::from_str(
+            r#"[review_ui]
+default_show_imageless_left_rows = false
+"#,
+        )
+        .expect("parse explicit false");
+        assert!(!toml_explicit_false.review_ui_show_imageless_left_rows_default());
+
+        let toml_alias_false: super::Config = toml::from_str(
+            r#"[review_ui]
+show_imageless_left_rows = false
+"#,
+        )
+        .expect("parse alias false");
+        assert!(!toml_alias_false.review_ui_show_imageless_left_rows_default());
     }
 }

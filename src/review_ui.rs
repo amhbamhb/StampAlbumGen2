@@ -2490,10 +2490,12 @@ fn set_bootstrap_albums_root_override(path: &str) -> Result<Option<String>, Stri
     if trimmed.is_empty() {
         ensure_runtime_startup_files()?;
         save_runtime_bootstrap_albums_root_path(None)?;
-        let mut guard = bootstrap_albums_root_override()
-            .lock()
-            .map_err(|_| "failed to lock albums root override state".to_string())?;
-        *guard = None;
+        {
+            let mut guard = bootstrap_albums_root_override()
+                .lock()
+                .map_err(|_| "failed to lock albums root override state".to_string())?;
+            *guard = None;
+        }
         return Ok(current_bootstrap_albums_root());
     }
 
@@ -2690,17 +2692,28 @@ fn parse_query_param(url: &str, key: &str) -> Option<String> {
     None
 }
 
-fn parse_query_flag(url: &str, key: &str) -> bool {
+fn parse_query_flag_with_default(url: &str, key: &str, default: bool) -> bool {
     match parse_query_param(url, key) {
         Some(value) => {
             let normalized = value.trim().to_ascii_lowercase();
-            normalized.is_empty()
+            if normalized.is_empty()
                 || normalized == "1"
                 || normalized == "true"
                 || normalized == "yes"
                 || normalized == "on"
+            {
+                true
+            } else if normalized == "0"
+                || normalized == "false"
+                || normalized == "no"
+                || normalized == "off"
+            {
+                false
+            } else {
+                default
+            }
         }
-        None => false,
+        None => default,
     }
 }
 
@@ -2724,6 +2737,7 @@ pub struct MatcherPayloadOptions<'a> {
     pub colnect_metadata_default_checked: bool,
     pub replace_sg_number_default_checked: bool,
     pub right_unmatched_only_default_checked: bool,
+    pub show_imageless_left_rows_default: bool,
     pub albumeasy_auto_generate_pdf_default: bool,
     pub albumeasy_cli_configured: bool,
     pub catalog_family_options: &'a [String],
@@ -2758,6 +2772,7 @@ fn build_matcher_payload(
         colnect_metadata_default_checked,
         replace_sg_number_default_checked,
         right_unmatched_only_default_checked,
+        show_imageless_left_rows_default: _,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
         catalog_family_options,
@@ -3249,6 +3264,7 @@ pub fn run_review_ui(
         colnect_metadata_default_checked,
         replace_sg_number_default_checked,
         right_unmatched_only_default_checked,
+        show_imageless_left_rows_default,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
         catalog_family_options,
@@ -3310,7 +3326,7 @@ pub fn run_review_ui(
         })
         .unwrap_or_else(|| "Album".to_string());
 
-    let initial_show_imageless_left_rows = false;
+    let initial_show_imageless_left_rows = show_imageless_left_rows_default;
     log_runtime_event(&format!(
         "Review UI: loading left StampWorld rows (show image-less: {})...",
         initial_show_imageless_left_rows
@@ -3447,6 +3463,7 @@ pub fn run_review_ui(
             colnect_metadata_default_checked,
             replace_sg_number_default_checked,
             right_unmatched_only_default_checked,
+            show_imageless_left_rows_default,
             albumeasy_auto_generate_pdf_default,
             albumeasy_cli_configured,
             catalog_family_options: catalog_family_options.to_vec(),
@@ -3469,6 +3486,61 @@ pub fn run_review_ui(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_parse_query_flag_with_default() {
+        use super::parse_query_flag_with_default;
+
+        assert!(parse_query_flag_with_default("/", "show_no_image", true));
+        assert!(!parse_query_flag_with_default("/", "show_no_image", false));
+
+        assert!(parse_query_flag_with_default(
+            "/?show_no_image=1",
+            "show_no_image",
+            false
+        ));
+        assert!(parse_query_flag_with_default(
+            "/?show_no_image=true",
+            "show_no_image",
+            false
+        ));
+        assert!(parse_query_flag_with_default(
+            "/?show_no_image=yes",
+            "show_no_image",
+            false
+        ));
+        assert!(parse_query_flag_with_default(
+            "/?show_no_image=on",
+            "show_no_image",
+            false
+        ));
+        assert!(parse_query_flag_with_default(
+            "/?show_no_image",
+            "show_no_image",
+            false
+        ));
+
+        assert!(!parse_query_flag_with_default(
+            "/?show_no_image=0",
+            "show_no_image",
+            true
+        ));
+        assert!(!parse_query_flag_with_default(
+            "/?show_no_image=false",
+            "show_no_image",
+            true
+        ));
+        assert!(!parse_query_flag_with_default(
+            "/?show_no_image=no",
+            "show_no_image",
+            true
+        ));
+        assert!(!parse_query_flag_with_default(
+            "/?show_no_image=off",
+            "show_no_image",
+            true
+        ));
+    }
+
     #[cfg(unix)]
     #[test]
     fn linux_folder_picker_distinguishes_selection_cancel_and_failure() {
@@ -3804,6 +3876,13 @@ mod tests {
         let temp_dir = tempfile::tempdir().expect("tempdir");
         let albums_dir = temp_dir.path().join("Albums");
         std::fs::create_dir_all(&albums_dir).expect("create Albums dir");
+        struct CleanupOverride;
+        impl Drop for CleanupOverride {
+            fn drop(&mut self) {
+                let _ = set_bootstrap_albums_root_override("");
+            }
+        }
+        let _cleanup = CleanupOverride;
         set_bootstrap_albums_root_override(&albums_dir.to_string_lossy())
             .expect("set bootstrap override");
 

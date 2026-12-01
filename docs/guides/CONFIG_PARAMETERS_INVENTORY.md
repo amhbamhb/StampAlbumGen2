@@ -385,6 +385,7 @@ Regenerate the album TXT/PDF to apply this behavior to existing ordinary albums.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `review_ui.catalog_family_options` | String[] | Built-in list | Optional searchable catalog family master list for Review UI selectors. Entry format: `code|label|count`. Stamp-specific families are shown first; remaining families appear under "Other catalogs". Use `sn` label as `Scott Number`. |
+| `review_ui.default_show_imageless_left_rows` | bool | true | Default checkbox state for showing StampWorld left rows without images in the Review UI. Defaults to `true` unless explicitly set to `false`. |
 
 ### Content Control & Header Information
 

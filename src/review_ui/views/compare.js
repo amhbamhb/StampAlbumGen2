@@ -533,7 +533,7 @@ async function reloadLeftRowsFromServer(preferredRowid = null) {
     try {
         const checkbox = document.getElementById('f_show_imageless_left');
         const showNoImage = checkbox ? checkbox.checked : showImagelessLeftRowsDefault;
-        const url = `/api/fresh-left${showNoImage ? '?show_no_image=1' : ''}`;
+        const url = `/api/fresh-left?show_no_image=${showNoImage ? '1' : '0'}`;
         const res = await fetch(url, { cache: 'no-store' });
         if (!res.ok) {
             logRuntimeCompare(`Failed to reload left rows: HTTP ${res.status}`);
@@ -631,7 +631,7 @@ function toggleImagelessLeftRows() {
     if (checkbox?.checked) {
         url.searchParams.set('show_no_image', '1');
     } else {
-        url.searchParams.delete('show_no_image');
+        url.searchParams.set('show_no_image', '0');
     }
     window.location.href = url.pathname + url.search;
 }

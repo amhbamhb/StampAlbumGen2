@@ -71,7 +71,7 @@ pub(super) fn render_compare_filters_html() -> String {
         <label><input type='checkbox' id='f_colnect_meta' checked/> colnect metadata fields</label>
         <label><input type='checkbox' id='f_replace_sg'/> replace catalog number</label>
         <label><input type='checkbox' id='f_right_unmatched_only' onchange='render()'/> right unmatched only</label>
-        <label><input type='checkbox' id='f_show_imageless_left' onchange='toggleImagelessLeftRows()'/> show left rows without images</label>
+        <label><input type='checkbox' id='f_show_imageless_left' checked onchange='toggleImagelessLeftRows()'/> show left rows without images</label>
             <div class='orderSelectGroup'><label>order
                         <select id='sortMode' onchange='changeSortMode()'>
                         <option value='year_series_date_catalog' style='display:block;'>

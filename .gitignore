@@ -27,6 +27,8 @@ scripts/*
 !scripts/publish_release_source.sh
 !scripts/sync_fixture_to_site.ps1
 !scripts/extract_release_notes.py
+!scripts/security_screen.sh
+!scripts/app.test.cjs
 samples/views_split_plan.md
 .gitlab-ci.yml
 verify_setup.sh
@@ -382,3 +384,6 @@ docs/manual/src/images/2026-11-28-Selection_001.png
 docs/manual/src/images/2026-11-28-Selection_002.png
 docs/manual/src/images/2026-11-28-Selection_003.png
 docs/manual/src/images/2026-11-28-Selection_004.png
+
+codebook.toml
+cspell.json

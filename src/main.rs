@@ -544,6 +544,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 .review_ui_replace_sg_number_default_checked(),
                             right_unmatched_only_default_checked: album_cfg
                                 .review_ui_right_unmatched_only_default_checked(),
+                            show_imageless_left_rows_default: album_cfg
+                                .review_ui_show_imageless_left_rows_default(),
                             albumeasy_auto_generate_pdf_default: album_cfg
                                 .albumeasy_auto_pdf_enabled(),
                             albumeasy_cli_configured: album_cfg

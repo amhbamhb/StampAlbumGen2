@@ -10,11 +10,11 @@ PAGE_VSPACE (4.0)
 PAGE_TEXT_CENTRE (TB 16 "UNITED STATES - LIBERTY ISSUE" 6.0)
 
 # Row 1: Right-side labels represented cleanly
-ROW_START_FS (HN 6 4 10)
+ROW_START_FS (HN 6 0.25 10)
 STAMP_ADD_IMG (26 29 "images/us-151.png" "" "1c Washington\nFirst US President\nPatriot & General" "")
 STAMP_ADD_IMG (52 29 "images/us-150.png" "" "1/2c Benjamin Franklin\nPerf 11 x 10 1/2\nStatesman & Inventor" "")
 
 # Row 2: Right-side labels represented cleanly
-ROW_START_FS (HN 6 4 10)
+ROW_START_FS (HN 6 0.25 10)
 STAMP_ADD_IMG (26 29 "images/us-152.png" "" "2c Thomas Jefferson\nDeclaration Author\nThird US President" "")
 STAMP_ADD_IMG (52 29 "images/us-156.png" "" "2 1/2c Bunker Hill Monument\nRevolutionary Battle\nDedicated 1843" "")

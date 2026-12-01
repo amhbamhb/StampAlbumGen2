@@ -10,11 +10,11 @@ PAGE_VSPACE (4.0)
 PAGE_TEXT_CENTRE (TB 16 "UNITED STATES - LIBERTY ISSUE" 6.0)
 
 # Row 1: Left-side labels represented cleanly
-ROW_START_FS (HN 6 4 10)
+ROW_START_FS (HN 6 0.25 10)
 STAMP_ADD_IMG (52 29 "images/us-150.png" "" "1/2c Benjamin Franklin\nPerf 11 x 10 1/2\nCatalog: SG 1125a | Typography" "")
 STAMP_ADD_IMG (26 29 "images/us-151.png" "" "1c Washington\nLiberty Series 1954\nCatalog: SG 1137a" "")
 
 # Row 2: Left-side labels represented cleanly
-ROW_START_FS (HN 6 4 10)
+ROW_START_FS (HN 6 0.25 10)
 STAMP_ADD_IMG (52 29 "images/us-156.png" "" "2 1/2c Bunker Hill Monument\nHistoric Site | Rotary Press\nCatalog: SG 1148a" "")
 STAMP_ADD_IMG (26 29 "images/us-152.png" "" "2c Thomas Jefferson\nAuthor of Declaration\nCatalog: SG 1137b" "")

@@ -267,6 +267,7 @@ default_colnect_image_url_checked = true
 default_colnect_metadata_checked = true
 default_replace_sg_number_checked = false
 default_right_unmatched_only_checked = false
+default_show_imageless_left_rows = true
 
 # Optional catalog family list for searchable Review UI selectors.
 # Entry format: "code|label|count"

@@ -37,11 +37,7 @@ album_pages_spacing_h = 3.0
 # Vertical gap between elements on a page (mm), not a page-edge inset
 album_pages_spacing_v = 3.0
 # Maximum vertical spacer emitted between sections before a new page is preferred
-max_page_vspace_mm = 60.0
-# Page vertical content alignment: "center" (default), "top", "bottom", "none"
-page_vertical_alignment = "center"
-# When true, distributes unused vertical page space equally between the top margin, between each row, and bottom margin
-page_vertical_equal_spacing = true
+max_page_vspace_mm = 10.0
 
 # Optional native PDF proof setting (not yet used by the main application).
 # Uncomment the entire table for explicit even physical-page margins (mm).
@@ -220,14 +216,6 @@ stamp_heading_size = 6.0
 # ""     = hide the label entirely
 # Any other text value is used verbatim as the heading label.
 stamp_heading_label = "auto"
-# Vertical padding between the bottom of heading text and the top frame of the stamp (mm)
-stamp_heading_padding = 2.5
-# Maximum width allocated for wrapping stamp caption metadata lines (mm)
-stamp_caption_max_width_mm = 45.0
-# When true, adaptively widens caption text to keep a multi-row series on the same page
-keep_series_together_widen_captions = true
-# Order in which stamps are placed in albums and PDFs: "year_series_date_catalog", "catalog", "year_catalog", "series_catalog", "series_date_catalog", "rowid", "colnect_id"
-stamp_sort_order = "year_series_date_catalog"
 
 ###################################
 # Layout

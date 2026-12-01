@@ -10,7 +10,7 @@ PAGE_VSPACE (4.0)
 PAGE_TEXT_CENTRE (TB 16 "UNITED STATES - LIBERTY ISSUE" 6.0)
 
 # Row 1: Helvetica Family (HN, HB, HS)
-ROW_START_FS (HN 6 4 10)
+ROW_START_FS (HN 6 0.25 10)
 STAMP_ADD_IMG (52 29 "images/us-150.png" "" "1/2c Benjamin Franklin\nHelvetica Normal 6pt caption\nPerf 11 x 10 1/2" "")
 STAMP_HEADING (HB 9 "Helvetica Bold 9pt")
 STAMP_ADD_IMG (26 29 "images/us-151.png" "" "1c Washington\nHelvetica Italic 6pt\nTypography Demo" "")
@@ -19,7 +19,7 @@ STAMP_ADD_IMG (26 29 "images/us-152.png" "" "2c Jefferson\nHelvetica Bold Italic
 STAMP_HEADING (HS 8 "HS 8pt")
 
 # Row 2: Times Roman Family (TN, TB, TS)
-ROW_START_FS (TN 6 4 10)
+ROW_START_FS (TN 6 0.25 10)
 STAMP_ADD_IMG (26 29 "images/us-151.png" "" "1c Washington\nTimes Roman 6pt\nClassic Serif Tone" "")
 STAMP_HEADING (TB 9 "Times Bold 9pt")
 STAMP_ADD_IMG (52 29 "images/us-156.png" "" "2 1/2c Bunker Hill\nTimes Italic 7pt caption font\nBoston Historical Landmark" "")
@@ -28,7 +28,7 @@ STAMP_ADD_IMG (26 29 "images/us-152.png" "" "2c Jefferson\nTimes Bold Italic 6pt
 STAMP_HEADING (TS 8 "TS 8pt")
 
 # Row 3: Courier Family (CN, CB, CS)
-ROW_START_FS (CN 6 4 10)
+ROW_START_FS (CN 6 0.25 10)
 STAMP_ADD_IMG (52 29 "images/us-150.png" "" "1/2c Franklin\nCourier Monospace 6pt\nPhilatelic Data Field" "")
 STAMP_HEADING (CB 8.5 "Courier Bold 8.5pt")
 STAMP_ADD_IMG (26 29 "images/us-151.png" "" "1c Washington\nCourier Oblique 6pt\nTechnical Table" "")
