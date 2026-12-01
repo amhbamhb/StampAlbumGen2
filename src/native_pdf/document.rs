@@ -331,6 +331,41 @@ impl PageSettings {
         }
     }
 
+    pub fn enabled_native_feature_names(&self) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if self.crop_marks.is_some() {
+            names.push("crop_marks");
+        }
+        if self.decorative_border.is_some() {
+            names.push("decorative_border");
+        }
+        if self.even_margins.is_some() {
+            names.push("even_margins");
+        }
+        if self.title.is_some() {
+            names.push("title");
+        }
+        if self.header.is_some() {
+            names.push("header");
+        }
+        if self.header_number.is_some() {
+            names.push("header_number");
+        }
+        if self.header_date.is_some() {
+            names.push("header_date");
+        }
+        if self.footer.is_some() {
+            names.push("footer");
+        }
+        if self.footer_number.is_some() {
+            names.push("footer_number");
+        }
+        if self.footer_date.is_some() {
+            names.push("footer_date");
+        }
+        names
+    }
+
     pub fn border_line_colour(
         &self,
         line: super::commands::page::album_pages_border::BorderLine,

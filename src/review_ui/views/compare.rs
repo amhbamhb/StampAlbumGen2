@@ -163,7 +163,8 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
         onclick='generatePdfNowReview()' title='Generate the album PDF using the configured renderer (Native PDF or AlbumEasy).'
         >Generate PDF Now</button>
             <button id='reviewPdfPreviewBtn' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>
-            <button id='reviewConvertStampalbumBtn' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>";
+            <button id='reviewConvertStampalbumBtn' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>
+            <button id='reviewPdfActionLogBtn' type='button' onclick='togglePdfActionLogPanel()' title='Show or hide the live step-by-step Action Output for PDF generation and conversion.'>Action Log</button>";
     let stampworld_start_end_year =
         "<label for='reviewPdfYearRange' class='reviewPdfYearHint'>To Generate all pages, leave blank.</label>
         <div class='reviewPdfYearLine'>
@@ -195,9 +196,23 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
 
             <input id='reviewPdfAlwaysShow' type='checkbox' onchange='togglePdfAlwaysOpenPreference()' />Always open PDF after generation</label>";
     let stampworld_pdf_status =
-        " <div id='pdfStatusWrap' class='pdfStatusWrap sessionStatusBox sessionStatusAmber'>
+        " <div id='pdfStatusWrap' class='pdfStatusWrap sessionStatusBox sessionStatusAmber' onclick='togglePdfActionLogPanel()' style='cursor:pointer;' title='Click to show or hide step-by-step Action Output'>
                         <span id='pdfStatusSpinner' class='colnectImportSpinner initiallyHidden'></span>
                         <span id='pdfStatus' class='pdfStatusText'>Ready</span>
+                    </div>
+                    <div id='reviewPdfActionLogPanel' class='initiallyHidden' style='width:100%;margin-top:8px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;padding:8px;box-sizing:border-box;'>
+                        <div style='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;'>
+                            <div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'>
+                                <strong style='font-size:12px;'>Action Output</strong>
+                                <span id='reviewPdfRendererBadge' class='badge'>Renderer: native_pdf</span>
+                            </div>
+                            <div style='display:flex;gap:6px;'>
+                                <button type='button' onclick='copyPdfActionLog()'>Copy</button>
+                                <button type='button' onclick='clearPdfActionLog()'>Clear</button>
+                                <button type='button' onclick='togglePdfActionLogPanel(false)'>Hide</button>
+                            </div>
+                        </div>
+                        <textarea id='reviewPdfActionLog' readonly style='width:100%;min-height:110px;max-height:240px;resize:vertical;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-family:monospace;font-size:12px;background:#ffffff;box-sizing:border-box;' placeholder='Run Generate PDF Now or Convert to .stampalbum to see step-by-step actions here.'></textarea>
                     </div>";
     // let left_edit_base_stamp_page = "<div class='leftEditorHead'>
     //         <h4 id='leftEditorTitle' class='leftEditorTitle'>123 Edit Base Stamp for <span id='currentReviewSessionCountry'>Unknown</span></h4>

@@ -2817,6 +2817,65 @@ fn has_custom_native_border_colours(table: &toml::Value) -> bool {
 ///    `[native_pdf.*]` tables remain valid)
 /// 2) Global `config.toml` (if found)
 /// 3) Scoped album-local `config.toml` override (if active)
+fn strip_inline_toml_comment_from_polluted_string(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_double = false;
+            }
+        } else if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+        } else {
+            match b {
+                b'"' => in_double = true,
+                b'\'' => in_single = true,
+                b'#' => {
+                    let prefix = trimmed[..idx].trim();
+                    if !prefix.is_empty() {
+                        return Some(prefix);
+                    }
+                    return None;
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn sanitize_inline_comment_polluted_toml(value: &mut toml::Value) -> usize {
+    let mut repaired = 0;
+    match value {
+        toml::Value::Table(tbl) => {
+            for (_, entry) in tbl.iter_mut() {
+                repaired += sanitize_inline_comment_polluted_toml(entry);
+            }
+        }
+        toml::Value::String(text) => {
+            if let Some(prefix) = strip_inline_toml_comment_from_polluted_string(text)
+                && let Ok(parsed) = toml::from_str::<toml::Table>(&format!("v = {prefix}"))
+                && let Some(clean_val) = parsed.get("v")
+            {
+                *value = clean_val.clone();
+                repaired += 1;
+            }
+        }
+        _ => {}
+    }
+    repaired
+}
+
 pub fn load_effective_native_pdf_config(
     global_path: &str,
 ) -> Result<EffectiveNativePdfConfig, String> {
@@ -2830,12 +2889,20 @@ pub fn load_effective_native_pdf_config(
             base_dir = parent.to_path_buf();
         }
         if let Ok(content) = fs::read_to_string(&global_file) {
-            let user_val: toml::Value = toml::from_str(&content).map_err(|e| {
+            let mut user_val: toml::Value = toml::from_str(&content).map_err(|e| {
                 format!(
                     "Invalid TOML in {} while loading native_pdf settings: {e}",
                     global_file.display()
                 )
             })?;
+            let repaired = sanitize_inline_comment_polluted_toml(&mut user_val);
+            if repaired > 0 {
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Auto-cleaned {} comment-polluted value(s) in {}",
+                    repaired,
+                    global_file.display()
+                ));
+            }
             if has_custom_native_border_colours(&user_val) {
                 apply_border_colors = true;
             }
@@ -2848,12 +2915,20 @@ pub fn load_effective_native_pdf_config(
         if override_path.is_file()
             && let Ok(content) = fs::read_to_string(&override_path)
         {
-            let override_val: toml::Value = toml::from_str(&content).map_err(|e| {
+            let mut override_val: toml::Value = toml::from_str(&content).map_err(|e| {
                 format!(
                     "Invalid TOML in {} while loading native_pdf settings: {e}",
                     override_path.display()
                 )
             })?;
+            let repaired = sanitize_inline_comment_polluted_toml(&mut override_val);
+            if repaired > 0 {
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Auto-cleaned {} comment-polluted value(s) in {}",
+                    repaired,
+                    override_path.display()
+                ));
+            }
             if has_custom_native_border_colours(&override_val) {
                 apply_border_colors = true;
             }
@@ -3513,5 +3588,41 @@ format = "YMD"
                 .capture_generation_date()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn load_effective_native_pdf_config_auto_repairs_comment_polluted_album_overrides() {
+        let dir = tempfile::tempdir().expect("polluted cfg tempdir");
+        let global_cfg = dir.path().join("config.toml");
+        let album_dir = dir.path().join("Great-Britain");
+        std::fs::create_dir_all(&album_dir).expect("create album dir");
+        std::fs::write(&global_cfg, "").expect("write empty global");
+        std::fs::write(
+            album_dir.join("config.toml"),
+            r#"[native_pdf.footer]
+enabled = false
+font = "HN"
+minimum_height_mm = "0.0 # Automatic; positive enlarges reservation above the text."
+padding_mm = "0.0 # Positive moves down, away from the bottom border; negative moves closer."
+position = '"C" # L, C, R, LR (odd-left/even-right) or RL.'
+size_pt = 8.0
+text = "Stamp Album Footer"
+
+[native_pdf.proof]
+guide_colour = '"black" # Opaque SVG named colour, independent of album border colour.'
+guide_enabled = true
+guide_width_mm = 0.1
+page_count = 3
+"#,
+        )
+        .expect("write polluted album config");
+
+        let effective = super::with_album_config_override(&album_dir, || {
+            super::load_effective_native_pdf_config(
+                global_cfg.to_str().expect("utf8 global config path"),
+            )
+        })
+        .expect("should auto-repair comment-polluted values");
+        assert!(!effective.apply_border_colors);
     }
 }

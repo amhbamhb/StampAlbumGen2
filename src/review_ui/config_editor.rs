@@ -88,6 +88,36 @@ fn friendly_config_section_title(section_id: &str) -> String {
         .join(" / ")
 }
 
+fn strip_inline_toml_comment(raw: &str) -> &str {
+    let bytes = raw.as_bytes();
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_double = false;
+            }
+        } else if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+        } else {
+            match b {
+                b'"' => in_double = true,
+                b'\'' => in_single = true,
+                b'#' => return raw[..idx].trim_end(),
+                _ => {}
+            }
+        }
+    }
+    raw.trim_end()
+}
+
 fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
     let trimmed = line.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -98,7 +128,8 @@ fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
     if key.is_empty() || key.starts_with('[') {
         return None;
     }
-    Some((key.to_string(), value.trim().to_string()))
+    let cleaned = strip_inline_toml_comment(value.trim());
+    Some((key.to_string(), cleaned.to_string()))
 }
 
 fn load_example_config_help_map(path: &str) -> HashMap<String, Vec<String>> {
@@ -1342,6 +1373,24 @@ mod tests {
             missing_after.is_empty(),
             "Upgraded config should have zero missing options, found: {:?}",
             missing_after
+        );
+    }
+
+    #[test]
+    fn parse_config_key_value_line_strips_inline_comments_but_keeps_hex_colors() {
+        assert_eq!(
+            parse_config_key_value_line(
+                r#"position = "C" # L, C, R, LR (odd-left/even-right) or RL."#
+            ),
+            Some(("position".to_string(), r#""C""#.to_string()))
+        );
+        assert_eq!(
+            parse_config_key_value_line("padding_mm = 0.0 # Positive moves down."),
+            Some(("padding_mm".to_string(), "0.0".to_string()))
+        );
+        assert_eq!(
+            parse_config_key_value_line(r##"odd_row_color = "#ffffff" # White background"##),
+            Some(("odd_row_color".to_string(), r##""#ffffff""##.to_string()))
         );
     }
 }

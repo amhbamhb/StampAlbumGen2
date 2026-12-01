@@ -1468,6 +1468,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                             .to_string(),
                     generated_output_path: None,
                     generated_pdf_path: None,
+                    action_log: Vec::new(),
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"PDF generation already in progress\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1493,6 +1494,11 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                         Some(c) => {
                             match crate::db_utils::init_db(&c.db_path) {
                                 Ok(conn) => {
+                                    let log_start = runtime_log_seq();
+                                    log_runtime_event(&format!(
+                                        "[PDF] Starting generation for '{}' (years: {:?}..={:?})",
+                                        c.country, req.start_year, req.end_year
+                                    ));
                                     let (real_image_rows, local_real_files) =
                                         tokio::task::block_in_place(|| {
                                             tokio::runtime::Handle::current().block_on(
@@ -1522,6 +1528,10 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                                         )
                                     });
                                     if let Some(pdf_path) = artifacts.generated_pdf_path.as_ref() {
+                                        log_runtime_event(&format!(
+                                            "[PDF] Opening generated PDF: {}",
+                                            pdf_path.display()
+                                        ));
                                         let _ = open_local_path(pdf_path);
                                     }
 
@@ -1553,6 +1563,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                                             .generated_pdf_path
                                             .as_ref()
                                             .map(|p| p.display().to_string()),
+                                        action_log: get_runtime_log_since(log_start),
                                     })
                                     .unwrap_or_else(|_| {
                                         "{\"ok\":false,\"message\":\"serialization failed\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1564,6 +1575,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                                     message: format!("failed to open DB {}: {}", c.db_path, e),
                                     generated_output_path: None,
                                     generated_pdf_path: None,
+                                    action_log: Vec::new(),
                                 })
                                 .unwrap_or_else(|_| {
                                     "{\"ok\":false,\"message\":\"failed to open DB\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1576,6 +1588,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                             message: "Selected country not found or missing DB".to_string(),
                             generated_output_path: None,
                             generated_pdf_path: None,
+                            action_log: Vec::new(),
                         })
                         .unwrap_or_else(|_| {
                             "{\"ok\":false,\"message\":\"selected country not found\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1588,6 +1601,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                     message: format!("invalid request: {}", e),
                     generated_output_path: None,
                     generated_pdf_path: None,
+                    action_log: Vec::new(),
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -2918,6 +2932,7 @@ pub(super) fn serve_review_requests(
                             .to_string(),
                     generated_output_path: None,
                     generated_pdf_path: None,
+                    action_log: Vec::new(),
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"PDF generation already in progress\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -2946,19 +2961,34 @@ pub(super) fn serve_review_requests(
                 let _ = request.respond(review_pdf_error(&error, 400));
                 continue;
             }
+            let log_start = runtime_log_seq();
             let req_start_year = req.start_year;
             let req_end_year = req.end_year;
             let req_open_pdf = req.open_pdf;
+            log_runtime_event(&format!(
+                "[PDF] Starting PDF generation for '{}' (years: {:?}..={:?}, sort: {})",
+                input.album_name,
+                req_start_year,
+                req_end_year,
+                req.sort_mode.as_deref().unwrap_or("default")
+            ));
             let prepared = if req.filters.is_all() {
                 None
             } else {
+                log_runtime_event("[PDF] Applying emission/format metadata filters...");
                 match crate::album_globals::selection::prepare_pdf_stamps(
                     &input.conn,
                     &req.filters,
                     req_start_year,
                     req_end_year,
                 ) {
-                    Ok(stamps) => Some(stamps),
+                    Ok(stamps) => {
+                        log_runtime_event(&format!(
+                            "[PDF] Selected {} filtered stamp(s)",
+                            stamps.len()
+                        ));
+                        Some(stamps)
+                    }
                     Err(error) => {
                         let _ = request.respond(review_pdf_error(&error, 422));
                         continue;
@@ -2966,12 +2996,18 @@ pub(super) fn serve_review_requests(
                 }
             };
 
+            log_runtime_event("[PDF] Checking local stamp images...");
             let (real_image_rows, local_real_files) = tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(best_effort_prepare_images_for_pdf(
                     &input.conn,
                     &input.album_name,
                 ))
             });
+            log_runtime_event(&format!(
+                "[PDF] Image check complete: {} local image file(s) found for {} DB image row(s)",
+                local_real_files, real_image_rows
+            ));
+            log_runtime_event("[PDF] Generating album layout (.txt / .stampalbum)...");
             let mut generated_output_path = None;
             let mut generated_pdf_path = None;
             let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -3043,6 +3079,7 @@ pub(super) fn serve_review_requests(
                 message,
                 generated_output_path,
                 generated_pdf_path,
+                action_log: get_runtime_log_since(log_start),
             })
             .unwrap_or_else(|_| {
                 "{\"ok\":false,\"message\":\"serialization failed\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -3058,7 +3095,12 @@ pub(super) fn serve_review_requests(
         }
 
         if method == Method::Post && req_url == "/convert-to-stampalbum" {
+            let log_start = runtime_log_seq();
             let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+            log_runtime_event(&format!(
+                "[Convert] Looking for album .txt file in '{}'",
+                album_dir.display()
+            ));
             let candidates = [
                 album_dir.join(format!("{}.txt", input.album_name)),
                 album_dir.join(format!("{}.txt", input.album_name.replace(' ', "_"))),
@@ -3130,29 +3172,45 @@ pub(super) fn serve_review_requests(
                                 output_path: Some(output_path.display().to_string()),
                                 supported_commands: report.supported_commands,
                                 unsupported_commands: report.unsupported_commands,
+                                action_log: get_runtime_log_since(log_start),
                             }
                         }
-                        Err(err) => ReviewConvertStampalbumResponse {
-                            ok: false,
-                            message: format!("Conversion to .stampalbum failed: {err}"),
-                            source_path: Some(src.display().to_string()),
-                            output_path: Some(output_path.display().to_string()),
-                            supported_commands: 0,
-                            unsupported_commands: Vec::new(),
-                        },
+                        Err(err) => {
+                            log_runtime_event(&format!(
+                                "[Convert] Failed to convert '{}': {}",
+                                src.display(),
+                                err
+                            ));
+                            ReviewConvertStampalbumResponse {
+                                ok: false,
+                                message: format!("Conversion to .stampalbum failed: {err}"),
+                                source_path: Some(src.display().to_string()),
+                                output_path: Some(output_path.display().to_string()),
+                                supported_commands: 0,
+                                unsupported_commands: Vec::new(),
+                                action_log: get_runtime_log_since(log_start),
+                            }
+                        }
                     }
                 }
-                None => ReviewConvertStampalbumResponse {
-                    ok: false,
-                    message: format!(
-                        "No album .txt file found in '{}'. Click 'Generate PDF Now' first to generate the album .txt file, then convert to .stampalbum.",
+                None => {
+                    log_runtime_event(&format!(
+                        "[Convert] No .txt file found in '{}'",
                         album_dir.display()
-                    ),
-                    source_path: None,
-                    output_path: None,
-                    supported_commands: 0,
-                    unsupported_commands: Vec::new(),
-                },
+                    ));
+                    ReviewConvertStampalbumResponse {
+                        ok: false,
+                        message: format!(
+                            "No album .txt file found in '{}'. Click 'Generate PDF Now' first to generate the album .txt file, then convert to .stampalbum.",
+                            album_dir.display()
+                        ),
+                        source_path: None,
+                        output_path: None,
+                        supported_commands: 0,
+                        unsupported_commands: Vec::new(),
+                        action_log: get_runtime_log_since(log_start),
+                    }
+                }
             };
 
             let resp_json = serde_json::to_string(&response).unwrap_or_else(|_| {

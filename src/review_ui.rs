@@ -43,11 +43,12 @@ mod windows_picker;
 
 static PDF_GENERATION_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 const RUNTIME_LOG_CAP: usize = 800;
-static REVIEW_UI_RUNTIME_LOG: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+static RUNTIME_LOG_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static REVIEW_UI_RUNTIME_LOG: OnceLock<Mutex<VecDeque<(usize, String)>>> = OnceLock::new();
 static STAMPWORLD_JOB_STATE: OnceLock<Mutex<StampWorldJobState>> = OnceLock::new();
 static BOOTSTRAP_ALBUMS_ROOT_OVERRIDE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
 
-fn runtime_log_buffer() -> &'static Mutex<VecDeque<String>> {
+fn runtime_log_buffer() -> &'static Mutex<VecDeque<(usize, String)>> {
     REVIEW_UI_RUNTIME_LOG.get_or_init(|| Mutex::new(VecDeque::with_capacity(RUNTIME_LOG_CAP)))
 }
 
@@ -76,19 +77,41 @@ pub fn sanitize_credentials_in_text(raw: &str) -> String {
 
 pub fn log_runtime_event(message: &str) {
     let sanitized = sanitize_credentials_in_text(message);
-    eprintln!("{}", sanitized);
+    let stamped = format!(
+        "[{}] {}",
+        chrono::Local::now().format("%H:%M:%S"),
+        sanitized
+    );
+    eprintln!("{}", stamped);
+    let seq = RUNTIME_LOG_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(mut q) = runtime_log_buffer().lock() {
-        q.push_back(sanitized);
+        q.push_back((seq, stamped));
         while q.len() > RUNTIME_LOG_CAP {
             let _ = q.pop_front();
         }
     }
 }
 
+pub fn runtime_log_seq() -> usize {
+    RUNTIME_LOG_SEQ.load(Ordering::SeqCst)
+}
+
+pub fn get_runtime_log_since(start_seq: usize) -> Vec<String> {
+    runtime_log_buffer()
+        .lock()
+        .map(|q| {
+            q.iter()
+                .filter(|(seq, _)| *seq > start_seq)
+                .map(|(_, line)| line.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub fn get_runtime_log_lines() -> Vec<String> {
     runtime_log_buffer()
         .lock()
-        .map(|q| q.iter().cloned().collect())
+        .map(|q| q.iter().map(|(_, line)| line.clone()).collect())
         .unwrap_or_default()
 }
 
@@ -423,6 +446,7 @@ struct BootstrapGeneratePdfResponse {
     message: String,
     generated_output_path: Option<String>,
     generated_pdf_path: Option<String>,
+    action_log: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -473,6 +497,7 @@ struct ReviewConvertStampalbumResponse {
     output_path: Option<String>,
     supported_commands: usize,
     unsupported_commands: Vec<String>,
+    action_log: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

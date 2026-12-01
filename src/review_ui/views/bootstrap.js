@@ -1394,6 +1394,7 @@ async function generateAlbumPdfNow() {
         });
         const j = await r.json();
         setBusy(false, '');
+        if (typeof refreshRuntimeLog === 'function') refreshRuntimeLog();
 
         if (!j.ok) {
             if (status) status.innerText = j.message || 'PDF generation failed.';

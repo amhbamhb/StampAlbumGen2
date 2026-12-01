@@ -3521,6 +3521,84 @@ if (document.body) {
     setTimeout(() => document.body.classList.remove('pageEnter'), 260);
 }
 
+
+const pdfActionLogEntries = [];
+
+function formatActionTimeNow() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function updatePdfActionLogUi() {
+    const panel = document.getElementById('reviewPdfActionLogPanel');
+    const btn = document.getElementById('reviewPdfActionLogBtn');
+    const box = document.getElementById('reviewPdfActionLog');
+    const badge = document.getElementById('reviewPdfRendererBadge');
+    if (badge) {
+        badge.innerText = 'Renderer: ' + (pdfGenerationDefaults.pdfRenderer || 'native_pdf');
+    }
+    if (box) {
+        box.value = pdfActionLogEntries.join('\n');
+        box.scrollTop = box.scrollHeight;
+    }
+    const isOpen = panel && !panel.classList.contains('initiallyHidden') && panel.style.display !== 'none';
+    if (btn) {
+        const countSuffix = pdfActionLogEntries.length > 0 ? ` (${pdfActionLogEntries.length})` : '';
+        btn.innerText = (isOpen ? 'Hide Action Log' : 'Action Log') + countSuffix;
+    }
+}
+
+function togglePdfActionLogPanel(forceOpen) {
+    const panel = document.getElementById('reviewPdfActionLogPanel');
+    if (!panel) return;
+    const currentlyHidden = panel.classList.contains('initiallyHidden') || panel.style.display === 'none';
+    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : currentlyHidden;
+    if (shouldOpen) {
+        panel.classList.remove('initiallyHidden');
+        panel.style.display = 'block';
+    } else {
+        panel.classList.add('initiallyHidden');
+        panel.style.display = 'none';
+    }
+    updatePdfActionLogUi();
+}
+
+function appendPdfActionLog(line) {
+    const text = String(line || '').trim();
+    if (!text) return;
+    const stamped = text.startsWith('[') ? text : `[${formatActionTimeNow()}] ${text}`;
+    pdfActionLogEntries.push(stamped);
+    while (pdfActionLogEntries.length > 300) pdfActionLogEntries.shift();
+    updatePdfActionLogUi();
+}
+
+function appendPdfActionLogLines(lines) {
+    if (!Array.isArray(lines) || lines.length === 0) return;
+    for (const line of lines) {
+        const text = String(line || '').trim();
+        if (!text) continue;
+        pdfActionLogEntries.push(text);
+    }
+    while (pdfActionLogEntries.length > 300) pdfActionLogEntries.shift();
+    updatePdfActionLogUi();
+}
+
+function clearPdfActionLog() {
+    pdfActionLogEntries.length = 0;
+    updatePdfActionLogUi();
+}
+
+async function copyPdfActionLog() {
+    const statusEl = document.getElementById('pdfStatus');
+    try {
+        await copyTextToClipboardCompare(pdfActionLogEntries.join('\n'));
+        if (statusEl) statusEl.innerText = 'Action Log copied to clipboard.';
+    } catch (e) {
+        if (statusEl) statusEl.innerText = 'Failed to copy Action Log: ' + e;
+    }
+}
+
 async function generatePdfNowReview() {
     const statusWrap = document.getElementById('pdfStatusWrap');
     const spinnerEl = document.getElementById('pdfStatusSpinner');
@@ -3554,6 +3632,8 @@ async function generatePdfNowReview() {
     }
 
     window.__reviewPdfRequestInFlight = true;
+    appendPdfActionLog(`--- Starting Generate PDF Now (renderer: ${pdfGenerationDefaults.pdfRenderer}) ---`);
+    appendPdfActionLog('Refreshing country PDF filters...');
     setPdfUiState(true, 'Refreshing country PDF filters...');
     try {
         await reviewPdfFilters.refresh();
@@ -3592,6 +3672,7 @@ async function generatePdfNowReview() {
     try {
         const sortSelect = document.getElementById('reviewPdfSortMode');
         const sortMode = sortSelect ? sortSelect.value : (pdfSortMode || 'year_series_date_catalog');
+        appendPdfActionLog(`Sending /generate-pdf-now request (sort: ${sortMode}${yearDesc})...`);
         const res = await fetch('/generate-pdf-now', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3604,7 +3685,11 @@ async function generatePdfNowReview() {
             })
         });
         const j = await res.json();
+        appendPdfActionLogLines(j.action_log);
+        if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
         if (!j.ok) {
+            appendPdfActionLog('FAILED: ' + (j.message || 'PDF generation failed.'));
+            togglePdfActionLogPanel(true);
             if (statusEl) statusEl.classList.add('pdfStatusFail');
             setPdfUiState(false, j.message || 'PDF generation failed.');
             persistPdfUiState(j.message || 'PDF generation failed.', 'fail');
@@ -3616,6 +3701,7 @@ async function generatePdfNowReview() {
 
         if (statusEl) statusEl.classList.add('pdfStatusDone');
         if (reviewLastGeneratedPdfPath.trim()) {
+            appendPdfActionLog('Completed: ' + (j.message || 'PDF generated successfully.'));
             const openedTxt = alwaysOpenPdfEl?.checked
                 ? 'Opened automatically. Use Preview Last PDF to open it again.'
                 : 'Use Preview Last PDF to open it.';
@@ -3623,6 +3709,8 @@ async function generatePdfNowReview() {
             setPdfUiState(false, finalMsg);
             persistPdfUiState(finalMsg, 'done');
         } else {
+            appendPdfActionLog('WARNING: ' + (j.message || 'No PDF was produced.'));
+            togglePdfActionLogPanel(true);
             const finalMsg = j.message || 'PDF generation completed, but no PDF was produced.';
             setPdfUiState(false, finalMsg);
             persistPdfUiState(finalMsg, 'fail');
@@ -3652,12 +3740,16 @@ async function convertToStampalbumReview() {
         statusEl.innerText = 'Converting album .txt to .stampalbum...';
     }
     try {
+        appendPdfActionLog('--- Starting Convert to .stampalbum ---');
         const res = await fetch('/convert-to-stampalbum', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: '{}'
         });
         const j = await res.json();
+        appendPdfActionLogLines(j.action_log);
+        if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
+        if (!j.ok) togglePdfActionLogPanel(true);
         if (spinnerEl) spinnerEl.style.display = 'none';
         if (statusEl) {
             statusEl.classList.add(j.ok ? 'pdfStatusDone' : 'pdfStatusFail');
@@ -4042,6 +4134,7 @@ try {
 } catch (_) {}
 applyRuntimeLogVisibilityCompare();
 startRuntimeLogPollingCompare();
+updatePdfActionLogUi();
 startBackendHealthPollingCompare();
 document.getElementById('reviewSwStartYear')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwEndYear')?.addEventListener('change', updateReviewStampWorldCommand);

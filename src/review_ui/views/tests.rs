@@ -162,5 +162,8 @@ fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
     assert!(html.contains("id='reviewConvertStampalbumBtn'"));
     assert!(html.contains("convertToStampalbumReview()"));
     assert!(html.contains("Convert to .stampalbum"));
+    assert!(html.contains("id='reviewPdfActionLogBtn'"));
+    assert!(html.contains("id='reviewPdfActionLogPanel'"));
+    assert!(html.contains("togglePdfActionLogPanel()"));
     assert!(html.contains("\"pdf_renderer\":\"native_pdf\""));
 }

@@ -131,21 +131,37 @@ fn maybe_generate_album_pdf_with_settings(
                 native_cfg.is_some()
             );
         }
+        crate::review_ui::log_runtime_event(&format!(
+            "[PDF] Rendering '{}' via Native PDF engine...",
+            render_input
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| render_input.display().to_string())
+        ));
         let started = Instant::now();
         match crate::native_pdf::albumeasy::render_file_with_config(
             render_input,
             &expected_pdf_path,
             native_cfg,
         ) {
-            Ok(_) => {
+            Ok(page_count) => {
+                let elapsed_ms = started.elapsed().as_millis();
+                let bytes = std::fs::metadata(&expected_pdf_path)
+                    .ok()
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                let kb = (bytes as f64) / 1024.0;
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Native PDF rendered {} page(s) ({:.1} KB) in {} ms -> {}",
+                    page_count,
+                    kb,
+                    elapsed_ms,
+                    expected_pdf_path.display()
+                ));
                 if pdf_dx_logging_enabled() {
-                    let bytes = std::fs::metadata(&expected_pdf_path)
-                        .ok()
-                        .map(|m| m.len())
-                        .unwrap_or(0);
                     log::info!(
                         "[pdf-dx] native PDF renderer succeeded in {} ms path='{}' size_bytes={}",
-                        started.elapsed().as_millis(),
+                        elapsed_ms,
                         expected_pdf_path.display(),
                         bytes
                     );
@@ -157,6 +173,11 @@ fn maybe_generate_album_pdf_with_settings(
                 return (Some(expected_pdf_path), None);
             }
             Err(e) => {
+                let elapsed_ms = started.elapsed().as_millis();
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Native PDF rendering failed in {} ms: {}",
+                    elapsed_ms, e
+                ));
                 log::warn!(
                     "Native PDF rendering failed for {}: {}",
                     render_input.display(),
@@ -189,6 +210,14 @@ fn maybe_generate_album_pdf_with_settings(
         );
     }
 
+    crate::review_ui::log_runtime_event(&format!(
+        "[PDF] Invoking AlbumEasy CLI '{}' on '{}'...",
+        cli_path,
+        output_txt_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| output_txt_path.display().to_string())
+    ));
     let started = Instant::now();
     let mut cmd = Command::new(cli_path);
     cmd.arg("-c");
@@ -253,6 +282,16 @@ fn maybe_generate_album_pdf_with_settings(
                 output_txt_path.display()
             );
             if wait_for_generated_pdf(&expected_pdf_path, previous_modified, pdf_timeout) {
+                let bytes = std::fs::metadata(&expected_pdf_path)
+                    .ok()
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] AlbumEasy CLI produced PDF ({:.1} KB) in {} ms -> {}",
+                    (bytes as f64) / 1024.0,
+                    started.elapsed().as_millis(),
+                    expected_pdf_path.display()
+                ));
                 if pdf_dx_logging_enabled() {
                     let meta = std::fs::metadata(&expected_pdf_path).ok();
                     let bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
@@ -327,12 +366,47 @@ fn generated_artifacts_from_path(
     let generate_pdf = generate_pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
     let pdf_timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
     let stampalbum_path = output_txt_path.with_extension("stampalbum");
-    let _ = std::fs::copy(&output_txt_path, &stampalbum_path);
+    let copied_stampalbum = std::fs::copy(&output_txt_path, &stampalbum_path).is_ok();
+    if generate_pdf {
+        crate::review_ui::log_runtime_event(&format!(
+            "[PDF] Active renderer: {} (source: {})",
+            pdf_renderer.as_str(),
+            output_txt_path.display()
+        ));
+        if copied_stampalbum {
+            crate::review_ui::log_runtime_event(&format!(
+                "[PDF] Synced .stampalbum copy: {}",
+                stampalbum_path.display()
+            ));
+        }
+    }
 
     let native_cfg = if generate_pdf && pdf_renderer == crate::config::PdfRenderer::NativePdf {
         match crate::config::load_effective_native_pdf_config("config.toml") {
-            Ok(loaded) => Some(loaded),
+            Ok(loaded) => {
+                let mut features = loaded.config.page_settings.enabled_native_feature_names();
+                if loaded.apply_border_colors {
+                    features.push("border_colors");
+                }
+                if loaded.config.stamp_text.is_some() {
+                    features.push("stamp_text");
+                }
+                let summary = if features.is_empty() {
+                    "defaults only".to_string()
+                } else {
+                    features.join(", ")
+                };
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Loaded [native_pdf.*] config (enabled overrides: {})",
+                    summary
+                ));
+                Some(loaded)
+            }
             Err(err) => {
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Configuration error in [native_pdf.*]: {}",
+                    err
+                ));
                 log::warn!("Invalid [native_pdf.*] configuration: {}", err);
                 return GeneratedAlbumArtifacts {
                     output_txt_path,
