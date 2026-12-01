@@ -7,12 +7,12 @@ pub(super) fn render_compare_top_html(
 <div class='wrap'>
     {reconnect_banner_compare_html}
     <div class='top'>
-        <button class='neutral' onclick='returnToStartReviewPage()'>Back To Country Selection</button>
+        <button class='btn-refresh' onclick='returnToStartReviewPage()'>Back To Country Selection</button>
         <span class='badge'>Switch country without closing Review UI</span>
         <div style='margin-left:auto;display:flex;gap:8px;align-items:center;'>
-            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualTop' class='btn-help' title='Open Help Manual (PDF)' style='display:inline-flex;align-items:center;gap:4px;text-decoration:none;background:#0284c7;color:#fff;border:1px solid #0369a1;font-weight:600;border-radius:4px;padding:4px 10px;cursor:pointer;font-size:13px;'>❓ Help Manual</a>
-            <button id='btnConfigStaleBadge' class='btn-config-stale' style='display:none;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-weight:600;border-radius:4px;padding:4px 10px;cursor:pointer;' onclick='openConfigStalenessDialog()'>⚙️ New Settings Available</button>
-            <button id='btnUpdateBadge' class='btn-update' style='display:none;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-weight:600;border-radius:4px;padding:4px 10px;cursor:pointer;' onclick='openUpdateDialog()'>✨ Update Available</button>
+            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualTop' class='btn-help' title='Open Help Manual (PDF)'>❓ Help Manual</a>
+            <button id='btnConfigStaleBadge' class='btn-config-stale' style='display:none;' onclick='openConfigStalenessDialog()'>⚙️ New Settings Available</button>
+            <button id='btnUpdateBadge' class='btn-update' style='display:none;' onclick='openUpdateDialog()'>✨ Update Available</button>
         </div>
     </div>
     <div id='startGuide' class='startGuide'>
@@ -26,11 +26,11 @@ pub(super) fn render_compare_top_html(
         </div>
         <div class='guideActions'>
             <button class='primary guideStartReviewButton' onclick='dismissStartGuide()'>Start Reviewing</button>
-            <button class='guideFieldOptionsButton' onclick='scrollToFilters()'>Review Field Options</button>
-            <button class='guideComparePanelsButton' onclick='scrollToPanels()'>Jump To Compare Panels</button>
-            <button class='neutral guideOpenCountryFolderButton' onclick='openCountryFolder()'>Open Country Folder</button>
-            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualGuide' class='neutral guideHelpManualButton' title='Open Help Manual (PDF)' style='display:inline-flex;align-items:center;gap:4px;text-decoration:none;padding:7px 11px;border-radius:8px;border:1px solid #0369a1;background:#0284c7;color:#fff;font-weight:600;cursor:pointer;'>❓ Help Manual</a>
-            <button class='neutral reviewNavigationExitButton' onclick='closeReviewUi()'>Close Review UI and exit the program</button>
+            <button class='btn-info guideFieldOptionsButton' onclick='scrollToFilters()'>Review Field Options</button>
+            <button class='btn-info guideComparePanelsButton' onclick='scrollToPanels()'>Jump To Compare Panels</button>
+            <button class='btn-create-theme guideOpenCountryFolderButton' onclick='openCountryFolder()'>Open Country Folder</button>
+            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualGuide' class='btn-help guideHelpManualButton' title='Open Help Manual (PDF)'>❓ Help Manual</a>
+            <button class='danger reviewNavigationExitButton' onclick='closeReviewUi()'>Close Review UI and exit the program</button>
         </div>
         <div style='margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:8px;'>
             <img src='/app-icon.ico' alt='SAG2' style='width:24px;height:24px;vertical-align:middle;object-fit:contain;' />
@@ -47,9 +47,9 @@ pub(super) fn render_compare_navigation_html() -> String {
     r#"        <div class='sessionSection sessionSectionSlate'>
                     <div class='sessionSectionTitle'>Navigation</div>
                     <div class='sessionRow'>
-                        <button class='primary reviewNavigationBackButton' onclick='returnToStartReviewPage()'>Back To Country Selection</button>
-                        <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualNav' class='btn-help' title='Open Help Manual (PDF)' style='display:inline-flex;align-items:center;gap:4px;text-decoration:none;padding:7px 11px;border-radius:8px;border:1px solid #0369a1;background:#0284c7;color:#fff;font-weight:600;font-size:13px;cursor:pointer;'>❓ Help Manual</a>
-                        <button class='neutral reviewNavigationExitButton' onclick='closeReviewUi()'>Close Review UI and exit the program</button>
+                        <button class='btn-refresh reviewNavigationBackButton' onclick='returnToStartReviewPage()'>Back To Country Selection</button>
+                        <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualNav' class='btn-help' title='Open Help Manual (PDF)'>❓ Help Manual</a>
+                        <button class='danger reviewNavigationExitButton' onclick='closeReviewUi()'>Close Review UI and exit the program</button>
                     </div>
                     <div id='status' class='sessionStatusBox sessionStatusSlate'>Ready</div>
                 </div>"#.to_string()
@@ -83,8 +83,8 @@ pub(super) fn render_compare_filters_html() -> String {
                                 <option value='rowid'>DB row id</option>
                                 <option value='colnect_id'>Colnect ID</option>
                         </select>
-                </label><button id='sortModeMakeDefaultBtn' type='button' onclick='makeSortModeDefault()' style='display:none;'>Make default?</button>
-                <button id='sortModeResetDefaultBtn' type='button' onclick='resetSortModeDefault()' style='display:none;'>Reset default</button></div>
+                </label><button id='sortModeMakeDefaultBtn' class='btn-config' type='button' onclick='makeSortModeDefault()' style='display:none;'>Make default?</button>
+                <button id='sortModeResetDefaultBtn' class='warn' type='button' onclick='resetSortModeDefault()' style='display:none;'>Reset default</button></div>
       </div>
     </div>"#.to_string()
 }
@@ -115,18 +115,18 @@ pub(super) fn render_compare_panels_html() -> String {
         <div class='actionRows'>
             <div class='actionBar candidate'>
                 <span class='actionBarTitle'>Candidate Management</span>
-                <button class='warn candidateManagementAddButton' onclick='openAddDialog()'>Add Colnect As
+                <button class='btn-create-theme candidateManagementAddButton' onclick='openAddDialog()'>Add Colnect As
                     Stamp</button>
                 <button class='danger candidateManagementRemoveButton' onclick='deleteCurrentCandidate()'>Delete
                     Candidate</button>
-                <button class='candidateManagementUndoButton' onclick='undoLastDelete()'>Undo Delete</button>
+                <button class='btn-config candidateManagementUndoButton' onclick='undoLastDelete()'>Undo Delete</button>
 
             </div>
             <div class='actionBar match'>
                 <span class='actionBarTitle'>Match Actions</span>
                 <button class='success matchActionsAssignCanditateButton' onclick='assignCurrent()'>Assign
                     Candidate</button>
-                <button class='matchActionsClearAssignmentButton' onclick='clearAssignment()'>Clear Assignment</button>
+                <button class='warn matchActionsClearAssignmentButton' onclick='clearAssignment()'>Clear Assignment</button>
                 <button class='primary matchActionsApplyMatchToDB' onclick='applyMatches()'>Apply Matches To DB</button>
             </div>
             <div id='matchActionStatus' class='actionMessage'>Ready</div>
@@ -164,8 +164,8 @@ pub(super) fn render_add_modal_html() -> String {
             </div>
         </div>
         <div class='rowx' style='justify-content:flex-end; margin-top: 12px;'>
-            <button onclick='closeAddDialog()'>Cancel</button>
-            <button onclick='addCurrentColnectAsStamp()'>Add</button>
+            <button class='btn-subtle' onclick='closeAddDialog()'>Cancel</button>
+            <button class='primary' onclick='addCurrentColnectAsStamp()'>Add</button>
         </div>
     </div>
 </div>"#.to_string()
@@ -193,7 +193,7 @@ pub(super) fn render_convert_stampalbum_modal_html() -> String {
                 <h3 id='convertModalTitle' class='convertModalTitle'>Convert to .stampalbum — Summary</h3>
                 <span id='convertModalStatusBadge' class='convertStatusPill'>Ready</span>
             </div>
-            <button type='button' class='convertModalCloseBtn' onclick='closeConvertStampalbumModal()' aria-label='Close'>&times;</button>
+            <button type='button' class='btn-subtle convertModalCloseBtn' onclick='closeConvertStampalbumModal()' aria-label='Close'>&times;</button>
         </div>
         <div id='convertModalSummaryMsg' class='convertModalSummaryMsg'></div>
         <div id='convertModalFiles' class='convertModalFiles'></div>
@@ -214,12 +214,12 @@ pub(super) fn render_convert_stampalbum_modal_html() -> String {
         </div>
         <div class='convertModalFooter'>
             <div class='convertModalFooterLeft'>
-                <button type='button' id='convertModalCopyBtn' onclick='copyConvertSummaryReport()'>Copy Report</button>
-                <button type='button' onclick='closeConvertStampalbumModal(); togglePdfActionLogPanel(true);'>Show Action Log</button>
+                <button type='button' id='convertModalCopyBtn' class='btn-refresh' onclick='copyConvertSummaryReport()'>Copy Report</button>
+                <button type='button' class='btn-refresh' onclick='closeConvertStampalbumModal(); togglePdfActionLogPanel(true);'>Show Action Log</button>
             </div>
             <div class='convertModalFooterRight'>
-                <button type='button' id='convertModalGeneratePdfBtn' class='primary' onclick='generatePdfFromConvertModal()'>Generate PDF Now</button>
-                <button type='button' onclick='closeConvertStampalbumModal()'>Close</button>
+                <button type='button' id='convertModalGeneratePdfBtn' class='btn-pdf' onclick='generatePdfFromConvertModal()'>Generate PDF Now</button>
+                <button type='button' class='btn-subtle' onclick='closeConvertStampalbumModal()'>Close</button>
             </div>
         </div>
     </div>

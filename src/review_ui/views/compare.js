@@ -363,8 +363,8 @@ function ensureCopyableAlertDialogCompare() {
         "<h3 id='copyAlertTitleCompare' style='margin:0;'>Message</h3>" +
         "<textarea id='copyAlertTextCompare' readonly style='width:100%;min-height:180px;resize:vertical;padding:8px;border:1px solid #c8d5e2;border-radius:8px;font-family:monospace;font-size:12px;'></textarea>" +
         "<div style='display:flex;gap:8px;justify-content:flex-end;'>" +
-        "<button id='copyAlertCopyBtnCompare'>Copy</button>" +
-        "<button id='copyAlertCloseBtnCompare'>Close</button>" +
+        "<button id='copyAlertCopyBtnCompare' class='btn-refresh'>Copy</button>" +
+        "<button id='copyAlertCloseBtnCompare' class='btn-subtle'>Close</button>" +
         "</div></div>";
     document.body.appendChild(dlg);
     dlg.querySelector('#copyAlertCloseBtnCompare').addEventListener('click', () => dlg.close());
@@ -2100,7 +2100,7 @@ function render(options) {
         </div>
         <p class='leftActionText'>Add a base/reference item here before matching Colnect data, or create one directly.${showImagelessLeftRowsDefault ? ' Image-less rows are currently visible.' : ''}</p>
         <div class='leftActionBtns'>
-            <button class='warn' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
+            <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
         </div>`;
     document.getElementById('leftPanel').innerHTML = rightAll.length
         ? `<div class='imgph' style='text-align:left; padding:16px;'>
@@ -2124,7 +2124,7 @@ function render(options) {
                         <div><strong>Total candidates loaded:</strong> ${rightAll.length}</div>
                         <p style='margin-top:8px;'>Colnect stamps were imported successfully! To begin matching and linking them, add at least one base stamp on the left.</p>
                         <div style='margin-top:14px;'>
-                            <button class='warn' onclick='openLeftEditor("add")'>Add First Base Stamp Now</button>
+                            <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add First Base Stamp Now</button>
                         </div>
                     </div>
                 </div>
@@ -2158,10 +2158,10 @@ function render(options) {
         </div>
         <p class='leftActionText'>Use these when the StampWorld base row is wrong, when a watermark/reference image should live on the left, or when a Colnect import landed on the wrong base row.${showImagelessLeftRowsDefault ? ' Image-less rows are visible in this session.' : ' New left items need an image to remain visible here.'}</p>
         <div class='leftActionBtns'>
-            <button class='EditCurrentBaseStamp' onclick='openLeftEditor("edit")'>Edit Current</button>
-            <button class='warn' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
-            <button onclick='clearCurrentLeftColnectLink()' ${b(l.colnect_id) ? '' : 'disabled'}>Clear Colnect Link</button>
-            <button class='DeleteCurrentCandidateButton' onclick='deleteCurrentLeft()'>Delete Current</button>
+            <button class='btn-info EditCurrentBaseStamp' onclick='openLeftEditor("edit")'>Edit Current</button>
+            <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
+            <button class='warn' onclick='clearCurrentLeftColnectLink()' ${b(l.colnect_id) ? '' : 'disabled'}>Clear Colnect Link</button>
+            <button class='danger DeleteCurrentCandidateButton' onclick='deleteCurrentLeft()'>Delete Current</button>
         </div>
         <div class='leftSearchRow'>
             <label for='leftSearchInput'>Search Left</label>
@@ -3085,8 +3085,8 @@ function confirmDestructiveActionCompare(message, title = 'Permanent deletion wa
             "<div class='destructiveConfirmHead'></div>" +
             "<div class='destructiveConfirmBody'></div>" +
             "<div class='destructiveConfirmActions'>" +
-            "<button type='button' class='neutral'>Cancel</button>" +
-            "<button type='button' class='destructiveConfirmDelete'></button>" +
+            "<button type='button' class='btn-subtle'>Cancel</button>" +
+            "<button type='button' class='danger destructiveConfirmDelete'></button>" +
             "</div>";
         dlg.querySelector('.destructiveConfirmHead').textContent = String(title || '');
         dlg.querySelector('.destructiveConfirmBody').textContent = String(message || '');
@@ -3353,9 +3353,9 @@ async function closeReviewUi() {
             '<p style="margin:0 0 1.2em;font-size:1.05em;font-weight:500">Close Review UI?</p>' +
             pdfOptionHtml +
             '<div style="display:flex;gap:0.6em;justify-content:center;flex-wrap:wrap">' +
-            '<button id="_dlg_gen"  style="padding:0.5em 1.1em;background:#1a73e8;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:.95em">Generate &amp; Close</button>' +
-            '<button id="_dlg_cls"  style="padding:0.5em 1.1em;background:#555;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:.95em">Close / End</button>' +
-            '<button id="_dlg_cxl" style="padding:0.5em 1.1em;background:#e9e9e9;color:#333;border:none;border-radius:5px;cursor:pointer;font-size:.95em">Cancel</button>' +
+            '<button id="_dlg_gen" class="btn-pdf">Generate &amp; Close</button>' +
+            '<button id="_dlg_cls" class="danger">Close / End</button>' +
+            '<button id="_dlg_cxl" class="btn-subtle">Cancel</button>' +
             '</div>';
         document.body.appendChild(dlg);
         dlg.showModal();

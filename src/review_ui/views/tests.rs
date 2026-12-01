@@ -169,5 +169,10 @@ fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
     assert!(html.contains("id='convertModalIssues'"));
     assert!(html.contains("id='convertModalChanges'"));
     assert!(html.contains("openConvertStampalbumModal("));
+    assert!(html.contains("button.btn-pdf"));
+    assert!(html.contains("button.btn-config"));
+    assert!(html.contains("button.btn-create-theme"));
+    assert!(html.contains("button.btn-info"));
+    assert!(html.contains("class='btn-pdf reviewPdfGenerateButton'"));
     assert!(html.contains("\"pdf_renderer\":\"native_pdf\""));
 }

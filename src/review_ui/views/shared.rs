@@ -37,8 +37,8 @@ pub(super) fn render_reconnect_banner_html(params: &ReconnectBannerParams) -> St
         r#"<div id='{banner_id}' class='reconnectBanner' role='status' aria-live='polite'>
         <div id='{title_id}' class='title'>Connection lost, retrying...</div>{text_section}{extra_html}
         <div class='actions'>
-            <button type='button' onclick='{retry_fn}()'>Retry Now</button>
-            <button type='button' onclick='{reload_fn}()'>Reload Page</button>
+            <button type='button' class='primary' onclick='{retry_fn}()'>Retry Now</button>
+            <button type='button' class='btn-refresh' onclick='{reload_fn}()'>Reload Page</button>
             <span id='{meta_id}' class='meta'></span>
         </div>
     </div>"#,
@@ -75,7 +75,7 @@ pub(super) fn render_runtime_log_panel_html(params: &RuntimeLogPanelParams) -> S
                     <input id='{checkbox_id}' type='checkbox' checked onchange='{toggle_fn}()' />
                     Show Log
                 </label>
-                <button onclick='{copy_fn}()'>Copy Log</button>
+                <button class='btn-refresh' onclick='{copy_fn}()'>Copy Log</button>
             </div>
         </div>
         <div id='{body_id}'>

@@ -19,6 +19,223 @@ body {
   --accent-red: #a34545;
   --accent-slate: #4b5a68;
 }
+
+/* Unified button system (matches front main page bootstrap.css) */
+button {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #bcd1e4;
+  background: #ffffff;
+  color: #16324a;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1.25;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+button:hover:not(:disabled) {
+  background: #edf6ff;
+  color: #131d4d;
+  border-color: #8cb2d4;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(21, 66, 95, 0.14);
+}
+button:active:not(:disabled) {
+  transform: translateY(0);
+}
+button:focus-visible,
+a.btn-help:focus-visible {
+  outline: 2px solid #1b629b;
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Primary (Ocean Blue) — Save, Apply, Confirm, Main CTA */
+button.primary {
+  background: #1b629b;
+  color: #ffffff;
+  border-color: #154e7d;
+}
+button.primary:hover:not(:disabled) {
+  background: #154e7d;
+  border-color: #0f3d63;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(27, 98, 155, 0.28);
+}
+
+/* Refresh / Navigation / Utility (Slate Blue-Grey) */
+button.btn-refresh,
+button.neutral {
+  background: #5a7082;
+  color: #ffffff;
+  border-color: #475a6a;
+}
+button.btn-refresh:hover:not(:disabled),
+button.neutral:hover:not(:disabled) {
+  background: #485b6b;
+  border-color: #374754;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(90, 112, 130, 0.25);
+}
+
+/* Config / Settings / Defaults / Undo (Royal Purple) */
+button.btn-config {
+  background: #6d599f;
+  color: #ffffff;
+  border-color: #574681;
+}
+button.btn-config:hover:not(:disabled) {
+  background: #5c498a;
+  border-color: #49386e;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(109, 89, 159, 0.25);
+}
+
+/* PDF Generation (Warm Burnt Orange) */
+button.btn-pdf {
+  background: #c26522;
+  color: #ffffff;
+  border-color: #9d4f16;
+}
+button.btn-pdf:hover:not(:disabled) {
+  background: #aa5416;
+  border-color: #89400e;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(194, 101, 34, 0.28);
+}
+
+/* Import / Pull / Assign / Confirm Match (Emerald Green) */
+button.btn-import,
+button.accent,
+button.success {
+  background: #1e8557;
+  color: #ffffff;
+  border-color: #166944;
+}
+button.btn-import:hover:not(:disabled),
+button.accent:hover:not(:disabled),
+button.success:hover:not(:disabled) {
+  background: #166944;
+  border-color: #105234;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(30, 133, 87, 0.26);
+}
+
+/* Help / Preview / Edit / Inspect / Jump (Sky Blue) */
+button.btn-help,
+a.btn-help,
+button.btn-info {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0369a1;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1.25;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    background 120ms ease,
+    border-color 120ms ease;
+}
+button.btn-help:hover:not(:disabled),
+a.btn-help:hover,
+button.btn-info:hover:not(:disabled) {
+  background: #0369a1;
+  border-color: #025380;
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.26);
+}
+
+/* Create / Convert / Add New (Teal) */
+button.btn-create-theme {
+  background: #0e7c7b;
+  color: #ffffff;
+  border-color: #095f5e;
+}
+button.btn-create-theme:hover:not(:disabled) {
+  background: #0a6564;
+  border-color: #064c4b;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(14, 124, 123, 0.26);
+}
+
+/* Caution / Clear Link / Reset (Warm Amber) */
+button.warn {
+  background: #d97706;
+  color: #ffffff;
+  border-color: #b45309;
+}
+button.warn:hover:not(:disabled) {
+  background: #b45309;
+  border-color: #92400e;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.26);
+}
+
+/* Destructive / Delete / Exit (Crimson Red) */
+button.danger {
+  background: #ad3d3d;
+  color: #ffffff;
+  border-color: #8e2f2f;
+}
+button.danger:hover:not(:disabled) {
+  background: #923030;
+  border-color: #742222;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(173, 61, 61, 0.26);
+}
+
+/* Subtle Outline (Cancel / Close / Clear) */
+button.btn-subtle {
+  background: #ffffff;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+button.btn-subtle:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #94a3b8;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+
+/* Compact badge/alert buttons (Update / Stale Config) */
+button.btn-config-stale,
+button.btn-update {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+button.btn-config-stale:hover:not(:disabled),
+button.btn-update:hover:not(:disabled) {
+  background: #fde68a;
+  color: #78350f;
+  border-color: #d97706;
+  box-shadow: 0 3px 10px rgba(245, 158, 11, 0.24);
+}
+
 body.pageLeaving {
   opacity: 0.2;
   filter: blur(1px);
@@ -106,43 +323,7 @@ body.pageEnter {
   flex-wrap: wrap;
   margin-top: 10px;
 }
-.guideStartReviewButton {
-  background: #7a68c0;
-  color: #fff;
-  border-color: #6554a8;
-}
-.guideStartReviewButton:hover {
-  background: #6251a6;
-  border-color: #51438a;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.guideFieldOptionsButton {
-  background: #c87c28;
-  color: #fff;
-}
-.guideFieldOptionsButton:hover {
-  background: #a9651f;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.guideComparePanelsButton {
-  background: #2da070;
-  color: #fff;
-}
-.guideComparePanelsButton:hover {
-  background: #237d58;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.guideOpenCountryFolderButton {
-  background: #edf6ff;
-}
-.guideOpenCountryFolderButton:hover {
-  background: #d8eaf8;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
+/* Guide buttons inherit unified bootstrap-matched semantic classes */
 .controlGroups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -555,29 +736,42 @@ body.pageEnter {
   color: #245641;
   border-color: #b8ddc8;
 }
-.leftNavRow .LeftNavPreviousCandidateFirstButton:hover {
+.leftNavRow .navBtn,
+.rightNavRow .navBtn {
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+.leftNavRow .LeftNavPreviousCandidateFirstButton:hover:not(:disabled) {
   background: #f0d9b8;
+  color: #5c3e1a;
 }
-.leftNavRow .LeftNavPreviousCandidateJump50PlusButton:hover {
+.leftNavRow .LeftNavPreviousCandidateJump50PlusButton:hover:not(:disabled) {
   background: #e5c18d;
+  color: #563512;
 }
-.leftNavRow .LeftNavPreviousCandidate10MinusButton:hover {
-  background:  #c79f6e;;
+.leftNavRow .LeftNavPreviousCandidate10MinusButton:hover:not(:disabled) {
+  background: #edb980;
+  color: #3b2208;
 }
-.leftNavRow .LeftNavPreviousCandidateButton:hover {
+.leftNavRow .LeftNavPreviousCandidateButton:hover:not(:disabled) {
   background: #a8641a;
+  color: #ffffff;
 }
-.leftNavRow .LeftNavNextCandidateButton:hover {
-  background: #228458;
+.leftNavRow .LeftNavNextCandidateButton:hover:not(:disabled) {
+  background: #166944;
+  color: #ffffff;
 }
-.leftNavRow .LeftNavNextCandidate10PlusButton:hover {
+.leftNavRow .LeftNavNextCandidate10PlusButton:hover:not(:disabled) {
   background: #429b70;
+  color: #ffffff;
 }
-.leftNavRow .LeftNavNextCandidateJump50MinusButton:hover {
+.leftNavRow .LeftNavNextCandidateJump50MinusButton:hover:not(:disabled) {
   background: #8bc7a5;
+  color: #183d2e;
 }
-.leftNavRow .LeftNavNextCandidateLastButton:hover {
+.leftNavRow .LeftNavNextCandidateLastButton:hover:not(:disabled) {
   background: #c9e6d5;
+  color: #183d2e;
 }
 .rightActionBanner {
   border: 1px solid #d6e4f2;
@@ -669,61 +863,61 @@ body.pageEnter {
   color: #245641;
   border-color: #b9decf;
 }
-.rightNavRow .RightNavPreviousCandidateFirstButton:hover {
-  background: #d9efed;
-  transform: translateY(-1px);
+.rightNavRow .RightNavPreviousCandidateFirstButton:hover:not(:disabled) {
+  background: #f0d9b8;
+  color: #5c3e1a;
 }
-.rightNavRow .RightNavPreviousCandidateJump50PlusButton:hover {
-  background: #b5ddda;
-  transform: translateY(-1px);
+.rightNavRow .RightNavPreviousCandidateJump50PlusButton:hover:not(:disabled) {
+  background: #e5c18d;
+  color: #563512;
 }
-.rightNavRow .RightNavPreviousCandidate10MinusButton:hover {
-  background: #c79f6e;
-  transform: translateY(-1px);
+.rightNavRow .RightNavPreviousCandidate10MinusButton:hover:not(:disabled) {
+  background: #edb980;
+  color: #3b2208;
 }
-.rightNavRow .RightNavPreviousCandidateButton:hover {
- background: #a8641a;
-  transform: translateY(-1px);
+.rightNavRow .RightNavPreviousCandidateButton:hover:not(:disabled) {
+  background: #a8641a;
+  color: #ffffff;
 }
-.rightNavRow .RightNavNextCandidateButton:hover {
-  background: #228458;
-  transform: translateY(-1px);
+.rightNavRow .RightNavNextCandidateButton:hover:not(:disabled) {
+  background: #166944;
+  color: #ffffff;
 }
-.rightNavRow .RightNavNextCandidate10PlusButton:hover {
-  background: #469a7c;
-  transform: translateY(-1px);
+.rightNavRow .RightNavNextCandidate10PlusButton:hover:not(:disabled) {
+  background: #429b70;
+  color: #ffffff;
 }
-.rightNavRow .RightNavNextCandidateJump50MinusButton:hover {
+.rightNavRow .RightNavNextCandidateJump50MinusButton:hover:not(:disabled) {
   background: #8bc8b2;
-  transform: translateY(-1px);
+  color: #183d2e;
 }
-.rightNavRow .RightNavNextCandidateLastButton:hover {
+.rightNavRow .RightNavNextCandidateLastButton:hover:not(:disabled) {
   background: #cae7db;
-  transform: translateY(-1px);
+  color: #183d2e;
 }
 .rightBackButton,
 .leftBackButton {
-  background: #c87c28;
-  color: #fff;
-  border-color: #a8641a;
+  background: #d97706;
+  color: #ffffff;
+  border-color: #b45309;
 }
-
-.rightBackButton:hover,
-.leftBackButton:hover {
-  background: #c87c20;
-    transform: translateY(-1px);
-
+.rightBackButton:hover:not(:disabled),
+.leftBackButton:hover:not(:disabled) {
+  background: #b45309;
+  color: #ffffff;
+  border-color: #92400e;
 }
 .leftForwardButton,
 .rightForwardButton {
-  background: #2da070;
-  color: #fff;
-  border-color: #228458;
+  background: #1e8557;
+  color: #ffffff;
+  border-color: #166944;
 }
-.leftForwardButton:hover,
-.rightForwardButton:hover {
-  background: #2da070;
-  transform: translateY(-1px);
+.leftForwardButton:hover:not(:disabled),
+.rightForwardButton:hover:not(:disabled) {
+  background: #166944;
+  color: #ffffff;
+  border-color: #105234;
 }
 
 .rightSearchRow input,
@@ -1265,99 +1459,7 @@ body.pageEnter {
   }
 }
 
-/* Review navigation buttons */
-.reviewNavigationBackButton {
-  background: #4fad37;
-  color: #fff;
-  border-color: #6eb197;
-}
-
-.reviewNavigationBackButton:hover {
-  background: #3d9229;
-  border-color: #4f9a72;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-
-.reviewNavigationExitButton {
-  background: #e90909;
-  color: #fff;
-  border-color: #a8641a;
-}
-
-.reviewNavigationExitButton:hover {
-  background: #bd0000;
-  border-color: #864d12;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.candidateManagementAddButton {
-  background: #2da070;
-  color: #fff;
-  border-color: #228458;
-}
-.candidateManagementAddButton:hover {
-  background: #237d58;
-  border-color: #1c5e3f;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.candidateManagementRemoveButton {
-  background: #e90909;
-  color: #fff;
-  border-color: #a8641a;
-}
-.candidateManagementRemoveButton:hover {
-  background: #bd0000;
-  border-color: #864d12;    
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.candidateManagementUndoButton
-{
-  background: #7a68c0;
-  color: #fff;
-  border-color: #6554a8;
-}
-.candidateManagementUndoButton:hover {
-  background: #6251a6;
-  border-color: #51438a;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.matchActionsAssignCanditateButton {
-  background: #2da070;
-  color: #fff;
-  border-color: #228458;
-}
-.matchActionsAssignCanditateButton:hover {
-  background: #237d58;
-  border-color: #1c5e3f;
-  cursor: pointer;
-  transform: translateY(-1px);  
-}
-.matchActionsClearAssignmentButton {
-  background: #e90909;
-  color: #fff;
-  border-color: #a8641a;
-}
-.matchActionsClearAssignmentButton:hover {
-  background: #bd0000;
-  border-color: #864d12;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.matchActionsApplyMatchToDB{
-  background: #1c71d1;
-  color: #fff;
-  border-color: #155a9c;
-}
-.matchActionsApplyMatchToDB:hover {
-  background: #155a9c;
-  border-color: #0f3e6b;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
+/* Review navigation, candidate management, and match action buttons inherit unified semantic classes */
 
 /* Convert to .stampalbum summary dialog */
 .convertModal {

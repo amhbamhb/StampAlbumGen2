@@ -24,7 +24,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
             title_id: "reconnectBannerCompareTitle",
             text_id: None,
             text_html: None,
-            extra_html: "\n        <button onclick='refreshState()'>Refresh</button>\n        <button onclick='openConfigEditor()'>Edit Config</button>",
+            extra_html: "\n        <button class='btn-refresh' onclick='refreshState()'>Refresh</button>\n        <button class='btn-config' onclick='openConfigEditor()'>Edit Config</button>",
             retry_fn: "retryBackendHealthCheckCompare",
             reload_fn: "reloadCurrentPageCompare",
             meta_id: "reconnectBannerCompareMeta",
@@ -56,7 +56,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
     let compare_convert_modal_html = render_convert_stampalbum_modal_html();
     let local_catalog_select_assets =
         " <div class='sessionRow'>
-                        <button onclick='openConfigEditor()'>Edit Local Config</button>
+                        <button class='btn-config' onclick='openConfigEditor()'>Edit Local Config</button>
 
                         <label for='defaultCatalogSelect'>Local Catalog</label>
                         <select id='defaultCatalogSelect' onchange='changeCountryDefaultCatalog()'>
@@ -70,15 +70,15 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                             <option value='un'>Unificato (UN)</option>
                             <option value='col'>Colnect (COL)</option>
                         </select>
-                        <button onclick='saveCatalogDefaultToConfig()'>Update Local Config Default</button>
+                        <button class='btn-config' onclick='saveCatalogDefaultToConfig()'>Update Local Config Default</button>
                     </div>";
     let import_colnect_files =
         " <div class='sessionSectionTitle'>Import Colnect - User Created Files</div>
         <div class='sessionRow'>
-            <button id='importColnectPickBtn' onclick='pickAndCopyColnectFileReview()'>Browse &amp; Copy Colnect
+            <button id='importColnectPickBtn' class='btn-create-theme' onclick='pickAndCopyColnectFileReview()'>Browse &amp; Copy Colnect
                 File&#8230;</button>
-            <button id='importColnectBtn' onclick='importColnectFilesReview()'>Import Colnect - User Created Files</button>
-            <button id='refreshColnectBtn' onclick='refreshColnectCandidatesReview()'>Refresh Colnect</button>
+            <button id='importColnectBtn' class='btn-import' onclick='importColnectFilesReview()'>Import Colnect - User Created Files</button>
+            <button id='refreshColnectBtn' class='btn-refresh' onclick='refreshColnectCandidatesReview()'>Refresh Colnect</button>
             <span id='reviewColnectCopyCountBadge' class='badge'>Files: 0</span>
         </div>";
     let colnect_destination_dir_path =
@@ -123,14 +123,14 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                         <input id='reviewSwExtraFlags' class='reviewSwExtraFlagsInput' type='text' placeholder='--max-pages 20 --stop-after-no-hits 5' />
                     </div>
                     <div class='sessionRow reviewSwRow reviewSwActionRow'>
-                        <button class='accent reviewSwRunButton' onclick='runReviewStampWorldPull()'>Run StampWorld pull for <span id='reviewSwRunCountry'>this country</span></button>
+                        <button class='btn-import reviewSwRunButton' onclick='runReviewStampWorldPull()'>Run StampWorld pull for <span id='reviewSwRunCountry'>this country</span></button>
                     </div>
                     <div class='sessionRow reviewSwRow reviewSwCommandRow'>
                         <strong>Suggested command:</strong>
                         <code id='reviewSwCmd'></code>
                     </div>
                     <div class='sessionRow reviewSwRow reviewSwCommandRow'>
-                        <button onclick='copyReviewStampWorldCommand()'>Copy</button>
+                        <button class='btn-refresh' onclick='copyReviewStampWorldCommand()'>Copy</button>
                     </div>";
     let stampworld_pull_review_status =
         "
@@ -156,16 +156,16 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                 <option value='rowid'>DB row id</option>
                 <option value='colnect_id'>Colnect ID</option>
             </select>
-            <button id='reviewPdfSortModeMakeDefaultBtn' class='initiallyHidden' type='button' onclick='makePdfSortModeDefault()'>Make default?</button>
-            <button id='reviewPdfSortModeResetDefaultBtn' class='initiallyHidden' type='button' onclick='resetPdfSortModeDefault()'>Reset default</button>
+            <button id='reviewPdfSortModeMakeDefaultBtn' class='btn-config initiallyHidden' type='button' onclick='makePdfSortModeDefault()'>Make default?</button>
+            <button id='reviewPdfSortModeResetDefaultBtn' class='warn initiallyHidden' type='button' onclick='resetPdfSortModeDefault()'>Reset default</button>
         </div>";
     let stampworld_generate_pdf_button =
-            "<button id='reviewPdfBtn' class='reviewPdfGenerateButton'
+            "<button id='reviewPdfBtn' class='btn-pdf reviewPdfGenerateButton'
         onclick='generatePdfNowReview()' title='Generate the album PDF using the configured renderer (Native PDF or AlbumEasy).'
         >Generate PDF Now</button>
-            <button id='reviewPdfPreviewBtn' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>
-            <button id='reviewConvertStampalbumBtn' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>
-            <button id='reviewPdfActionLogBtn' type='button' onclick='togglePdfActionLogPanel()' title='Show or hide the live step-by-step Action Output for PDF generation and conversion.'>Action Log</button>";
+            <button id='reviewPdfPreviewBtn' class='btn-info' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>
+            <button id='reviewConvertStampalbumBtn' class='btn-create-theme' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>
+            <button id='reviewPdfActionLogBtn' class='btn-refresh' type='button' onclick='togglePdfActionLogPanel()' title='Show or hide the live step-by-step Action Output for PDF generation and conversion.'>Action Log</button>";
     let stampworld_start_end_year =
         "<label for='reviewPdfYearRange' class='reviewPdfYearHint'>To Generate all pages, leave blank.</label>
         <div class='reviewPdfYearLine'>
@@ -188,7 +188,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                 <summary id='reviewPdfformatSummary'>Format: All</summary>
                 <div id='reviewPdfformatChoices' class='reviewPdfFilterChoices' role='group' aria-label='PDF format choices'></div>
             </details>
-            <button id='reviewPdfRefreshFilters' type='button'>Refresh filter choices</button>
+            <button id='reviewPdfRefreshFilters' class='btn-refresh' type='button'>Refresh filter choices</button>
             <span id='reviewPdfFilterStatus' role='status' aria-live='polite'>Loading country filter choices...</span>
             <small>Emission/Format apply to Generate PDF Now only. Generate &amp; Close uses the year range, without these filters.</small>
         </div>
@@ -208,9 +208,9 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                                 <span id='reviewPdfRendererBadge' class='badge'>Renderer: native_pdf</span>
                             </div>
                             <div style='display:flex;gap:6px;'>
-                                <button type='button' onclick='copyPdfActionLog()'>Copy</button>
-                                <button type='button' onclick='clearPdfActionLog()'>Clear</button>
-                                <button type='button' onclick='togglePdfActionLogPanel(false)'>Hide</button>
+                                <button type='button' class='btn-refresh' onclick='copyPdfActionLog()'>Copy</button>
+                                <button type='button' class='btn-subtle' onclick='clearPdfActionLog()'>Clear</button>
+                                <button type='button' class='btn-subtle' onclick='togglePdfActionLogPanel(false)'>Hide</button>
                             </div>
                         </div>
                         <textarea id='reviewPdfActionLog' readonly style='width:100%;min-height:110px;max-height:240px;resize:vertical;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-family:monospace;font-size:12px;background:#ffffff;box-sizing:border-box;' placeholder='Run Generate PDF Now or Convert to .stampalbum to see step-by-step actions here.'></textarea>

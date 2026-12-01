@@ -30,7 +30,7 @@
                     </div>
                     {country_url_controls}
                     <div class='sessionRow'>
-                        <button id='reviewSwImportBtn' class='accent' onclick='importReviewStampworldFile()'>Import StampWorld PDF/HTML&#8230;</button>
+                        <button id='reviewSwImportBtn' class='btn-import' onclick='importReviewStampworldFile()'>Import StampWorld PDF/HTML&#8230;</button>
                     </div>
                     <div id='reviewSwImportStatus' class='sessionStatusBox' role='status'>Ready to import into the current country.</div>
                 </div>
@@ -98,7 +98,7 @@
 
         <div id='siteAccountsStatus' style='font-size:12px;min-height:18px;'></div>
         <div style='display:flex;gap:8px;justify-content:flex-end;'>
-            <button type='button' onclick='closeSiteAccountsDialog()'>Cancel</button>
+            <button type='button' class='btn-subtle' onclick='closeSiteAccountsDialog()'>Cancel</button>
             <button type='button' class='primary' onclick='submitSiteAccounts()'>Save Credentials</button>
         </div>
     </div>
@@ -177,7 +177,7 @@
             </section>
         </div>
         <div class='leftEditorActions'>
-            <button onclick='closeLeftEditor()'>Cancel</button>
+            <button class='btn-subtle' onclick='closeLeftEditor()'>Cancel</button>
             <button class='primary' onclick='submitLeftEditor()'>Save</button>
         </div>
     </div>
