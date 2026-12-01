@@ -303,11 +303,46 @@ pub fn convert_txt_to_stampalbum(
     let mut changes = Vec::new();
     let mut issues = Vec::new();
     let mut in_paragraph = false;
-    let has_version_header = source
-        .lines()
+    let raw_lines: Vec<&str> = source.lines().collect();
+    let is_hash_banner_rule = |raw: &str| {
+        let t = raw.trim();
+        t.len() >= 10 && t.chars().all(|c| c == '#')
+    };
+    let mut auto_banner_lines = vec![false; raw_lines.len()];
+    let mut i = 0usize;
+    while i + 2 < raw_lines.len() {
+        if is_hash_banner_rule(raw_lines[i])
+            && raw_lines[i + 1].trim_start().starts_with('#')
+            && is_hash_banner_rule(raw_lines[i + 2])
+        {
+            auto_banner_lines[i] = true;
+            auto_banner_lines[i + 1] = true;
+            auto_banner_lines[i + 2] = true;
+            i += 3;
+            continue;
+        }
+        i += 1;
+    }
+    let has_metadata_header = raw_lines.iter().any(|l| {
+        let t = l.trim_start();
+        t.starts_with('#')
+            && t.trim_start_matches('#')
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with("GENERATED:")
+    });
+    let album_title = output
+        .file_stem()
+        .or_else(|| input.file_stem())
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Stamp Album");
+    let has_version_header = raw_lines
+        .iter()
         .map(|l| strip_comment(l).trim().trim_end_matches(';').trim())
         .find(|l| !l.is_empty())
         .is_some_and(|first| first.eq_ignore_ascii_case("STAMPALBUM 1"));
+    let mut emitted_auto_metadata = has_metadata_header;
     if !has_version_header {
         let src_name = input
             .file_name()
@@ -323,11 +358,20 @@ pub fn convert_txt_to_stampalbum(
         });
         lines.push(version_line);
         lines.push(format!("# Converted from {src_name} for native_pdf"));
+        if !emitted_auto_metadata {
+            lines.extend(crate::album_utils::globals::build_album_metadata_header(
+                album_title,
+            ));
+            emitted_auto_metadata = true;
+        }
     }
     const LEGACY_INFO_START: &str = "# === [LEGACY_INFO — carried over from old AlbumEasy .txt; may not apply to .stampalbum] ===";
     const LEGACY_INFO_END: &str = "# === [END LEGACY_INFO] ===";
 
-    fn is_legacy_comment_line(raw: &str) -> bool {
+    fn is_legacy_comment_line(raw: &str, is_auto_banner: bool) -> bool {
+        if is_auto_banner {
+            return false;
+        }
         let t = raw.trim_start();
         if !t.starts_with('#') {
             return false;
@@ -340,6 +384,12 @@ pub fn convert_txt_to_stampalbum(
             || upper.starts_with("NATIVE-TODO:")
             || upper.starts_with("CONVERTED FROM ")
             || upper.starts_with("FORMAT: .STAMPALBUM")
+            || upper.starts_with("GENERATED:")
+            || upper.starts_with("USER:")
+            || upper.starts_with("OS:")
+            || upper.starts_with("ARCHITECTURE:")
+            || upper.starts_with("WORKING DIRECTORY:")
+            || upper.starts_with("COMMAND LINE:")
             || upper.starts_with("CONFIG:")
             || upper.starts_with("CONFIG_SAFETY:")
         {
@@ -363,7 +413,7 @@ pub fn convert_txt_to_stampalbum(
         let mut first_after = String::new();
         for (_, orig) in block.iter() {
             let trimmed = orig.trim_end();
-            let after_hash = trimmed.trim_start().trim_start_matches('#');
+            let after_hash = trimmed.trim_start().strip_prefix('#').unwrap_or("");
             let body = after_hash.strip_prefix(' ').unwrap_or(after_hash);
             let tagged = if body.is_empty() {
                 "# [LEGACY_INFO]".to_string()
@@ -398,10 +448,10 @@ pub fn convert_txt_to_stampalbum(
         block.clear();
     }
 
-    let total_lines = source.lines().count();
+    let total_lines = raw_lines.len();
     let mut first_statement_seen = false;
     let mut legacy_block: Vec<(usize, String)> = Vec::new();
-    for (index, raw) in source.lines().enumerate() {
+    for (index, &raw) in raw_lines.iter().enumerate() {
         let trimmed_upper = strip_comment(raw).trim().trim_end_matches(';').trim();
         if in_paragraph {
             flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
@@ -413,7 +463,7 @@ pub fn convert_txt_to_stampalbum(
             continue;
         }
         if trimmed_upper.is_empty() {
-            if is_legacy_comment_line(raw) {
+            if is_legacy_comment_line(raw, auto_banner_lines[index]) {
                 legacy_block.push((index + 1, raw.trim_end().to_string()));
             } else {
                 flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
@@ -426,6 +476,12 @@ pub fn convert_txt_to_stampalbum(
             first_statement_seen = true;
             if trimmed_upper.eq_ignore_ascii_case("STAMPALBUM 1") {
                 lines.push("STAMPALBUM 1".to_string());
+                if !emitted_auto_metadata {
+                    lines.extend(crate::album_utils::globals::build_album_metadata_header(
+                        album_title,
+                    ));
+                    emitted_auto_metadata = true;
+                }
                 continue;
             }
         }
@@ -2922,6 +2978,12 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
         );
         let converted = fs::read_to_string(&output).map_err(|e| e.to_string())?;
         assert!(converted.starts_with("STAMPALBUM 1\n"));
+        assert!(converted.contains("# Generated: UTC:"));
+        assert!(converted.contains("# User:"));
+        assert!(converted.contains("# OS:"));
+        assert!(converted.contains("# Architecture:"));
+        assert!(converted.contains("# Working Directory:"));
+        assert!(converted.contains("# Command Line:"));
         assert!(converted.contains("NATIVE_PAGE_SIZE (215.9 279.4)"));
         assert!(converted.contains("NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)"));
         assert!(converted.contains("NATIVE_PAGE_SPACING (4.0 4.0)"));
@@ -2974,7 +3036,16 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
         let input = dir.path().join("legacy.txt");
         let output = dir.path().join("legacy.stampalbum");
         let output2 = dir.path().join("legacy_reconverted.stampalbum");
-        let original = r#"# Config: active_setting=true
+        let original = r#"################################################################################
+# Great Britain
+################################################################################
+# Generated: UTC: 2026-12-01 17:48:15 localtime : 2026-12-01 11:48:15
+# User: ray@localhost
+# OS: linux
+# Architecture: x86_64
+# Working Directory: /tmp/example
+# Command Line: No arguments
+# Config: active_setting=true
 ALBUM_PAGES_SIZE (215.9 279.4)
 ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)
 ALBUM_PAGES_SPACING (4.0 4.0)
@@ -2989,6 +3060,20 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
         fs::write(&input, original).map_err(|e| e.to_string())?;
         let report = convert_txt_to_stampalbum(&input, &output)?;
         let converted = fs::read_to_string(&output).map_err(|e| e.to_string())?;
+        // Auto-generated album metadata header stays clean and untagged
+        assert!(converted.contains("\n################################################################################\n# Great Britain\n################################################################################\n"));
+        assert!(
+            converted.contains(
+                "\n# Generated: UTC: 2026-12-01 17:48:15 localtime : 2026-12-01 11:48:15\n"
+            )
+        );
+        assert!(converted.contains("\n# User: ray@localhost\n"));
+        assert!(converted.contains("\n# OS: linux\n"));
+        assert!(converted.contains("\n# Architecture: x86_64\n"));
+        assert!(converted.contains("\n# Working Directory: /tmp/example\n"));
+        assert!(converted.contains("\n# Command Line: No arguments\n"));
+        assert!(!converted.contains("[LEGACY_INFO] Great Britain"));
+        assert!(!converted.contains("[LEGACY_INFO] Generated:"));
         // # Config: stays untagged
         assert!(converted.contains("\n# Config: active_setting=true\n"));
         // Legacy comment block is wrapped cleanly with [LEGACY_INFO]

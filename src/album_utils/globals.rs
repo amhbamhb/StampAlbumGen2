@@ -33,14 +33,9 @@ mod cover_image_tests {
     }
 }
 
-/// Writes global AlbumEasy header information to the output stream
-pub async fn write_globals<W: Write>(
-    writer: &mut W,
-    album_name: &str,
-    conn_opt: Option<&rusqlite::Connection>,
-    start_year: Option<i32>,
-    end_year: Option<i32>,
-) -> usize {
+/// Build the standard auto-generated file metadata header shared by both
+/// AlbumEasy `.txt` and native `.stampalbum` files.
+pub fn build_album_metadata_header(album_name: &str) -> Vec<String> {
     // Get current date/time and user information using chrono (cross-platform)
     // Use UTC for the canonical generated timestamp and Local for the host localtime
     use chrono::Utc;
@@ -61,6 +56,37 @@ pub async fn write_globals<W: Write>(
         "No arguments".to_string()
     };
 
+    vec![
+        "################################################################################"
+            .to_string(),
+        format!("# {}", album_name),
+        "################################################################################"
+            .to_string(),
+        format!(
+            "# Generated: UTC: {} localtime : {}",
+            datetime_str, localdatetime
+        ),
+        format!("# User: {}@{}", username, hostname),
+        format!("# OS: {}", std::env::consts::OS),
+        format!("# Architecture: {}", std::env::consts::ARCH),
+        format!(
+            "# Working Directory: {}",
+            std::env::current_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                .display()
+        ),
+        format!("# Command Line: {}", command_line),
+    ]
+}
+
+/// Writes global AlbumEasy header information to the output stream
+pub async fn write_globals<W: Write>(
+    writer: &mut W,
+    album_name: &str,
+    conn_opt: Option<&rusqlite::Connection>,
+    start_year: Option<i32>,
+    end_year: Option<i32>,
+) -> usize {
     // Load config so we can emit the values used for header formatting toggles
     let cfg = crate::config::load_effective_config("config.toml");
     let cfg_print_flag_cover = cfg.print_flag_cover.unwrap_or(true);
@@ -89,30 +115,7 @@ pub async fn write_globals<W: Write>(
         .unwrap_or(true);
     let stamp_box_adj = cfg.stamp_box_adjust.unwrap_or(0.0);
 
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(
-        "################################################################################"
-            .to_string(),
-    );
-    lines.push(format!("# {}", album_name));
-    lines.push(
-        "################################################################################"
-            .to_string(),
-    );
-    lines.push(format!(
-        "# Generated: UTC: {} localtime : {}",
-        datetime_str, localdatetime
-    ));
-    lines.push(format!("# User: {}@{}", username, hostname));
-    lines.push(format!("# OS: {}", std::env::consts::OS));
-    lines.push(format!("# Architecture: {}", std::env::consts::ARCH));
-    lines.push(format!(
-        "# Working Directory: {}",
-        std::env::current_dir()
-            .unwrap_or_else(|_| std::path::PathBuf::from("."))
-            .display()
-    ));
-    lines.push(format!("# Command Line: {}", command_line));
+    let mut lines: Vec<String> = build_album_metadata_header(album_name);
     // Emit a rich set of Config: lines so the generated header captures all
     // config toggles used for this run. This mirrors the legacy header
     // format and makes it easier to trace generation params.
