@@ -737,6 +737,12 @@ show_progress_indicator = true
 # - Relative paths are resolved from the runtime working directory.
 colnect_inbox_path = "colnect_inbox"
 
+# PDF rendering engine used to generate album PDFs from generated album files.
+# Allowed values:
+#   "native_pdf" - Built-in Rust PDF renderer (default; requires no external install)
+#   "albumeasy"  - External AlbumEasy CLI (-c); requires albumeasy_cli_path to be set
+pdf_renderer = "native_pdf"
+
 # Path to the AlbumEasy CLI executable for post-generation PDF rendering.
 # Leave empty to disable automatic PDF rendering (manual AlbumEasy use only).
 #

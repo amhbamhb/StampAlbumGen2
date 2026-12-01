@@ -160,9 +160,10 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
         </div>";
     let stampworld_generate_pdf_button =
             "<button id='reviewPdfBtn' class='reviewPdfGenerateButton'
-        onclick='generatePdfNowReview()' title='Generate the AlbumEasy PDF.'
+        onclick='generatePdfNowReview()' title='Generate the album PDF using the configured renderer (Native PDF or AlbumEasy).'
         >Generate PDF Now</button>
-            <button id='reviewPdfPreviewBtn' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>";
+            <button id='reviewPdfPreviewBtn' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>
+            <button id='reviewConvertStampalbumBtn' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>";
     let stampworld_start_end_year =
         "<label for='reviewPdfYearRange' class='reviewPdfYearHint'>To Generate all pages, leave blank.</label>
         <div class='reviewPdfYearLine'>

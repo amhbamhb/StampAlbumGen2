@@ -596,7 +596,8 @@ const checkboxDefaults = {
 };
 const pdfGenerationDefaults = {
     enabledByDefault: payload.albumeasy_auto_generate_pdf_default !== false,
-    cliConfigured: payload.albumeasy_cli_configured !== false
+    cliConfigured: payload.albumeasy_cli_configured !== false,
+    pdfRenderer: String(payload.pdf_renderer || 'native_pdf')
 };
 // The stylesheet defines defaults on body, so set the configured values on
 // body as well; setting them only on html would be shadowed by body values.
@@ -3320,19 +3321,24 @@ async function closeReviewUi() {
     // Show a 3-button modal: Generate & Close | Close Only | Cancel
     const CLOSE_PDF_PREF_KEY = 'stampAlbumReviewUiClosePdfEnabled';
     const choice = await new Promise(resolve => {
-        const configDefault = pdfGenerationDefaults.enabledByDefault && pdfGenerationDefaults.cliConfigured;
+        const isNativePdf = pdfGenerationDefaults.pdfRenderer === 'native_pdf';
+        const pdfEngineReady = isNativePdf || pdfGenerationDefaults.cliConfigured;
+        const configDefault = pdfGenerationDefaults.enabledByDefault && pdfEngineReady;
         // Persist the user's last preference across sessions; fall back to config default on first use.
         const savedPref = localStorage.getItem(CLOSE_PDF_PREF_KEY);
-        const pdfChecked = pdfGenerationDefaults.cliConfigured &&
+        const pdfChecked = pdfEngineReady &&
             (savedPref !== null ? savedPref === 'true' : configDefault);
+        const pdfLabelText = isNativePdf
+            ? '<span>Generate PDF with built-in <strong>Native PDF</strong> renderer and open it after generation</span>'
+            : '<span>Generate PDF with AlbumEasy CLI <code>-c</code> and open it after generation</span>';
         const pdfOptionHtml =
             '<label style="display:flex;align-items:flex-start;gap:0.65em;margin:0 0 1.1em;text-align:left;font-size:0.95em;line-height:1.4">' +
-            `<input id="_dlg_pdf" type="checkbox" ${pdfChecked ? 'checked' : ''} ${pdfGenerationDefaults.cliConfigured ? '' : 'disabled'} style="margin-top:0.2em" />` +
-            '<span>Generate PDF with AlbumEasy CLI <code>-c</code> and open it after generation</span>' +
+            `<input id="_dlg_pdf" type="checkbox" ${pdfChecked ? 'checked' : ''} ${pdfEngineReady ? '' : 'disabled'} style="margin-top:0.2em" />` +
+            pdfLabelText +
             '</label>' +
-            (pdfGenerationDefaults.cliConfigured
+            (pdfEngineReady
                 ? ''
-                : '<div style="margin:-0.45em 0 1.1em;text-align:left;color:#8a3b12;font-size:0.9em">AlbumEasy CLI is not configured. Set runtime.albumeasy_cli_path in config.toml to enable this.</div>');
+                : '<div style="margin:-0.45em 0 1.1em;text-align:left;color:#8a3b12;font-size:0.9em">AlbumEasy CLI is not configured. Set runtime.albumeasy_cli_path in config.toml or switch runtime.pdf_renderer = "native_pdf" to enable this.</div>');
         const dlg = document.createElement('dialog');
         dlg.style.cssText = [
             'padding:1.8em 2.2em',
@@ -3414,7 +3420,7 @@ async function closeReviewUi() {
         if (j.generated_pdf_path) {
             parts.push(`\nPDF: ${j.generated_pdf_path}`);
         } else {
-            parts.push('\nPDF generation was requested but no PDF was produced. Check that AlbumEasy CLI is configured and the output file is valid.');
+            parts.push('\nPDF generation was requested but no PDF was produced. Check the PDF renderer settings and runtime logs.');
         }
     }
     alert(parts.join(''));
@@ -3565,10 +3571,13 @@ async function generatePdfNowReview() {
     const endYear      = endYearVal   ? parseInt(endYearVal, 10)   : null;
     const yearDesc     = (startYear || endYear) ? ` (years ${startYear || 'start'}–${endYear || 'end'})` : '';
     if (statusEl) statusEl.classList.remove('pdfStatusDone', 'pdfStatusFail');
+    const renderStepLabel = pdfGenerationDefaults.pdfRenderer === 'native_pdf'
+        ? 'Rendering PDF with Native PDF engine'
+        : 'Running AlbumEasy CLI';
     const phases = [
         'Preparing PDF request',
         'Generating album text',
-        'Running AlbumEasy CLI',
+        renderStepLabel,
         'Finalizing PDF output'
     ];
     let phaseIdx = 0;
@@ -3627,6 +3636,57 @@ async function generatePdfNowReview() {
         window.__reviewPdfRequestInFlight = false;
         clearInterval(phaseTimer);
         window.__reviewPdfRestoreTimer = null;
+    }
+}
+
+async function convertToStampalbumReview() {
+    const btn = document.getElementById('reviewConvertStampalbumBtn');
+    const statusWrap = document.getElementById('pdfStatusWrap');
+    const spinnerEl = document.getElementById('pdfStatusSpinner');
+    const statusEl = document.getElementById('pdfStatus');
+    if (btn) btn.disabled = true;
+    if (statusWrap) statusWrap.style.display = 'flex';
+    if (spinnerEl) spinnerEl.style.display = 'inline-block';
+    if (statusEl) {
+        statusEl.classList.remove('pdfStatusDone', 'pdfStatusFail');
+        statusEl.innerText = 'Converting album .txt to .stampalbum...';
+    }
+    try {
+        const res = await fetch('/convert-to-stampalbum', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        const j = await res.json();
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add(j.ok ? 'pdfStatusDone' : 'pdfStatusFail');
+            statusEl.innerText = j.message || (j.ok ? 'Converted to .stampalbum.' : 'Conversion failed.');
+        }
+        if (typeof persistPdfUiState === 'function') {
+            persistPdfUiState(
+                j.message || (j.ok ? 'Converted to .stampalbum.' : 'Conversion failed.'),
+                j.ok ? 'done' : 'fail'
+            );
+        }
+        if (typeof logRuntimeCompare === 'function') {
+            logRuntimeCompare('convert-to-stampalbum: ' + (j.message || 'done'));
+        }
+        if (j.ok && Array.isArray(j.unsupported_commands) && j.unsupported_commands.length > 0) {
+            alert(
+                j.message +
+                '\n\nOutput: ' + (j.output_path || '') +
+                '\nUnsupported commands commented with # NATIVE-TODO: ' + j.unsupported_commands.join(', ')
+            );
+        }
+    } catch (e) {
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add('pdfStatusFail');
+            statusEl.innerText = 'Convert to .stampalbum failed: ' + e;
+        }
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 

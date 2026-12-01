@@ -73,18 +73,22 @@ fn root() -> Result<PathBuf, String> {
 }
 
 fn renderer() -> Result<(String, Duration), String> {
-    let config = crate::config::load_config("config.toml");
+    let config = crate::config::load_effective_config("config.toml");
+    let timeout = Duration::from_secs(config.albumeasy_pdf_timeout_secs().into());
+    if config.uses_native_pdf() {
+        return Ok((
+            external_album::NATIVE_PDF_RENDERER_MARKER.to_string(),
+            timeout,
+        ));
+    }
     let cli = config
         .effective_albumeasy_cli_path()
         .ok_or_else(|| {
-            "Configure the AlbumEasy executable first. Import requires fresh PDF validation."
+            "Configure the AlbumEasy executable first, or switch runtime.pdf_renderer = \"native_pdf\"."
                 .to_string()
         })?
         .to_string();
-    Ok((
-        cli,
-        Duration::from_secs(config.albumeasy_pdf_timeout_secs().into()),
-    ))
+    Ok((cli, timeout))
 }
 
 fn start_job<F>(work: F) -> Result<Value, String>

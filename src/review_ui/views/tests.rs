@@ -29,6 +29,7 @@ fn minimal_payload() -> MatcherPayload {
         right_unmatched_only_default_checked: false,
         albumeasy_auto_generate_pdf_default: false,
         albumeasy_cli_configured: false,
+        pdf_renderer: "native_pdf".to_string(),
         catalog_family_options: vec![],
     }
 }
@@ -152,4 +153,14 @@ fn both_screens_embed_app_icon() {
     for html in [render_bootstrap_html(None), render_html(&minimal_payload())] {
         assert!(html.contains("/app-icon.ico"));
     }
+}
+
+#[test]
+fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
+    let payload = minimal_payload();
+    let html = render_html(&payload);
+    assert!(html.contains("id='reviewConvertStampalbumBtn'"));
+    assert!(html.contains("convertToStampalbumReview()"));
+    assert!(html.contains("Convert to .stampalbum"));
+    assert!(html.contains("\"pdf_renderer\":\"native_pdf\""));
 }

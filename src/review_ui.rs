@@ -327,6 +327,7 @@ struct MatcherPayload {
     right_unmatched_only_default_checked: bool,
     albumeasy_auto_generate_pdf_default: bool,
     albumeasy_cli_configured: bool,
+    pdf_renderer: String,
     catalog_family_options: Vec<String>,
 }
 
@@ -461,6 +462,17 @@ struct BootstrapAlbumEasyStatusResponse {
     path_exists: bool,
     message: String,
     download_url: String,
+    pdf_renderer: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ReviewConvertStampalbumResponse {
+    ok: bool,
+    message: String,
+    source_path: Option<String>,
+    output_path: Option<String>,
+    supported_commands: usize,
+    unsupported_commands: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2740,6 +2752,7 @@ pub struct MatcherPayloadOptions<'a> {
     pub show_imageless_left_rows_default: bool,
     pub albumeasy_auto_generate_pdf_default: bool,
     pub albumeasy_cli_configured: bool,
+    pub pdf_renderer: &'a str,
     pub catalog_family_options: &'a [String],
 }
 
@@ -2775,6 +2788,7 @@ fn build_matcher_payload(
         show_imageless_left_rows_default: _,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
+        pdf_renderer,
         catalog_family_options,
     } = *opts;
 
@@ -2810,6 +2824,7 @@ fn build_matcher_payload(
         right_unmatched_only_default_checked,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
+        pdf_renderer: pdf_renderer.to_string(),
         catalog_family_options: catalog_family_options.to_vec(),
     })
 }
@@ -3267,6 +3282,7 @@ pub fn run_review_ui(
         show_imageless_left_rows_default,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
+        pdf_renderer,
         catalog_family_options,
     } = *opts;
 
@@ -3466,6 +3482,7 @@ pub fn run_review_ui(
             show_imageless_left_rows_default,
             albumeasy_auto_generate_pdf_default,
             albumeasy_cli_configured,
+            pdf_renderer: pdf_renderer.to_string(),
             catalog_family_options: catalog_family_options.to_vec(),
         },
     );

@@ -551,6 +551,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             albumeasy_cli_configured: album_cfg
                                 .effective_albumeasy_cli_path()
                                 .is_some(),
+                            pdf_renderer: album_cfg.effective_pdf_renderer().as_str(),
                             catalog_family_options: &album_cfg.review_ui_catalog_family_options(),
                         },
                     ) {

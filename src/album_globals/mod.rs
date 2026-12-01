@@ -105,8 +105,10 @@ fn albumeasy_reported_error(diagnostics: &str) -> bool {
 fn maybe_generate_album_pdf_with_settings(
     output_txt_path: &Path,
     generate_pdf: bool,
+    pdf_renderer: crate::config::PdfRenderer,
     cli_path: Option<&str>,
     pdf_timeout: Duration,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
 ) -> (Option<PathBuf>, Option<String>) {
     if !generate_pdf {
         return (None, None);
@@ -114,9 +116,40 @@ fn maybe_generate_album_pdf_with_settings(
 
     let expected_pdf_path = output_txt_path.with_extension("pdf");
 
-    let Some(cli_path) = cli_path else {
-        match crate::native_pdf::albumeasy::render_file(output_txt_path, &expected_pdf_path) {
+    if pdf_renderer == crate::config::PdfRenderer::NativePdf {
+        let stampalbum_path = output_txt_path.with_extension("stampalbum");
+        let render_input = if stampalbum_path.exists() {
+            stampalbum_path.as_path()
+        } else {
+            output_txt_path
+        };
+        if pdf_dx_logging_enabled() {
+            log::info!(
+                "[pdf-dx] invoking native PDF renderer input='{}' expected_pdf='{}' native_cfg_present={}",
+                render_input.display(),
+                expected_pdf_path.display(),
+                native_cfg.is_some()
+            );
+        }
+        let started = Instant::now();
+        match crate::native_pdf::albumeasy::render_file_with_config(
+            render_input,
+            &expected_pdf_path,
+            native_cfg,
+        ) {
             Ok(_) => {
+                if pdf_dx_logging_enabled() {
+                    let bytes = std::fs::metadata(&expected_pdf_path)
+                        .ok()
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+                    log::info!(
+                        "[pdf-dx] native PDF renderer succeeded in {} ms path='{}' size_bytes={}",
+                        started.elapsed().as_millis(),
+                        expected_pdf_path.display(),
+                        bytes
+                    );
+                }
                 log::info!(
                     "Generated album PDF via native PDF renderer: {}",
                     expected_pdf_path.display()
@@ -126,12 +159,22 @@ fn maybe_generate_album_pdf_with_settings(
             Err(e) => {
                 log::warn!(
                     "Native PDF rendering failed for {}: {}",
-                    output_txt_path.display(),
+                    render_input.display(),
                     e
                 );
                 return (None, Some(format!("Native PDF rendering failed: {e}")));
             }
         }
+    }
+
+    let Some(cli_path) = cli_path else {
+        return (
+            None,
+            Some(
+                "AlbumEasy CLI is not configured. Set runtime.albumeasy_cli_path in config.toml or switch runtime.pdf_renderer = \"native_pdf\"."
+                    .to_string(),
+            ),
+        );
     };
     let previous_modified = std::fs::metadata(&expected_pdf_path)
         .ok()
@@ -279,17 +322,38 @@ fn generated_artifacts_from_path(
     generate_pdf_override: Option<bool>,
 ) -> GeneratedAlbumArtifacts {
     let cfg = crate::config::load_effective_config("config.toml");
+    let pdf_renderer = cfg.effective_pdf_renderer();
     let cli_path = cfg.effective_albumeasy_cli_path().map(str::to_owned);
     let generate_pdf = generate_pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
     let pdf_timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
     let stampalbum_path = output_txt_path.with_extension("stampalbum");
     let _ = std::fs::copy(&output_txt_path, &stampalbum_path);
 
+    let native_cfg = if generate_pdf && pdf_renderer == crate::config::PdfRenderer::NativePdf {
+        match crate::config::load_effective_native_pdf_config("config.toml") {
+            Ok(loaded) => Some(loaded),
+            Err(err) => {
+                log::warn!("Invalid [native_pdf.*] configuration: {}", err);
+                return GeneratedAlbumArtifacts {
+                    output_txt_path,
+                    generated_pdf_path: None,
+                    pdf_failure_reason: Some(format!(
+                        "Invalid [native_pdf.*] configuration: {err}"
+                    )),
+                };
+            }
+        }
+    } else {
+        None
+    };
+
     let (generated_pdf_path, pdf_failure_reason) = maybe_generate_album_pdf_with_settings(
         &output_txt_path,
         generate_pdf,
+        pdf_renderer,
         cli_path.as_deref(),
         pdf_timeout,
+        native_cfg.as_ref(),
     );
 
     GeneratedAlbumArtifacts {
@@ -515,8 +579,10 @@ mod tests {
         let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
             &txt,
             true,
+            crate::config::PdfRenderer::AlbumEasy,
             launcher.to_str(),
             Duration::from_secs(30),
+            None,
         );
         assert!(pdf.is_none());
         let reason = failure.expect("render error");
@@ -544,11 +610,56 @@ mod tests {
         let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
             &txt,
             true,
+            crate::config::PdfRenderer::AlbumEasy,
             launcher.to_str(),
             Duration::from_secs(1),
+            None,
         );
         assert_eq!(pdf, Some(txt.with_extension("pdf")));
         assert_eq!(failure, None);
+    }
+
+    #[test]
+    fn native_pdf_renderer_generates_pdf_without_albumeasy_cli() {
+        let dir = tempfile::tempdir().expect("native pdf test directory");
+        let txt = dir.path().join("native_test.txt");
+        fs::write(
+            &txt,
+            "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (6.0 6.0)\nPAGE_START\nPAGE_TEXT_CENTRE (HB 14 \"Native Dispatch Test\")\n",
+        )
+        .expect("write test album");
+        let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
+            &txt,
+            true,
+            crate::config::PdfRenderer::NativePdf,
+            None,
+            Duration::from_secs(10),
+            None,
+        );
+        assert_eq!(failure, None);
+        let pdf_path = pdf.expect("expected generated native pdf");
+        assert!(pdf_path.exists());
+        let bytes = fs::read(&pdf_path).expect("read generated pdf");
+        assert!(bytes.starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn albumeasy_renderer_without_cli_returns_clear_error() {
+        let dir = tempfile::tempdir().expect("albumeasy missing cli test directory");
+        let txt = dir.path().join("missing_cli.txt");
+        fs::write(&txt, "PAGE_START\n").expect("write test album");
+        let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
+            &txt,
+            true,
+            crate::config::PdfRenderer::AlbumEasy,
+            None,
+            Duration::from_secs(1),
+            None,
+        );
+        assert!(pdf.is_none());
+        let reason = failure.expect("expected missing cli error");
+        assert!(reason.contains("AlbumEasy CLI is not configured"));
+        assert!(reason.contains("native_pdf"));
     }
 
     #[test]

@@ -236,7 +236,10 @@ include_details = true
 
 bootstrap_albums_root_path = ""
 
-# When true, run: <albumeasy_cli_path> -c <generated_txt>
+# PDF rendering engine: "native_pdf" (default) or "albumeasy"
+pdf_renderer = "native_pdf"
+
+# When true, generate a PDF automatically after writing the album file
 albumeasy_auto_generate_pdf = false
 
 # Positive seconds to wait for a fresh PDF after the AlbumEasy launcher exits.

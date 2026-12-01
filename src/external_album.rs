@@ -1072,6 +1072,8 @@ fn pdf_valid(path: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) const NATIVE_PDF_RENDERER_MARKER: &str = "native_pdf";
+
 fn render(input: &Path, cli: &str, timeout: Duration) -> Result<()> {
     if cli.trim().is_empty() {
         return Err("AlbumEasy executable is required".into());
@@ -1084,6 +1086,13 @@ fn render(input: &Path, cli: &str, timeout: Duration) -> Result<()> {
         no_links(&pdf)?;
         fs::remove_file(&pdf)
             .map_err(|e| err("Remove copied stale PDF from rendering workspace", e))?;
+    }
+    if cli.eq_ignore_ascii_case(NATIVE_PDF_RENDERER_MARKER) {
+        let native_cfg = crate::config::load_effective_native_pdf_config("config.toml")
+            .map_err(|e| format!("Invalid [native_pdf.*] configuration: {e}"))?;
+        crate::native_pdf::albumeasy::render_file_with_config(input, &pdf, Some(&native_cfg))
+            .map_err(|e| format!("Native PDF render failed: {e}"))?;
+        return pdf_valid(&pdf);
     }
     let parent = input.parent().ok_or("Renderer input has no parent")?;
     // Files, not pipes, prevent full pipe buffers or inherited handles from defeating the deadline.
@@ -1461,19 +1470,27 @@ pub(crate) fn generate_artifacts(
         generated_pdf_path: None,
         pdf_failure_reason: None,
     };
+    let stampalbum_path = output.with_extension("stampalbum");
+    let _ = fs::copy(&output, &stampalbum_path);
     if generate_pdf {
-        match cfg.effective_albumeasy_cli_path() {
-            Some(cli) => match render(
-                &output,
-                cli,
-                Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs())),
-            ) {
-                Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
-                Err(e) => result.pdf_failure_reason = Some(e),
-            },
-            None => {
-                result.pdf_failure_reason = Some("AlbumEasy executable is not configured".into())
+        let timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
+        match cfg.effective_pdf_renderer() {
+            crate::config::PdfRenderer::NativePdf => {
+                match render(&output, NATIVE_PDF_RENDERER_MARKER, timeout) {
+                    Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
+                    Err(e) => result.pdf_failure_reason = Some(e),
+                }
             }
+            crate::config::PdfRenderer::AlbumEasy => match cfg.effective_albumeasy_cli_path() {
+                Some(cli) => match render(&output, cli, timeout) {
+                    Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
+                    Err(e) => result.pdf_failure_reason = Some(e),
+                },
+                None => {
+                    result.pdf_failure_reason =
+                        Some("AlbumEasy executable is not configured".into())
+                }
+            },
         }
     }
     Ok(result)

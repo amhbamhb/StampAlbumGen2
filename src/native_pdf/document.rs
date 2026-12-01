@@ -291,6 +291,46 @@ impl PageSettings {
         self.border_line_colours = colours;
     }
 
+    /// Overlay enabled native-only settings from `[native_pdf.*]` config onto
+    /// page settings parsed from an album file.
+    pub fn apply_native_overrides(&mut self, overlay: &PageSettings, apply_border_colors: bool) {
+        if let Some(marks) = overlay.crop_marks {
+            self.crop_marks = Some(marks);
+        }
+        if let Some(border) = &overlay.decorative_border {
+            self.decorative_border = Some(border.clone());
+        }
+        if let Some(even) = overlay.even_margins {
+            self.even_margins = Some(even);
+        }
+        if let Some(title) = &overlay.title {
+            self.title = Some(title.clone());
+        }
+        if let Some(header) = &overlay.header {
+            self.header = Some(header.clone());
+        }
+        if let Some(header_number) = &overlay.header_number {
+            self.header_number = Some(header_number.clone());
+        }
+        if let Some(header_date) = &overlay.header_date {
+            self.header_date = Some(header_date.clone());
+        }
+        if let Some(footer) = &overlay.footer {
+            self.footer = Some(footer.clone());
+        }
+        if let Some(footer_number) = &overlay.footer_number {
+            self.footer_number = Some(footer_number.clone());
+            self.native_numbering_tokens_enabled = true;
+        }
+        if let Some(footer_date) = &overlay.footer_date {
+            self.footer_date = Some(footer_date.clone());
+        }
+        self.row_alignment = overlay.row_alignment;
+        if apply_border_colors {
+            self.border_line_colours = overlay.border_line_colours;
+        }
+    }
+
     pub fn border_line_colour(
         &self,
         line: super::commands::page::album_pages_border::BorderLine,

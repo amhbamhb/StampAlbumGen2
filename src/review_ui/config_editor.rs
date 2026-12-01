@@ -318,6 +318,15 @@ fn enrich_field_help(field: &mut ConfigEditorField, help_map: &HashMap<String, V
         );
     }
 
+    if key_only == "pdf_renderer" {
+        add_unique(
+            "Selects which PDF engine renders album PDFs: 'native_pdf' (built-in Rust renderer, default) or 'albumeasy' (external AlbumEasy CLI).",
+        );
+        add_unique(
+            "Switch freely between 'native_pdf' and 'albumeasy' without clearing albumeasy_cli_path.",
+        );
+    }
+
     if key_only == "albumeasy_cli_path" {
         add_unique(
             "Absolute path to AlbumEasy CLI script/binary used for PDF generation from generated TXT.",

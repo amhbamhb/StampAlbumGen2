@@ -106,6 +106,20 @@ impl StampTextPolicy {
             text_gap_mm,
         })
     }
+
+    pub fn wrap_width_mm(&self, frame_width: f64) -> Result<f64> {
+        let base = match self.width_policy {
+            TextWidthPolicy::WrapToFrame => frame_width,
+            TextWidthPolicy::ExpandFootprint => {
+                if self.expanded_width.percent {
+                    self.expanded_width.text_width(frame_width)?
+                } else {
+                    self.expanded_width.value.max(frame_width)
+                }
+            }
+        };
+        Ok(base.max(1.0))
+    }
 }
 
 #[derive(Clone, Debug)]

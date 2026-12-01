@@ -905,6 +905,7 @@ async function checkAlbumeasyStatusAfterPull() {
         const r = await fetch('/api/albumeasy-status');
         const j = await r.json();
         if (!j.ok) return;
+        if (j.pdf_renderer === 'native_pdf') return;
 
         const answer = await showAlbumeasyPathDialog(j);
         if (answer === null || !String(answer).trim()) return;

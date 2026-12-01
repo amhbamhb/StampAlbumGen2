@@ -1154,6 +1154,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
 
         if method == Method::Get && req_url == "/api/albumeasy-status" {
             let cfg = crate::config::load_config("config.toml");
+            let pdf_renderer = cfg.effective_pdf_renderer().as_str().to_string();
             let cli_path = cfg.effective_albumeasy_cli_path().map(str::to_owned);
             let path_exists = cli_path
                 .as_deref()
@@ -1164,7 +1165,9 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                 .map(|p| !p.trim().is_empty())
                 .unwrap_or(false);
 
-            let message = if configured && path_exists {
+            let message = if cfg.uses_native_pdf() {
+                "Using built-in Native PDF renderer (AlbumEasy CLI is not required).".to_string()
+            } else if configured && path_exists {
                 "AlbumEasy CLI is configured and path exists.".to_string()
             } else if configured {
                 "AlbumEasy CLI path is set but file was not found.".to_string()
@@ -1179,6 +1182,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                 path_exists,
                 message,
                 download_url: "https://www.thestampweb.com/albumeasy/download".to_string(),
+                pdf_renderer,
             };
 
             let mut resp = Response::from_string(
@@ -1521,16 +1525,29 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                                         let _ = open_local_path(pdf_path);
                                     }
 
-                                    serde_json::to_string(&BootstrapGeneratePdfResponse {
-                                        ok: true,
-                                        message: if real_image_rows > 0 && local_real_files == 0 {
+                                    let gen_msg = if artifacts.generated_pdf_path.is_none() {
+                                        if let Some(reason) = artifacts.pdf_failure_reason.as_deref() {
                                             format!(
-                                                "Generated album output for {}. Warning: no local real stamp images were found, so placeholders may dominate output.",
-                                                c.country
+                                                "Generated album text for {}, but no PDF was produced. Reason: {}",
+                                                c.country, reason
                                             )
                                         } else {
-                                            format!("Generated album output for {}", c.country)
-                                        },
+                                            format!(
+                                                "Generated album text for {}, but no PDF was produced.",
+                                                c.country
+                                            )
+                                        }
+                                    } else if real_image_rows > 0 && local_real_files == 0 {
+                                        format!(
+                                            "Generated album output and PDF for {}. Warning: no local real stamp images were found, so placeholders may dominate output.",
+                                            c.country
+                                        )
+                                    } else {
+                                        format!("Generated album output and PDF for {}", c.country)
+                                    };
+                                    serde_json::to_string(&BootstrapGeneratePdfResponse {
+                                        ok: true,
+                                        message: gen_msg,
                                         generated_output_path: Some(artifacts.output_txt_path.display().to_string()),
                                         generated_pdf_path: artifacts
                                             .generated_pdf_path
@@ -1762,6 +1779,7 @@ pub(super) struct ReviewHandlersStateRequests {
     pub(super) show_imageless_left_rows_default: bool,
     pub(super) albumeasy_auto_generate_pdf_default: bool,
     pub(super) albumeasy_cli_configured: bool,
+    pub(super) pdf_renderer: String,
     pub(super) catalog_family_options: Vec<String>,
 }
 // struct ReviewHandlersStateRequests {
@@ -2142,6 +2160,7 @@ pub(super) fn serve_review_requests(
                         albumeasy_auto_generate_pdf_default: input
                             .albumeasy_auto_generate_pdf_default,
                         albumeasy_cli_configured: input.albumeasy_cli_configured,
+                        pdf_renderer: &input.pdf_renderer,
                         catalog_family_options: &input.catalog_family_options,
                     },
                     show_imageless_left_rows,
@@ -3012,7 +3031,7 @@ pub(super) fn serve_review_requests(
                         if let Some(reason) = artifacts.pdf_failure_reason {
                             format!("{} Reason: {}", base, reason)
                         } else {
-                            format!("{} Check AlbumEasy CLI configuration/logs.", base)
+                            format!("{} Check PDF renderer configuration/logs.", base)
                         }
                     }
                 }
@@ -3030,6 +3049,116 @@ pub(super) fn serve_review_requests(
                     .to_string()
             });
 
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/convert-to-stampalbum" {
+            let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+            let candidates = [
+                album_dir.join(format!("{}.txt", input.album_name)),
+                album_dir.join(format!("{}.txt", input.album_name.replace(' ', "_"))),
+            ];
+            let mut source_path = candidates.into_iter().find(|p| p.is_file());
+            if source_path.is_none()
+                && let Ok(entries) = std::fs::read_dir(&album_dir)
+            {
+                let mut txt_files: Vec<(std::time::SystemTime, PathBuf)> = entries
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.is_file()
+                            && p.extension()
+                                .and_then(|ext| ext.to_str())
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+                    })
+                    .map(|p| {
+                        let mtime = std::fs::metadata(&p)
+                            .and_then(|m| m.modified())
+                            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                        (mtime, p)
+                    })
+                    .collect();
+                txt_files.sort_by_key(|a| std::cmp::Reverse(a.0));
+                source_path = txt_files.into_iter().next().map(|(_, p)| p);
+            }
+
+            let response = match source_path {
+                Some(src) => {
+                    let output_path = src.with_extension("stampalbum");
+                    match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(
+                        &src,
+                        &output_path,
+                    ) {
+                        Ok(report) => {
+                            let msg = if report.unsupported_commands.is_empty() {
+                                format!(
+                                    "Converted {} -> {} ({} commands ready; 0 unsupported). Original .txt preserved.",
+                                    src.file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| src.display().to_string()),
+                                    output_path
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| output_path.display().to_string()),
+                                    report.supported_commands
+                                )
+                            } else {
+                                format!(
+                                    "Converted {} -> {} ({} commands ready; {} unsupported commented with # NATIVE-TODO: {}). Original .txt preserved.",
+                                    src.file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| src.display().to_string()),
+                                    output_path
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| output_path.display().to_string()),
+                                    report.supported_commands,
+                                    report.unsupported_commands.len(),
+                                    report.unsupported_commands.join(", ")
+                                )
+                            };
+                            log_runtime_event(&format!("Review UI: {}", msg));
+                            ReviewConvertStampalbumResponse {
+                                ok: true,
+                                message: msg,
+                                source_path: Some(src.display().to_string()),
+                                output_path: Some(output_path.display().to_string()),
+                                supported_commands: report.supported_commands,
+                                unsupported_commands: report.unsupported_commands,
+                            }
+                        }
+                        Err(err) => ReviewConvertStampalbumResponse {
+                            ok: false,
+                            message: format!("Conversion to .stampalbum failed: {err}"),
+                            source_path: Some(src.display().to_string()),
+                            output_path: Some(output_path.display().to_string()),
+                            supported_commands: 0,
+                            unsupported_commands: Vec::new(),
+                        },
+                    }
+                }
+                None => ReviewConvertStampalbumResponse {
+                    ok: false,
+                    message: format!(
+                        "No album .txt file found in '{}'. Click 'Generate PDF Now' first to generate the album .txt file, then convert to .stampalbum.",
+                        album_dir.display()
+                    ),
+                    source_path: None,
+                    output_path: None,
+                    supported_commands: 0,
+                    unsupported_commands: Vec::new(),
+                },
+            };
+
+            let resp_json = serde_json::to_string(&response).unwrap_or_else(|_| {
+                "{\"ok\":false,\"message\":\"serialization failed\",\"source_path\":null,\"output_path\":null,\"supported_commands\":0,\"unsupported_commands\":[]}"
+                    .to_string()
+            });
             let mut resp = Response::from_string(resp_json);
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
@@ -3188,7 +3317,7 @@ pub(super) fn serve_review_requests(
                                         if let Some(reason) = artifacts.pdf_failure_reason {
                                             format!("{} Reason: {}", base, reason)
                                         } else {
-                                            format!("{} Check AlbumEasy CLI configuration or logs.", base)
+                                            format!("{} Check PDF renderer configuration or logs.", base)
                                         }
                                     }
                                     (false, _) => {

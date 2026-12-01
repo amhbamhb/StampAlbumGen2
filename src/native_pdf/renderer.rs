@@ -476,6 +476,7 @@ fn write_stamp_pages(
                 frame_styles,
                 frame_backgrounds,
                 inner_borders,
+                rules: Vec::new(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -502,6 +503,7 @@ struct PreparedPdfPage {
     frame_styles: Vec<(super::document::Bounds, f64, NamedColour)>,
     frame_backgrounds: Vec<(super::document::Bounds, NamedColour)>,
     inner_borders: Vec<super::stamp_inner_border::InnerBorderPaths>,
+    rules: Vec<PdfRuleSegment>,
 }
 
 fn write_proof(
@@ -557,6 +559,7 @@ fn write_proof(
                 frame_styles: Vec::new(),
                 frame_backgrounds: Vec::new(),
                 inner_borders: Vec::new(),
+                rules: Vec::new(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -597,6 +600,7 @@ fn save_pdf(
             frame_styles,
             frame_backgrounds,
             inner_borders,
+            rules,
         },
     ) in pages.into_iter().enumerate()
     {
@@ -917,6 +921,15 @@ fn save_pdf(
                 )
                 .stroke();
         }
+        for ((x1, y1), (x2, y2), width_mm, colour) in rules {
+            let [red, green, blue] = colour.rgb();
+            page.graphics()
+                .set_stroke_color(Color::rgb(red, green, blue))
+                .set_line_width(mm_to_points(width_mm))
+                .move_to(mm_to_points(x1), mm_to_points(y1))
+                .line_to(mm_to_points(x2), mm_to_points(y2))
+                .stroke();
+        }
         for inner in inner_borders {
             let [red, green, blue] = inner.colour.rgb();
             let graphics = page.graphics();
@@ -987,6 +1000,8 @@ fn draw_text_lines(
     Ok(())
 }
 
+pub(crate) type PdfRuleSegment = ((f64, f64), (f64, f64), f64, NamedColour);
+
 pub(crate) struct ImportedPdfPage {
     pub layout: PageLayout,
     pub images: Vec<StampImageSettings>,
@@ -994,6 +1009,7 @@ pub(crate) struct ImportedPdfPage {
     pub frames: Vec<(super::document::Bounds, f64, NamedColour)>,
     pub backgrounds: Vec<(super::document::Bounds, NamedColour)>,
     pub inner_borders: Vec<super::stamp_inner_border::InnerBorderPaths>,
+    pub rules: Vec<PdfRuleSegment>,
 }
 
 pub(crate) fn write_imported_album_pdf(
@@ -1024,6 +1040,7 @@ pub(crate) fn write_imported_album_pdf(
                 frame_styles: page.frames,
                 frame_backgrounds: page.backgrounds,
                 inner_borders: page.inner_borders,
+                rules: page.rules,
             })
         })
         .collect::<Result<Vec<_>>>()?;

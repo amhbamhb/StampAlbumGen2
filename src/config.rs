@@ -804,6 +804,9 @@ pub struct Config {
     // Default Colnect inbox directory used when `--colnect-inbox` is not
     // provided on the CLI for `--source colnectexport` runs.
     pub colnect_inbox_path: Option<String>,
+    // PDF rendering engine used to generate PDFs from album files.
+    // Supported values: "native_pdf" (default) or "albumeasy".
+    pub pdf_renderer: Option<String>,
     // Optional AlbumEasy CLI path for PDF generation from generated text files.
     // Example: "/path/to/AlbumEasy/AlbumEasy.sh"
     pub albumeasy_cli_path: Option<String>,
@@ -942,6 +945,34 @@ pub struct ReviewUiConfig {
     // Format per entry: "code|label|count" (count optional)
     // Example: "sn|Stamp Number|814224"
     pub catalog_family_options: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PdfRenderer {
+    NativePdf,
+    AlbumEasy,
+}
+
+impl PdfRenderer {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "native_pdf" | "native-pdf" | "native" => Some(Self::NativePdf),
+            "albumeasy" | "album_easy" | "album-easy" => Some(Self::AlbumEasy),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NativePdf => "native_pdf",
+            Self::AlbumEasy => "albumeasy",
+        }
+    }
+}
+
+pub struct EffectiveNativePdfConfig {
+    pub config: crate::native_pdf::config::NativePdfConfig,
+    pub apply_border_colors: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -1187,6 +1218,7 @@ impl Config {
             sizing_mode: Some("fit_box".to_string()),
             show_progress_indicator: Some(true),
             colnect_inbox_path: Some("samples/colnect_inbox".to_string()),
+            pdf_renderer: Some("native_pdf".to_string()),
             albumeasy_cli_path: None,
             bootstrap_albums_root_path: None,
             albumeasy_auto_generate_pdf: Some(false),
@@ -1627,6 +1659,28 @@ impl Config {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
+    }
+
+    /// Effective PDF rendering engine (`native_pdf` by default, or `albumeasy`).
+    pub fn effective_pdf_renderer(&self) -> PdfRenderer {
+        match self.pdf_renderer.as_deref().map(str::trim) {
+            None | Some("") => PdfRenderer::NativePdf,
+            Some(raw) => match PdfRenderer::parse(raw) {
+                Some(engine) => engine,
+                None => {
+                    log::warn!(
+                        "Unknown runtime.pdf_renderer value '{}'; defaulting to 'native_pdf'",
+                        raw
+                    );
+                    PdfRenderer::NativePdf
+                }
+            },
+        }
+    }
+
+    /// True when the built-in native PDF engine is selected.
+    pub fn uses_native_pdf(&self) -> bool {
+        self.effective_pdf_renderer() == PdfRenderer::NativePdf
     }
 
     /// Effective AlbumEasy CLI path for post-generation PDF rendering.
@@ -2402,6 +2456,10 @@ pub fn load_config(path: &str) -> Config {
                                     cfg.colnect_inbox_path = defaults.colnect_inbox_path;
                                     has_missing = true;
                                 }
+                                if cfg.pdf_renderer.is_none() {
+                                    cfg.pdf_renderer = defaults.pdf_renderer;
+                                    has_missing = true;
+                                }
                                 if cfg.albumeasy_cli_path.is_none() {
                                     cfg.albumeasy_cli_path = defaults.albumeasy_cli_path;
                                     has_missing = true;
@@ -2705,6 +2763,121 @@ pub fn load_effective_config(path: &str) -> Config {
 use std::collections::HashMap;
 
 // use crate::album_globals::pdf_dx_logging_enabled;
+
+/// Find the active global config file using the same search order as `load_config`.
+fn find_config_file_path(path: &str) -> Option<PathBuf> {
+    let try_paths = if Path::new(path).is_absolute() {
+        vec![PathBuf::from(path)]
+    } else {
+        let mut paths = Vec::new();
+        if let Ok(mut dir) = std::env::current_dir() {
+            for _ in 0..8 {
+                paths.push(dir.join(path));
+                if !dir.pop() {
+                    break;
+                }
+            }
+        }
+        if let Ok(exe_path) = std::env::current_exe()
+            && let Some(mut exe_dir) = exe_path.parent()
+        {
+            for _ in 0..8 {
+                paths.push(exe_dir.join(path));
+                if let Some(parent) = exe_dir.parent() {
+                    exe_dir = parent;
+                } else {
+                    break;
+                }
+            }
+        }
+        paths.push(PathBuf::from(path));
+        paths
+    };
+    try_paths.into_iter().find(|candidate| candidate.is_file())
+}
+
+fn has_custom_native_border_colours(table: &toml::Value) -> bool {
+    let Some(border) = table
+        .get("native_pdf")
+        .and_then(|v| v.get("border_colours"))
+        .and_then(|v| v.as_table())
+    else {
+        return false;
+    };
+    ["outer", "inner1", "inner2"].iter().any(|key| {
+        border
+            .get(*key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|val| !val.trim().eq_ignore_ascii_case("black"))
+    })
+}
+
+/// Load the effective `[native_pdf.*]` configuration by merging:
+/// 1) Embedded `config_template.toml` defaults (so older user configs without
+///    `[native_pdf.*]` tables remain valid)
+/// 2) Global `config.toml` (if found)
+/// 3) Scoped album-local `config.toml` override (if active)
+pub fn load_effective_native_pdf_config(
+    global_path: &str,
+) -> Result<EffectiveNativePdfConfig, String> {
+    let mut merged: toml::Value = toml::from_str(EMBEDDED_CONFIG_TEMPLATE)
+        .map_err(|e| format!("Failed to parse embedded config template for native PDF: {e}"))?;
+    let mut base_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut apply_border_colors = false;
+
+    if let Some(global_file) = find_config_file_path(global_path) {
+        if let Some(parent) = global_file.parent() {
+            base_dir = parent.to_path_buf();
+        }
+        if let Ok(content) = fs::read_to_string(&global_file) {
+            let user_val: toml::Value = toml::from_str(&content).map_err(|e| {
+                format!(
+                    "Invalid TOML in {} while loading native_pdf settings: {e}",
+                    global_file.display()
+                )
+            })?;
+            if has_custom_native_border_colours(&user_val) {
+                apply_border_colors = true;
+            }
+            merged = deep_merge_toml_values(merged, user_val);
+        }
+    }
+
+    if let Some(album_dir) = SCOPED_ALBUM_CONFIG_DIR.with(|slot| slot.borrow().clone()) {
+        let override_path = album_dir.join("config.toml");
+        if override_path.is_file()
+            && let Ok(content) = fs::read_to_string(&override_path)
+        {
+            let override_val: toml::Value = toml::from_str(&content).map_err(|e| {
+                format!(
+                    "Invalid TOML in {} while loading native_pdf settings: {e}",
+                    override_path.display()
+                )
+            })?;
+            if has_custom_native_border_colours(&override_val) {
+                apply_border_colors = true;
+            }
+            if override_val
+                .get("native_pdf")
+                .and_then(|v| v.get("decorative_border"))
+                .and_then(|v| v.get("definition_file"))
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.trim().is_empty())
+            {
+                base_dir = album_dir;
+            }
+            merged = deep_merge_toml_values(merged, override_val);
+        }
+    }
+
+    let merged_toml = toml::to_string(&merged)
+        .map_err(|e| format!("Failed to serialize merged native PDF config: {e}"))?;
+    let config = crate::native_pdf::config::NativePdfConfig::from_toml_in(&merged_toml, &base_dir)?;
+    Ok(EffectiveNativePdfConfig {
+        config,
+        apply_border_colors,
+    })
+}
 
 /// Recursively merge two `toml::Value` trees.  When both sides are tables the
 /// overlay's keys win (scalars/arrays are replaced; inner tables are merged
@@ -3250,5 +3423,95 @@ show_imageless_left_rows = false
         )
         .expect("parse alias false");
         assert!(!toml_alias_false.review_ui_show_imageless_left_rows_default());
+    }
+
+    #[test]
+    fn pdf_renderer_defaults_to_native_pdf_and_switches_cleanly() {
+        let default_cfg = super::Config::with_defaults();
+        assert_eq!(
+            default_cfg.effective_pdf_renderer(),
+            super::PdfRenderer::NativePdf
+        );
+        assert!(default_cfg.uses_native_pdf());
+
+        assert_eq!(
+            super::PdfRenderer::parse("albumeasy"),
+            Some(super::PdfRenderer::AlbumEasy)
+        );
+        assert_eq!(
+            super::PdfRenderer::parse("AlbumEasy"),
+            Some(super::PdfRenderer::AlbumEasy)
+        );
+        assert_eq!(
+            super::PdfRenderer::parse("native_pdf"),
+            Some(super::PdfRenderer::NativePdf)
+        );
+        assert_eq!(
+            super::PdfRenderer::parse("native-pdf"),
+            Some(super::PdfRenderer::NativePdf)
+        );
+        assert_eq!(super::PdfRenderer::parse("unknown_value"), None);
+
+        let dir = tempfile::tempdir().expect("config renderer tempdir");
+        let cfg_path = dir.path().join("config.toml");
+        std::fs::write(
+            &cfg_path,
+            r#"[runtime]
+pdf_renderer = "albumeasy"
+"#,
+        )
+        .expect("write runtime config");
+        let toml_ae = super::load_config(cfg_path.to_str().expect("utf8 cfg path"));
+        assert_eq!(
+            toml_ae.effective_pdf_renderer(),
+            super::PdfRenderer::AlbumEasy
+        );
+        assert!(!toml_ae.uses_native_pdf());
+    }
+
+    #[test]
+    fn load_effective_native_pdf_config_merges_user_and_album_overrides() {
+        let dir = tempfile::tempdir().expect("native cfg tempdir");
+        let global_cfg = dir.path().join("config.toml");
+        let album_dir = dir.path().join("album");
+        std::fs::create_dir_all(&album_dir).expect("create album dir");
+
+        std::fs::write(
+            &global_cfg,
+            r#"[native_pdf.crop_marks]
+enabled = true
+length_mm = 5.0
+
+[native_pdf.border_colours]
+outer = "navy"
+"#,
+        )
+        .expect("write global config");
+
+        std::fs::write(
+            album_dir.join("config.toml"),
+            r#"[native_pdf.header_date]
+enabled = true
+format = "YMD"
+"#,
+        )
+        .expect("write album override config");
+
+        let effective = super::with_album_config_override(&album_dir, || {
+            super::load_effective_native_pdf_config(
+                global_cfg.to_str().expect("utf8 global config path"),
+            )
+        })
+        .expect("load merged native pdf config");
+
+        assert!(effective.apply_border_colors);
+        assert!(effective.config.page_settings.crop_marks().is_some());
+        assert!(
+            effective
+                .config
+                .page_settings
+                .capture_generation_date()
+                .is_some()
+        );
     }
 }
