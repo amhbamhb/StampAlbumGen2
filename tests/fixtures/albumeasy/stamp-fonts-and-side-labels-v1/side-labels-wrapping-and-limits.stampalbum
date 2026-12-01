@@ -1,0 +1,31 @@
+# Native side label test: Wrap width and maximum line limits
+STAMPALBUM 1
+
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12 12 12 12)
+ALBUM_PAGES_SPACING (4 12)
+ALBUM_PAGES_BORDER (0.5 0.1 0 2)
+COLOUR_ALBUM_BORDER (navy)
+NATIVE_PAGE_HEADER (HN 9 C "STAMP SIDE LABELS | WRAPPING & LINE LIMITS" 0 0)
+NATIVE_PAGE_TITLE (TB 16 "UNITED STATES - LIBERTY ISSUE" 4)
+NATIVE_ROW_ALIGNMENT (center)
+NATIVE_STAMP_FRAME (0.25 black 6)
+NATIVE_STAMP_TEXT_POLICY (wrap_to_frame percent 100 0 0 1.5)
+
+# Row 1: Narrow wrap width (16mm) with 3-line limit
+NATIVE_STAMP_IMAGE_POLICY (millimetres 0.7 0.7 false fit colour show)
+STAMP_IMAGE ("images/us-151.png" 26 29 0.0534979424 "HN" 6 "1c Washington\n16mm Narrow Wrap")
+NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 3.5 darkblue 16 3 "Narrow wrap test wraps cleanly across lines" "Second label demonstrates right wrap constraint")
+
+STAMP_IMAGE ("images/us-152.png" 26 29 0.052 "HN" 6 "2c Jefferson\n16mm Narrow Wrap")
+NATIVE_STAMP_IMAGE_SIDE_LABEL (TN 3.5 darkred 16 3 "Compact side layout fits narrow margins" "Strict line limit prevents vertical bleed")
+NATIVE_ROW_BREAK ()
+
+# Row 2: Standard wrap width (24mm) with 4-line limit
+STAMP_IMAGE ("images/us-150.png" 52 29 0.05078125 "HN" 6 "1/2c Benjamin Franklin\n24mm Medium Wrap")
+NATIVE_STAMP_IMAGE_SIDE_LABEL (CN 3.5 forestgreen 24 4 "Medium wrap width allows comprehensive text\nIdeal for catalog codes and condition notes" "Right label carries historical annotations\nPrinted by Bureau of Engraving and Printing")
+NATIVE_ROW_BREAK ()
+
+# Row 3: Generous wrap width (30mm) with 2-line limit
+STAMP_IMAGE ("images/us-156.png" 52 29 0.0506822612 "HN" 6 "2 1/2c Bunker Hill\n30mm Wide Wrap")
+NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 4.0 #1b365d 30 2 "Wide wrap keeps text on two lines" "Bunker Hill monument obelisk Boston")

@@ -369,6 +369,7 @@ AlbumEasy process itself. An unchanged pre-existing PDF is not accepted.
 | `stamp_heading_font` | String | "HN" | Font for stamp headings |
 | `stamp_heading_size` | f32 | 10.0 | Size for stamp headings |
 | `stamp_heading_label` | String | "auto" | Label prefix for stamp headings. Use `auto` to follow catalog family dynamically per stamp; set empty string to hide heading labels. |
+| `stamp_heading_padding` | f32 | 2.5 | Vertical padding between the bottom of heading text and the top frame of the stamp (mm) |
 | `stamp_heading_in_row_height` | bool | false | Legacy compatibility flag; visible headings are always measured |
 
 Generated stamp rows use `ROW_ALIGN_TOP` with `STAMP_HEADING_VA`, allowing
@@ -384,6 +385,7 @@ Regenerate the album TXT/PDF to apply this behavior to existing ordinary albums.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `review_ui.catalog_family_options` | String[] | Built-in list | Optional searchable catalog family master list for Review UI selectors. Entry format: `code|label|count`. Stamp-specific families are shown first; remaining families appear under "Other catalogs". Use `sn` label as `Scott Number`. |
+| `review_ui.default_show_imageless_left_rows` | bool | true | Default checkbox state for showing StampWorld left rows without images in the Review UI. Defaults to `true` unless explicitly set to `false`. |
 
 ### Content Control & Header Information
 
@@ -562,6 +564,16 @@ The `[header_formatting]` section can contain parameters that may override top-l
 - [ ] `reference_width_mm` / `reference_height_mm` - Default dimensions
 - [ ] `album_page_width_mm` / `album_page_height_mm` - Page layout
 - [ ] `row_start_es_enabled` - Controls ROW_START_ES generation
+
+### Page Layout & Stamp Layout Configuration
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `page_vertical_alignment` | `String` | `"center"` | Vertical positioning of album content inside the printable frame (`"center"`, `"top"`, `"bottom"`, or `"none"`). |
+| `page_vertical_equal_spacing` | `bool` | `true` | When centering content vertically, distributes unused vertical page space equally between header, inter-row gaps, and bottom padding. |
+| `stamp_caption_max_width_mm` | `f32` | `45.0` | Maximum column width in millimetres for wrapping stamp metadata and descriptions below stamps. |
+| `keep_series_together_widen_captions` | `bool` | `true` | When a multi-row series would otherwise overflow onto a second page due to tall description text, adaptively widens captions (50–70mm) to reduce line wrapping height and keep all rows together on a single page. |
+| `stamp_sort_order` | `String` | `"year_series_date_catalog"` | Sort mode for stamps in PDF and AlbumEasy generation. Options: `year_series_date_catalog`, `catalog`, `year_catalog`, `series_catalog`, `series_date_catalog`, `rowid`, `colnect_id`. |
 
 ### Updates Configuration
 

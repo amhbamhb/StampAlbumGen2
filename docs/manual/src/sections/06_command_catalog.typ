@@ -368,6 +368,16 @@ NATIVE_PAGE_BREAK (4.0 14.0)",
   thumb_name: "stamp-footer-text-v1--footer-text.png",
 )
 
+#command_entry(
+  "Stamp Side Labels & Typography (stamp-fonts-and-side-labels-v1)",
+  "Text, Headings & Captions",
+  "NATIVE_STAMP_IMAGE_SIDE_LABEL (font [size] colour [wrap_width max_lines] \"left text\" \"right text\")",
+  "Renders wrapped annotation text directly to the left, right, or both sides of stamp mounting frames, preventing vertical crowding while supporting custom fonts and colors.",
+  "# Native feature",
+  "NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 4.0 darkblue 22 4 \"Catalog: SG 1137a\\nFace Value: 1c\" \"Patriot & General\\nFirst President\")",
+  thumb_name: "stamp-fonts-and-side-labels-v1--side-labels-both.png",
+)
+
 == 6.7 Category 7: Settings & Pagination
 
 #command_entry(

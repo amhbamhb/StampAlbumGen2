@@ -1759,6 +1759,7 @@ pub(super) struct ReviewHandlersStateRequests {
     pub(super) colnect_metadata_default_checked: bool,
     pub(super) replace_sg_number_default_checked: bool,
     pub(super) right_unmatched_only_default_checked: bool,
+    pub(super) show_imageless_left_rows_default: bool,
     pub(super) albumeasy_auto_generate_pdf_default: bool,
     pub(super) albumeasy_cli_configured: bool,
     pub(super) catalog_family_options: Vec<String>,
@@ -2107,8 +2108,12 @@ pub(super) fn serve_review_requests(
         }
 
         if method == Method::Get && (req_url == "/" || req_url.starts_with("/?")) {
-            let show_imageless_left_rows = parse_query_flag(&req_url, "show_no_image");
-            let html = if show_imageless_left_rows {
+            let show_imageless_left_rows = parse_query_flag_with_default(
+                &req_url,
+                "show_no_image",
+                input.show_imageless_left_rows_default,
+            );
+            let html = if show_imageless_left_rows != input.show_imageless_left_rows_default {
                 match build_matcher_payload(
                     &input.conn,
                     &input.db_path,
@@ -2133,6 +2138,7 @@ pub(super) fn serve_review_requests(
                         replace_sg_number_default_checked: input.replace_sg_number_default_checked,
                         right_unmatched_only_default_checked: input
                             .right_unmatched_only_default_checked,
+                        show_imageless_left_rows_default: input.show_imageless_left_rows_default,
                         albumeasy_auto_generate_pdf_default: input
                             .albumeasy_auto_generate_pdf_default,
                         albumeasy_cli_configured: input.albumeasy_cli_configured,
@@ -2607,7 +2613,11 @@ pub(super) fn serve_review_requests(
         if method == Method::Get
             && (req_url == "/api/fresh-left" || req_url.starts_with("/api/fresh-left?"))
         {
-            let show_imageless_left_rows = parse_query_flag(&req_url, "show_no_image");
+            let show_imageless_left_rows = parse_query_flag_with_default(
+                &req_url,
+                "show_no_image",
+                input.show_imageless_left_rows_default,
+            );
             let resp_json = match load_left_stamps(
                 &input.conn,
                 &input.db_path,
@@ -2949,28 +2959,30 @@ pub(super) fn serve_review_requests(
                 let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
                 tokio::task::block_in_place(|| {
                     tokio::runtime::Handle::current().block_on(
-                        crate::config::with_album_config_override_async(&album_dir, || async {
-                            if let Some(stamps) = prepared {
-                                crate::album_globals::generate_album_output_conn_with_prepared_pdf(
-                                    &input.conn,
-                                    &input.album_name,
-                                    req_start_year,
-                                    req_end_year,
-                                    Some(true),
-                                    stamps,
-                                )
-                                .await
-                            } else {
-                                crate::album_globals::generate_album_output_conn_with_pdf_override(
-                                    &input.conn,
-                                    &input.album_name,
-                                    None::<fn(usize)>,
-                                    req_start_year,
-                                    req_end_year,
-                                    Some(true),
-                                )
-                                .await
-                            }
+                        crate::config::with_sort_order_override_async(req.sort_mode.clone(), || {
+                            crate::config::with_album_config_override_async(&album_dir, || async {
+                                if let Some(stamps) = prepared {
+                                    crate::album_globals::generate_album_output_conn_with_prepared_pdf(
+                                        &input.conn,
+                                        &input.album_name,
+                                        req_start_year,
+                                        req_end_year,
+                                        Some(true),
+                                        stamps,
+                                    )
+                                    .await
+                                } else {
+                                    crate::album_globals::generate_album_output_conn_with_pdf_override(
+                                        &input.conn,
+                                        &input.album_name,
+                                        None::<fn(usize)>,
+                                        req_start_year,
+                                        req_end_year,
+                                        Some(true),
+                                    )
+                                    .await
+                                }
+                            })
                         }),
                     )
                 })

@@ -121,7 +121,7 @@ fn build_stamp_heading_lines(
     lines
 }
 
-fn format_stamp_heading(
+pub(crate) fn format_stamp_heading(
     sh_label: &str,
     sgnum: &str,
     stamp_name: Option<&str>,

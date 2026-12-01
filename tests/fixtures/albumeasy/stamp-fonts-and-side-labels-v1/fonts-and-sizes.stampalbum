@@ -1,0 +1,47 @@
+# Native typography test: font families and point sizes
+STAMPALBUM 1
+
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12 12 12 12)
+ALBUM_PAGES_SPACING (4 10)
+ALBUM_PAGES_BORDER (0.5 0.1 0 2)
+COLOUR_ALBUM_BORDER (navy)
+NATIVE_PAGE_HEADER (HN 9 C "TYPOGRAPHY BENCHMARK | FONT FAMILIES & SCALES" 0 0)
+NATIVE_PAGE_TITLE (TB 16 "UNITED STATES - LIBERTY ISSUE" 4)
+NATIVE_ROW_ALIGNMENT (center)
+NATIVE_STAMP_FRAME (0.25 black 6)
+NATIVE_STAMP_TEXT_POLICY (wrap_to_frame percent 100 0 0 1.5)
+NATIVE_STAMP_HEADING_PADDING (1.5)
+
+# Row 1: Helvetica Family (HN, HB, HS)
+NATIVE_STAMP_IMAGE_POLICY (millimetres 0.7 0.7 false fit colour show)
+STAMP_IMAGE ("images/us-150.png" 52 29 0.05078125 "HN" 6 "1/2c Benjamin Franklin\nHelvetica Normal 6pt caption\nPerf 11 x 10 1/2")
+NATIVE_STAMP_HEADING (LOCAL HB 9 "Helvetica Bold 9pt" 0 0 navy)
+
+STAMP_IMAGE ("images/us-151.png" 26 29 0.0534979424 "HI" 6 "1c Washington\nHelvetica Italic 6pt\nTypography Demo")
+NATIVE_STAMP_HEADING (LOCAL HN 7.5 "HN 7.5pt" 0 0 darkblue)
+
+STAMP_IMAGE ("images/us-152.png" 26 29 0.052 "HS" 5 "2c Jefferson\nHelvetica Bold Italic 5pt\nCompact Spec")
+NATIVE_STAMP_HEADING (LOCAL HS 8 "HS 8pt" 0 0 black)
+NATIVE_ROW_BREAK ()
+
+# Row 2: Times Roman Family (TN, TB, TS)
+STAMP_IMAGE ("images/us-151.png" 26 29 0.0534979424 "TN" 6 "1c Washington\nTimes Roman 6pt\nClassic Serif Tone")
+NATIVE_STAMP_HEADING (LOCAL TB 9 "Times Bold 9pt" 0 0 darkred)
+
+STAMP_IMAGE ("images/us-156.png" 52 29 0.0506822612 "TI" 7 "2 1/2c Bunker Hill\nTimes Italic 7pt caption font\nBoston Historical Landmark")
+NATIVE_STAMP_HEADING (LOCAL TN 8 "Times Roman 8pt" 0 0 crimson)
+
+STAMP_IMAGE ("images/us-152.png" 26 29 0.052 "TS" 6 "2c Jefferson\nTimes Bold Italic 6pt\nSerif Emphasis")
+NATIVE_STAMP_HEADING (LOCAL TS 8 "TS 8pt" 0 0 maroon)
+NATIVE_ROW_BREAK ()
+
+# Row 3: Courier Family (CN, CB, CS)
+STAMP_IMAGE ("images/us-150.png" 52 29 0.05078125 "CN" 6 "1/2c Franklin\nCourier Monospace 6pt\nPhilatelic Data Field")
+NATIVE_STAMP_HEADING (LOCAL CB 8.5 "Courier Bold 8.5pt" 0 0 forestgreen)
+
+STAMP_IMAGE ("images/us-151.png" 26 29 0.0534979424 "CI" 6 "1c Washington\nCourier Oblique 6pt\nTechnical Table")
+NATIVE_STAMP_HEADING (LOCAL CN 7 "CN 7pt" 0 0 darkgreen)
+
+STAMP_IMAGE ("images/us-152.png" 26 29 0.052 "CS" 5.5 "2c Jefferson\nCourier Bold Oblique 5.5pt\nCatalog Record")
+NATIVE_STAMP_HEADING (LOCAL CS 7.5 "CS 7.5pt" 0 0 #1b365d)

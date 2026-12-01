@@ -727,7 +727,7 @@ fn flush(
                     bounds,
                     super::stamp_text::footer_caption_top(
                         bounds.bottom,
-                        0.5,
+                        (1.2 + row.border / 2.0).max(1.5),
                         item.footer_padding_mm,
                     )?,
                     side,

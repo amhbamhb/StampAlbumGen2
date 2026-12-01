@@ -25,6 +25,7 @@ const EMBEDDED_PDF_HELP: &[u8] = include_bytes!("../StampAlbumGenerator2HelpManu
 
 thread_local! {
     static SCOPED_ALBUM_CONFIG_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static SCOPED_STAMP_SORT_ORDER: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 pub fn embedded_config_template() -> &'static str {
@@ -780,6 +781,12 @@ pub struct Config {
     pub stamp_heading_font: Option<String>,
     pub stamp_heading_size: Option<f32>,
     pub stamp_heading_label: Option<String>,
+    pub stamp_heading_padding: Option<f32>,
+    pub page_vertical_alignment: Option<String>,
+    pub page_vertical_equal_spacing: Option<bool>,
+    pub stamp_caption_max_width_mm: Option<f32>,
+    pub keep_series_together_widen_captions: Option<bool>,
+    pub stamp_sort_order: Option<String>,
     pub default_catalog_code: Option<String>,
     // Optional override: force a DPI to be used when converting pixels -> mm.
     // If present the generator will compute mm_per_pixel = 25.4 / dpi and
@@ -926,6 +933,11 @@ pub struct ReviewUiConfig {
     pub default_colnect_metadata_checked: Option<bool>,
     pub default_replace_sg_number_checked: Option<bool>,
     pub default_right_unmatched_only_checked: Option<bool>,
+    #[serde(
+        alias = "show_imageless_left_rows",
+        alias = "default_show_imageless_left_checked"
+    )]
+    pub default_show_imageless_left_rows: Option<bool>,
     // Optional catalog family list for Review UI selectors.
     // Format per entry: "code|label|count" (count optional)
     // Example: "sn|Stamp Number|814224"
@@ -1073,10 +1085,11 @@ impl Config {
                 default_colnect_metadata_checked: Some(true),
                 default_replace_sg_number_checked: Some(false),
                 default_right_unmatched_only_checked: Some(false),
+                default_show_imageless_left_rows: Some(true),
                 catalog_family_options: None,
             }),
             max_rows_per_page: Some(5),
-            max_page_vspace_mm: Some(10.0),
+            max_page_vspace_mm: Some(60.0),
             row_start_es_enabled: Some(true),
             row_start_es_font: Some("HN".to_string()),
             row_start_es_size: Some(6.0),
@@ -1163,6 +1176,12 @@ impl Config {
             stamp_heading_font: Some("HN".to_string()),
             stamp_heading_size: Some(6.0),
             stamp_heading_label: Some("auto".to_string()),
+            stamp_heading_padding: Some(2.5),
+            page_vertical_alignment: Some("center".to_string()),
+            page_vertical_equal_spacing: Some(true),
+            stamp_caption_max_width_mm: Some(45.0),
+            keep_series_together_widen_captions: Some(true),
+            stamp_sort_order: Some("year_series_date_catalog".to_string()),
             default_catalog_code: Some("sg".to_string()),
             force_dpi: Some(96.0),
             sizing_mode: Some("fit_box".to_string()),
@@ -1545,6 +1564,13 @@ impl Config {
             .as_ref()
             .and_then(|r| r.default_right_unmatched_only_checked)
             .unwrap_or(false)
+    }
+
+    pub fn review_ui_show_imageless_left_rows_default(&self) -> bool {
+        self.review_ui
+            .as_ref()
+            .and_then(|r| r.default_show_imageless_left_rows)
+            .unwrap_or(true)
     }
 
     pub fn review_ui_catalog_family_options(&self) -> Vec<String> {
@@ -2329,6 +2355,33 @@ pub fn load_config(path: &str) -> Config {
                                     cfg.stamp_heading_label = defaults.stamp_heading_label;
                                     has_missing = true;
                                 }
+                                if cfg.stamp_heading_padding.is_none() {
+                                    cfg.stamp_heading_padding = defaults.stamp_heading_padding;
+                                    has_missing = true;
+                                }
+                                if cfg.page_vertical_alignment.is_none() {
+                                    cfg.page_vertical_alignment = defaults.page_vertical_alignment;
+                                    has_missing = true;
+                                }
+                                if cfg.page_vertical_equal_spacing.is_none() {
+                                    cfg.page_vertical_equal_spacing =
+                                        defaults.page_vertical_equal_spacing;
+                                    has_missing = true;
+                                }
+                                if cfg.keep_series_together_widen_captions.is_none() {
+                                    cfg.keep_series_together_widen_captions =
+                                        defaults.keep_series_together_widen_captions;
+                                    has_missing = true;
+                                }
+                                if cfg.stamp_sort_order.is_none() {
+                                    cfg.stamp_sort_order = defaults.stamp_sort_order;
+                                    has_missing = true;
+                                }
+                                if cfg.stamp_caption_max_width_mm.is_none() {
+                                    cfg.stamp_caption_max_width_mm =
+                                        defaults.stamp_caption_max_width_mm;
+                                    has_missing = true;
+                                }
                                 if cfg.default_catalog_code.is_none() {
                                     cfg.default_catalog_code = defaults.default_catalog_code;
                                     has_missing = true;
@@ -2617,12 +2670,36 @@ where
     result
 }
 
+pub fn with_sort_order_override<R>(sort_order: Option<String>, f: impl FnOnce() -> R) -> R {
+    let previous = SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(sort_order));
+    let result = f();
+    SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(previous));
+    result
+}
+
+pub async fn with_sort_order_override_async<R, Fut>(
+    sort_order: Option<String>,
+    f: impl FnOnce() -> Fut,
+) -> R
+where
+    Fut: std::future::Future<Output = R>,
+{
+    let previous = SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(sort_order));
+    let result = f().await;
+    SCOPED_STAMP_SORT_ORDER.with(|slot| slot.replace(previous));
+    result
+}
+
 pub fn load_effective_config(path: &str) -> Config {
     let album_dir = SCOPED_ALBUM_CONFIG_DIR.with(|slot| slot.borrow().clone());
-    match album_dir {
+    let mut config = match album_dir {
         Some(album_dir) => load_config_with_override(path, &album_dir),
         None => load_config(path),
+    };
+    if let Some(sort_order) = SCOPED_STAMP_SORT_ORDER.with(|slot| slot.borrow().clone()) {
+        config.stamp_sort_order = Some(sort_order);
     }
+    config
 }
 
 use std::collections::HashMap;
@@ -3148,5 +3225,30 @@ include_used = false
         assert_eq!(cfg.include_color, Some(false));
         assert_eq!(cfg.include_mint_unused, Some(false));
         assert_eq!(cfg.include_used, Some(false));
+    }
+
+    #[test]
+    fn review_ui_show_imageless_left_rows_defaults_to_true() {
+        let default_cfg = super::Config::default();
+        assert!(default_cfg.review_ui_show_imageless_left_rows_default());
+
+        let toml_empty: super::Config = toml::from_str("").expect("parse empty toml");
+        assert!(toml_empty.review_ui_show_imageless_left_rows_default());
+
+        let toml_explicit_false: super::Config = toml::from_str(
+            r#"[review_ui]
+default_show_imageless_left_rows = false
+"#,
+        )
+        .expect("parse explicit false");
+        assert!(!toml_explicit_false.review_ui_show_imageless_left_rows_default());
+
+        let toml_alias_false: super::Config = toml::from_str(
+            r#"[review_ui]
+show_imageless_left_rows = false
+"#,
+        )
+        .expect("parse alias false");
+        assert!(!toml_alias_false.review_ui_show_imageless_left_rows_default());
     }
 }

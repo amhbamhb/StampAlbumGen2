@@ -311,3 +311,11 @@ This project's structural knowledge — modules, types, functions, and their cal
 
 Regenerate the bundle after code changes with `okf-rs generate`.
 <!-- okf-rs:end -->
+
+## Security & Dependency Maintenance Guidelines
+- **Bi-Weekly Security Screening**: Regularly (every 1 weeks or whenever security advisories are reported) perform a full security screening on the codebase:
+  1. Run `cargo audit` against the RustSec Advisory Database.
+  2. Run `cargo update` to pull in the latest compatible security patches for dependencies in `Cargo.lock`.
+  3. Audit HTTP security headers (CSP, HSTS, X-Frame-Options, X-Content-Type-Options) in `src/main.rs`.
+  4. Run `node --test scripts/app.test.cjs` and `cargo test` to ensure zero regression.
+  5. Run `./scripts/security_screen.sh` for an end-to-end audit check.

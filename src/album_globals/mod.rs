@@ -112,17 +112,27 @@ fn maybe_generate_album_pdf_with_settings(
         return (None, None);
     }
 
-    let Some(cli_path) = cli_path else {
-        log::warn!(
-            "AlbumEasy PDF generation is enabled but 'albumeasy_cli_path' is not set in config"
-        );
-        return (
-            None,
-            Some("albumeasy_cli_path is not set in config".to_string()),
-        );
-    };
-
     let expected_pdf_path = output_txt_path.with_extension("pdf");
+
+    let Some(cli_path) = cli_path else {
+        match crate::native_pdf::albumeasy::render_file(output_txt_path, &expected_pdf_path) {
+            Ok(_) => {
+                log::info!(
+                    "Generated album PDF via native PDF renderer: {}",
+                    expected_pdf_path.display()
+                );
+                return (Some(expected_pdf_path), None);
+            }
+            Err(e) => {
+                log::warn!(
+                    "Native PDF rendering failed for {}: {}",
+                    output_txt_path.display(),
+                    e
+                );
+                return (None, Some(format!("Native PDF rendering failed: {e}")));
+            }
+        }
+    };
     let previous_modified = std::fs::metadata(&expected_pdf_path)
         .ok()
         .and_then(|m| m.modified().ok());
@@ -272,6 +282,9 @@ fn generated_artifacts_from_path(
     let cli_path = cfg.effective_albumeasy_cli_path().map(str::to_owned);
     let generate_pdf = generate_pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
     let pdf_timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
+    let stampalbum_path = output_txt_path.with_extension("stampalbum");
+    let _ = std::fs::copy(&output_txt_path, &stampalbum_path);
+
     let (generated_pdf_path, pdf_failure_reason) = maybe_generate_album_pdf_with_settings(
         &output_txt_path,
         generate_pdf,

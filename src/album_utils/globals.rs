@@ -412,6 +412,8 @@ pub async fn write_globals<W: Write>(
     lines.push("#STAMP_BOXES_SIZE_ADJUST(-4.0)".to_string());
     lines.push("# To increase the border, e.g by 1mm use STAMP_BOXES_SIZE_ADJUST(2.0)".to_string());
     lines.push(format!("STAMP_BOXES_SIZE_ADJUST ({:.1})", stamp_box_adj));
+    let heading_pad = cfg.stamp_heading_padding.unwrap_or(2.5);
+    lines.push(format!("STAMP_HEADING_PADDING ({:.1})", heading_pad));
     // Emit each global line. Ensure we always insert a PAGE_START before any
     // PAGE_ command (PAGE_VSPACE, PAGE_TEXT_CENTRE, etc.) unless the last
     // emitted line was already a PAGE_START. This guarantees the generated
@@ -661,25 +663,30 @@ pub async fn write_globals<W: Write>(
 
         // If nothing was present, fall back to the previous text-only cover behavior
         if !any_present {
-            // Text-only cover: large centered title
-            let top_vspace = cfg.flag_cover_text_only_vspace_top.unwrap_or(24.0);
-            let after_vspace = cfg.flag_cover_text_only_vspace_after.unwrap_or(18.0);
-            let title_size = cfg.flag_cover_text_only_title_size.unwrap_or(48.0);
-            let _title_scale = cfg.flag_cover_text_only_title_scale.unwrap_or(1.0);
+            if !name_included {
+                // Text-only cover: large centered title
+                let top_vspace = cfg.flag_cover_text_only_vspace_top.unwrap_or(24.0);
+                let after_vspace = cfg.flag_cover_text_only_vspace_after.unwrap_or(18.0);
+                let title_size = cfg.flag_cover_text_only_title_size.unwrap_or(48.0);
+                let _title_scale = cfg.flag_cover_text_only_title_scale.unwrap_or(1.0);
+                let max_safe_size = (180.0 / (album_name.chars().count().max(1) as f32 * 0.22))
+                    .clamp(12.0, title_size);
+                let title_size = max_safe_size;
 
-            let _ = layout::write_page_vspace(writer, top_vspace as f64);
-            let _ = crate::album_globals::generator_new::layout::emit_row_start(
-                writer,
-                RowSpacingMode::FS,
-                &cfg,
-            );
-            let _ = writeln!(
-                writer,
-                "PAGE_TEXT_CENTRE (TB {} \"{}\" 1.0)",
-                title_size as i32,
-                album_name.replace("\\n", " ")
-            );
-            let _ = layout::write_page_vspace(writer, after_vspace as f64);
+                let _ = layout::write_page_vspace(writer, top_vspace as f64);
+                let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                    writer,
+                    RowSpacingMode::FS,
+                    &cfg,
+                );
+                let _ = writeln!(
+                    writer,
+                    "PAGE_TEXT_CENTRE (TB {} \"{}\" 1.0)",
+                    title_size as i32,
+                    album_name.replace("\\n", " ")
+                );
+                let _ = layout::write_page_vspace(writer, after_vspace as f64);
+            }
         } else {
             // Images were present. Only emit a centered title if the
             // configured element order did not already include a "name"

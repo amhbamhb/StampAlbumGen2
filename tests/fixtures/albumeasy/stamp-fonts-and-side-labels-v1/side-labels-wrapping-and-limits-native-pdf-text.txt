@@ -1,0 +1,43 @@
+STAMP SIDE LABELS | WRAPPING & LINE LIMITS
+
+UNITED STATES - LIBERTY ISSUE
+
+Narrow wrap test wraps
+cleanly across lines
+
+Second label demonstrates
+right wrap constraint
+
+Compact side layout fits narrow
+margins
+
+1c Washington
+16mm Narrow Wrap
+
+Strict line limit prevents vertical
+bleed
+
+2c Jefferson
+16mm Narrow Wrap
+
+Medium wrap width allows
+comprehensive text
+Ideal for catalog codes and
+condition notes
+
+Right label carries historical
+annotations
+Printed by Bureau of Engraving
+and Printing
+
+1/2c Benjamin Franklin
+24mm Medium Wrap
+
+Wide wrap keeps text on two lines
+
+Bunker Hill monument obelisk Boston
+
+2 1/2c Bunker Hill
+30mm Wide Wrap
+
+
