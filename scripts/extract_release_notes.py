@@ -336,19 +336,35 @@ def build_notes_from_changes(
     pr_entries: List[Tuple[int, Optional[dict]]],
     standalone_subjects: List[str],
 ) -> Optional[str]:
+    missing_prs = [pr_num for pr_num, info in pr_entries if info is None]
+    if missing_prs:
+        missing_str = ", ".join(f"#{n}" for n in missing_prs)
+        print(
+            f"Warning: metadata unavailable for PR(s) {missing_str}; "
+            "falling back to GitHub --generate-notes.",
+            file=sys.stderr,
+        )
+        return None
+
     sections: List[str] = []
     bullet_only_prs: List[str] = []
 
     for pr_num, info in pr_entries:
-        if info:
-            title = clean_pr_title(str(info.get("title") or f"Pull Request #{pr_num}"))
-            summary = extract_user_facing_summary(str(info.get("body") or ""))
-            if summary:
-                sections.append(f"### {title} (#{pr_num})\n\n{summary}")
-            else:
-                bullet_only_prs.append(f"- **{title}** (#{pr_num})")
+        assert info is not None
+        raw_title = str(info.get("title") or "").strip()
+        title = clean_pr_title(raw_title) if raw_title else f"Pull Request #{pr_num}"
+        summary = extract_user_facing_summary(str(info.get("body") or ""))
+        if summary:
+            sections.append(f"### {title} (#{pr_num})\n\n{summary}")
+        elif raw_title:
+            bullet_only_prs.append(f"- **{title}** (#{pr_num})")
         else:
-            bullet_only_prs.append(f"- Pull Request #{pr_num}")
+            print(
+                f"Warning: PR #{pr_num} has no title or summary; "
+                "falling back to GitHub --generate-notes.",
+                file=sys.stderr,
+            )
+            return None
 
     extra_bullets: List[str] = list(bullet_only_prs)
     for subj in standalone_subjects:

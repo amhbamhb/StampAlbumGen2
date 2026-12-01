@@ -207,12 +207,30 @@ function formatMarkdownToHtml(raw) {
             continue;
         }
 
-        var s = line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var s = line
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
         s = s.replace(/`([^`]+)`/g, '<code style="background:#e2e8f0;padding:1px 5px;border-radius:3px;font-size:11px;font-family:monospace;color:#0f172a;">$1</code>');
         s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         s = s.replace(/(^|[^\*])\*([^*]+)\*([^\*]|$)/g, '$1<em>$2</em>$3');
-        s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s\)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;word-break:break-all;">$1</a>');
-        s = s.replace(/(^|[^">])(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;word-break:break-all;">$2</a>');
+        s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s\)"'<>]+)\)/g, function(_, label, url) {
+            var safeHref = url.replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            return '<a href="' + safeHref + '" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;word-break:break-all;">' + label + '</a>';
+        });
+        s = s.replace(/(^|[^">])(https?:\/\/[^\s"'<>]+)/g, function(_, prefix, url) {
+            var trailing = '';
+            while (/(?:&quot;|&#39;|[.,;)\]])$/.test(url)) {
+                var m = url.match(/(?:&quot;|&#39;|[.,;)\]])$/);
+                trailing = m[0] + trailing;
+                url = url.slice(0, url.length - m[0].length);
+            }
+            if (!/^https?:\/\/\S/.test(url)) return prefix + url + trailing;
+            var safeHref = url.replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            return prefix + '<a href="' + safeHref + '" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;word-break:break-all;">' + url + '</a>' + trailing;
+        });
 
         if (s.startsWith('#### ')) {
             if (inList) { html.push('</ul>'); inList = false; }
@@ -594,5 +612,11 @@ mod tests {
         assert!(render_update_dialog_html().contains("id='updateReleaseDocLink'"));
         assert!(UPDATE_CLIENT_JS.contains("document.getElementById('updateReleaseDocLink')"));
         assert!(UPDATE_CLIENT_JS.contains("data.release_url"));
+    }
+
+    #[test]
+    fn update_dialog_markdown_formatter_escapes_quotes_for_href_safety() {
+        assert!(UPDATE_CLIENT_JS.contains(".replace(/\"/g, '&quot;')"));
+        assert!(UPDATE_CLIENT_JS.contains(".replace(/'/g, '&#39;')"));
     }
 }

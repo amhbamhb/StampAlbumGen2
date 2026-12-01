@@ -670,3 +670,103 @@ for (const scenario of [
     );
   });
 }
+
+test("extract_release_notes.py falls back (exits non-zero) when PR metadata lookup fails", (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(
+    path.join(f.repo, "RELEASE_NOTES.md"),
+    "# Stamp Album Generator v1.14.0 Release Notes\n\nOld release.\n",
+  );
+  f.git(f.repo, "add", "RELEASE_NOTES.md");
+  f.git(
+    f.repo,
+    "-c",
+    "core.hooksPath=/dev/null",
+    "commit",
+    "-qm",
+    "Merge pull request #172 from owner/fix-notes",
+  );
+
+  // Empty PR cache simulates failed GitHub API + gh CLI lookup for PR #172.
+  const emptyPrJson = path.join(f.dir, "empty-prs.json");
+  fs.writeFileSync(emptyPrJson, "{}");
+  const outPath = path.join(f.dir, "failed-lookup.md");
+  const res = command(f.repo, "python3", [
+    "scripts/extract_release_notes.py",
+    "v1.14.1",
+    outPath,
+    "--pr-json",
+    emptyPrJson,
+  ]);
+  assert.notEqual(res.status, 0, "must exit non-zero so --generate-notes fallback runs");
+  assert.equal(fs.existsSync(outPath), false, "must not write number-only placeholder file");
+  assert.match(res.stderr, /#172/);
+});
+
+test("Review UI markdown formatters safely escape quotes in PR-authored links", () => {
+  const vm = require("node:vm");
+
+  const sharedSrc = fs.readFileSync(
+    path.join(root, "src/review_ui/views/shared.rs"),
+    "utf8",
+  );
+  const sharedMatch = sharedSrc.match(
+    /function formatMarkdownToHtml\(raw\) \{[\s\S]*?\n\}\n\nfunction renderUpdateDialogNotes/,
+  );
+  assert.ok(sharedMatch, "formatMarkdownToHtml must exist in shared.rs");
+  const sharedFnSrc = sharedMatch[0].replace(/\n\nfunction renderUpdateDialogNotes$/, "");
+
+  const handlersSrc = fs.readFileSync(
+    path.join(root, "src/review_ui/http_handlers.rs"),
+    "utf8",
+  );
+  const handlersMatch = handlersSrc.match(
+    /function formatMarkdownToHtml\(raw\) \{\{[\s\S]*?\n\}\}\n\nvar rawMarkdown/,
+  );
+  assert.ok(handlersMatch, "formatMarkdownToHtml must exist in http_handlers.rs");
+  const handlersFnSrc = handlersMatch[0]
+    .replace(/\n\nvar rawMarkdown$/, "")
+    .replaceAll("{{", "{")
+    .replaceAll("}}", "}");
+
+  for (const [label, fnSrc] of [
+    ["shared.rs", sharedFnSrc],
+    ["http_handlers.rs", handlersFnSrc],
+  ]) {
+    const ctx = {};
+    vm.runInNewContext(`${fnSrc}\nthis.formatMarkdownToHtml = formatMarkdownToHtml;`, ctx);
+    const fmt = ctx.formatMarkdownToHtml;
+
+    const mdAttack = fmt('[Help](https://example.invalid/"onclick="document.title=1)');
+    assert.doesNotMatch(mdAttack, /"onclick=/i, `${label}: markdown link must not inject onclick`);
+    assert.match(
+      mdAttack,
+      /href="https:\/\/example\.invalid\/&quot;onclick=&quot;document\.title=1"/,
+      `${label}: quotes inside markdown href must be entity-escaped`,
+    );
+
+    const bareAttack = fmt('https://example.invalid/"onclick="document.title=1');
+    assert.doesNotMatch(bareAttack, /"onclick=/i, `${label}: bare URL must not inject onclick`);
+    assert.match(
+      bareAttack,
+      /href="https:\/\/example\.invalid\/&quot;onclick=&quot;document\.title=1"/,
+      `${label}: quotes inside bare URL href must be entity-escaped`,
+    );
+
+    const singleQuoteAttack = fmt("[Trap](https://example.invalid/'onmouseover='alert(1))");
+    assert.doesNotMatch(singleQuoteAttack, /'onmouseover=/i, `${label}: single-quote injection blocked`);
+    assert.match(singleQuoteAttack, /&#39;onmouseover=&#39;/);
+
+    const jsLink = fmt("[Bad](javascript:alert(1))");
+    assert.doesNotMatch(jsLink, /<a\b/i, `${label}: javascript: URLs must never become anchors`);
+
+    const normalLink = fmt(
+      "[Full Notes](https://github.com/amhbamhb/StampAlbumGen2/releases/tag/v1.15.13)",
+    );
+    assert.match(
+      normalLink,
+      /<a href="https:\/\/github\.com\/amhbamhb\/StampAlbumGen2\/releases\/tag\/v1\.15\.13" target="_blank" rel="noopener noreferrer"/,
+      `${label}: valid HTTPS links must still render`,
+    );
+  }
+});
