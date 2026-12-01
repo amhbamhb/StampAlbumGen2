@@ -291,6 +291,178 @@ fn upgrade_command_to_native(
 /// preserving the original `.txt` file untouched, ensuring the `STAMPALBUM 1`
 /// version header is always present, upgrading safe 1-to-1 commands to
 /// `NATIVE_*` syntax, and commenting out unsupported commands with `# NATIVE-TODO:`.
+fn is_page_start_statement(raw: &str) -> bool {
+    let trimmed = strip_comment(raw).trim().trim_end_matches(';').trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let cmd = trimmed
+        .split('(')
+        .next()
+        .unwrap_or(trimmed)
+        .trim()
+        .to_ascii_uppercase();
+    matches!(
+        cmd.as_str(),
+        "PAGE_START" | "NATIVE_PAGE_START" | "PAGE_START_VAR" | "NATIVE_PAGE_START_VAR"
+    )
+}
+
+fn is_hash_rule_line(raw: &str) -> bool {
+    let t = raw.trim();
+    t.len() >= 10 && t.chars().all(|c| c == '#')
+}
+
+fn is_page_banner_subtitle_line(raw: &str) -> bool {
+    let t = raw.trim();
+    t.starts_with("### ") && t.ends_with(" ###") && !t.starts_with("### Page ")
+}
+
+fn is_auto_page_banner_line(raw: &str) -> bool {
+    let t = raw.trim();
+    is_hash_rule_line(t) || (t.starts_with("### ") && t.ends_with(" ###"))
+}
+
+/// Remove any old auto-generated page banners directly preceding each page start
+/// and emit fresh, uniform `####` + `### Page N - <Series> ###` banners for every page.
+fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
+    let mut page_starts: Vec<usize> = Vec::new();
+    let mut in_paragraph = false;
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
+        if in_paragraph {
+            if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
+                in_paragraph = false;
+            }
+            continue;
+        }
+        let cmd = trimmed
+            .split('(')
+            .next()
+            .unwrap_or(trimmed)
+            .trim()
+            .to_ascii_uppercase();
+        if cmd == "PAGE_TEXT_PARAGRAPH_START" {
+            in_paragraph = true;
+            continue;
+        }
+        if is_page_start_statement(line) {
+            page_starts.push(idx);
+        }
+    }
+    if page_starts.is_empty() {
+        return;
+    }
+
+    let mut drop_line = vec![false; lines.len()];
+    let mut banners_before: std::collections::HashMap<usize, Vec<String>> =
+        std::collections::HashMap::new();
+
+    for (p_idx, &start_idx) in page_starts.iter().enumerate() {
+        let page_num = p_idx + 1;
+        let end_idx = page_starts.get(p_idx + 1).copied().unwrap_or(lines.len());
+
+        // Scan immediately preceding auto page-banner lines (divider rules + ### ... ###)
+        // and preserve any Flag / Content subtitle line.
+        let mut preserved_subtitle: Option<String> = None;
+        let mut cursor = start_idx;
+        while cursor > 0 {
+            let prev = cursor - 1;
+            if is_auto_page_banner_line(&lines[prev]) {
+                if preserved_subtitle.is_none() && is_page_banner_subtitle_line(&lines[prev]) {
+                    preserved_subtitle = Some(lines[prev].trim().to_string());
+                }
+                drop_line[prev] = true;
+                cursor = prev;
+            } else {
+                break;
+            }
+        }
+
+        let page_slice: Vec<&str> = lines[start_idx..end_idx]
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let is_cover_or_content = preserved_subtitle
+            .as_deref()
+            .is_some_and(|s| s.contains("Flag") || s.contains("Content"))
+            || page_slice.iter().any(|l| {
+                let low = l.to_ascii_lowercase();
+                low.contains("cover flag image for album")
+                    || low.contains("coat of arms for album")
+                    || low.contains("flag_placeholder")
+            });
+
+        let series_names = if is_cover_or_content {
+            Vec::new()
+        } else {
+            let mut names =
+                crate::album_globals::generator_new::postprocess::extract_series_names_from_page_lines(
+                    &page_slice,
+                );
+            // Fallback for older .txt files without # HEADING_DIAG / # PAGE_FIT comments:
+            // inspect the first non-metadata PAGE_TEXT_CENTRE title on a stamp page.
+            if names.is_empty()
+                && page_slice.iter().any(|l| {
+                    let u = l.trim_start().to_ascii_uppercase();
+                    u.starts_with("STAMP_ADD")
+                })
+            {
+                for l in &page_slice {
+                    let t = l.trim();
+                    let upper = t.to_ascii_uppercase();
+                    if (upper.starts_with("PAGE_TEXT_CENTRE") || upper.starts_with("PAGE_TEXT "))
+                        && let (Some(q1), Some(q2)) = (t.find('"'), t.rfind('"'))
+                        && q2 > q1 + 1
+                    {
+                        let candidate = t[q1 + 1..q2].trim();
+                        let cand_low = candidate.to_ascii_lowercase();
+                        let is_meta_subline = candidate.chars().all(|c| c.is_ascii_digit())
+                            || cand_low.starts_with("watermark:")
+                            || cand_low.starts_with("perforation:")
+                            || cand_low.starts_with("engraving:")
+                            || cand_low.starts_with("design:");
+                        if !candidate.is_empty() && !is_meta_subline {
+                            names.push(candidate.to_string());
+                            break;
+                        }
+                    }
+                }
+            }
+            names
+        };
+
+        let mut banner = vec![
+            "################################################################################"
+                .to_string(),
+        ];
+        if let Some(sub) = preserved_subtitle {
+            banner.push(format!("### Page {page_num} ###"));
+            banner.push(sub);
+        } else if !series_names.is_empty() {
+            banner.push(format!(
+                "### Page {page_num} - {} ###",
+                series_names.join(" / ")
+            ));
+        } else {
+            banner.push(format!("### Page {page_num} ###"));
+        }
+        banners_before.insert(start_idx, banner);
+    }
+
+    let mut rebuilt: Vec<String> = Vec::with_capacity(lines.len() + page_starts.len() * 3);
+    for (idx, line) in lines.drain(..).enumerate() {
+        if drop_line[idx] {
+            continue;
+        }
+        if let Some(banner) = banners_before.remove(&idx) {
+            rebuilt.extend(banner);
+        }
+        rebuilt.push(line);
+    }
+    *lines = rebuilt;
+}
+
 pub fn convert_txt_to_stampalbum(
     input: &Path,
     output: &Path,
@@ -372,8 +544,16 @@ pub fn convert_txt_to_stampalbum(
         if is_auto_banner {
             return false;
         }
-        let t = raw.trim_start();
+        let t = raw.trim();
         if !t.starts_with('#') {
+            return false;
+        }
+        // Full `#` divider rules (e.g. 80 `#` chars) and `### ... ###` page/section
+        // banners are auto-generated structural markers, not legacy comments.
+        if t.len() >= 10 && t.chars().all(|c| c == '#') {
+            return false;
+        }
+        if t.starts_with("### ") && t.ends_with(" ###") {
             return false;
         }
         let body = t.trim_start_matches('#').trim_start();
@@ -392,6 +572,17 @@ pub fn convert_txt_to_stampalbum(
             || upper.starts_with("COMMAND LINE:")
             || upper.starts_with("CONFIG:")
             || upper.starts_with("CONFIG_SAFETY:")
+            || upper == "PAGE_CENTERING"
+            || upper.starts_with("PAGE_FIT ")
+            || upper.starts_with("PAGE_FIT_STATE ")
+            || upper.starts_with("HEADER_HEIGHT ")
+            || upper.starts_with("ROW_HEIGHT ")
+            || upper.starts_with("ROW_META ")
+            || upper.starts_with("STAMP_DIAG ")
+            || upper.starts_with("STAMP_DIAG_PLACEHOLDER ")
+            || upper.starts_with("HEADING_DIAG ")
+            || upper.starts_with("COAT OF ARMS FOR ALBUM")
+            || upper.starts_with("COVER FLAG IMAGE FOR ALBUM")
         {
             return false;
         }
@@ -538,6 +729,7 @@ pub fn convert_txt_to_stampalbum(
         }
     }
     flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+    regenerate_stampalbum_page_banners(&mut lines);
     let content = format!("{}\n", lines.join("\n"));
     fs::write(output, content).map_err(|e| format!("Cannot write {}: {e}", output.display()))?;
     Ok(StampAlbumConversionReport {
@@ -3053,8 +3245,19 @@ ALBUM_PAGES_SPACING (4.0 4.0)
 # 4mm larger than the actual stamps giving a 2mm border
 #STAMP_BOXES_SIZE_ADJUST(-4.0)
 STAMP_BOXES_SIZE_ADJUST (0.0)
+################################################################################
+### Page 1 ###
+### Great Britain Flag ###
 PAGE_START
+# Cover flag image for album
+PAGE_VSPACE (20)
+################################################################################
+### Page 2 - Stamps ###
+PAGE_START
+# PAGE_CENTERING
+PAGE_VSPACE (10)
 ROW_START_JS (HN 7 0.1)
+# HEADING_DIAG sg="1" catalog_code="sg" label="Stanley Gibbons" series="Queen Victoria - Line Engraved"
 STAMP_ADD (25 30 "1c" "A" "B" "C")
 "#;
         fs::write(&input, original).map_err(|e| e.to_string())?;
@@ -3094,7 +3297,18 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
                 .iter()
                 .any(|c| c.kind == "tagged_legacy_comment")
         );
-        assert_eq!(validate_file_with_config(&output, None)?, 1);
+        // Page banners & internal layout markers stay clean (never wrapped in [LEGACY_INFO])
+        assert!(
+            converted.contains("### Page 1 ###\n### Great Britain Flag ###\nNATIVE_PAGE_START")
+        );
+        assert!(
+            converted
+                .contains("### Page 2 - Queen Victoria - Line Engraved ###\nNATIVE_PAGE_START")
+        );
+        assert!(!converted.contains("[LEGACY_INFO] ## Page"));
+        assert!(!converted.contains("[LEGACY_INFO] PAGE_CENTERING"));
+        assert!(!converted.contains("[LEGACY_INFO] HEADING_DIAG"));
+        assert_eq!(validate_file_with_config(&output, None)?, 2);
 
         // Re-converting the generated .stampalbum must be idempotent (no double-tagging)
         let report2 = convert_txt_to_stampalbum(&output, &output2)?;

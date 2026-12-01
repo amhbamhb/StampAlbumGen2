@@ -94,6 +94,11 @@ fn center_page(
         }
     };
 
+    let page_series = if is_cover {
+        Vec::new()
+    } else {
+        extract_series_names_from_page_lines(&cleaned)
+    };
     let mut current_row_index = 0;
     for line in cleaned {
         if line.starts_with("# ROW_HEIGHT ") {
@@ -103,12 +108,93 @@ fn center_page(
             }
             current_row_index += 1;
         }
-        output.push(line.to_string());
+        if !is_cover
+            && !page_series.is_empty()
+            && let Some(enriched) = format_page_banner_with_series(line, &page_series)
+        {
+            output.push(enriched);
+        } else {
+            output.push(line.to_string());
+        }
         if line.trim() == "PAGE_START" && rows > 0 && !is_cover && top_gap > 0.0 {
             output.push(CENTERING_MARKER.to_string());
             output.push(super::layout::format_page_vspace_mm(top_gap));
         }
     }
+}
+
+/// Extract ordered, deduplicated series names that appear on a generated page.
+pub(crate) fn extract_series_names_from_page_lines(lines: &[&str]) -> Vec<String> {
+    fn extract_attr(line: &str, key: &str) -> Option<String> {
+        let needle = format!("{key}=\"");
+        let start = line.find(&needle)? + needle.len();
+        let rest = &line[start..];
+        let end = rest.find('"')?;
+        let val = rest[..end].trim();
+        if val.is_empty() {
+            None
+        } else {
+            Some(val.to_string())
+        }
+    }
+
+    fn push_unique(out: &mut Vec<String>, seen: &mut Vec<String>, name: String) {
+        let cleaned = name.trim();
+        if cleaned.is_empty() {
+            return;
+        }
+        let key = cleaned.to_ascii_lowercase();
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(cleaned.to_string());
+        }
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+
+    // Prefer # HEADING_DIAG lines because they are emitted directly alongside
+    // the stamps placed on this exact page.
+    for line in lines {
+        let t = line.trim();
+        if t.starts_with("# HEADING_DIAG ")
+            && let Some(series) = extract_attr(t, "series")
+        {
+            push_unique(&mut out, &mut seen, series);
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+
+    // Fallback to # PAGE_FIT entries that actually fit on this page.
+    for line in lines {
+        let t = line.trim();
+        if t.starts_with("# PAGE_FIT ")
+            && t.contains("will_fit=\"true\"")
+            && let Some(series) = extract_attr(t, "series")
+        {
+            push_unique(&mut out, &mut seen, series);
+        }
+    }
+    out
+}
+
+/// Rewrite a `### Page <N> ... ###` banner line to include the page's series name(s).
+pub(crate) fn format_page_banner_with_series(line: &str, series: &[String]) -> Option<String> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix("### Page ")?;
+    if !trimmed.ends_with(" ###") {
+        return None;
+    }
+    let digits_end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let page_num = &rest[..digits_end];
+    if page_num.is_empty() || series.is_empty() {
+        return None;
+    }
+    Some(format!("### Page {page_num} - {} ###", series.join(" / ")))
 }
 
 /// Sum measured header/row content and explicit page spacing.
@@ -198,5 +284,34 @@ mod tests {
         let cover = ["### Spain Flag ###", "PAGE_START", "PAGE_VSPACE (20)"];
         center_page(&cover, &config, 240.0, 10.0, &mut output);
         assert_eq!(output, cover);
+    }
+
+    #[test]
+    fn page_banners_include_ordered_series_names_and_stay_idempotent() {
+        let dir = tempfile::tempdir().expect("temporary output directory");
+        let path = dir.path().join("series_pages.txt");
+        let original = concat!(
+            "### Page 1 ###\n",
+            "### Great Britain Flag ###\n",
+            "PAGE_START\n",
+            "PAGE_VSPACE (20)\n",
+            "### Page 2 - Stamps ###\n",
+            "PAGE_START\n",
+            "# ROW_HEIGHT mm=95.0\n",
+            "# HEADING_DIAG sg=\"1\" catalog_code=\"sg\" label=\"Stanley Gibbons\" series=\"Queen Victoria - Line Engraved\"\n",
+            "# HEADING_DIAG sg=\"2\" catalog_code=\"sg\" label=\"Stanley Gibbons\" series=\"Queen Victoria - Line Engraved\"\n",
+            "# HEADING_DIAG sg=\"3\" catalog_code=\"sg\" label=\"Stanley Gibbons\" series=\"Queen Victoria - Surface Printed\"\n",
+            "STAMP_ADD (24 28 \"1d\" \"\" \"\" \"\")\n",
+        );
+        std::fs::write(&path, original).expect("write output");
+        let config = crate::config::Config::with_defaults();
+        center_tmp_pages(&path, &config, 220.0).expect("center pages");
+        let once = std::fs::read_to_string(&path).expect("read centered output");
+        assert!(once.contains("### Page 1 ###\n### Great Britain Flag ###"));
+        assert!(once.contains(
+            "### Page 2 - Queen Victoria - Line Engraved / Queen Victoria - Surface Printed ###"
+        ));
+        center_tmp_pages(&path, &config, 220.0).expect("repeat centering");
+        assert_eq!(std::fs::read_to_string(&path).expect("read output"), once);
     }
 }
