@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version_type:
-        description: 'Increment from the highest package version or release tag. Version numbers and tags are automatic.'
+        description: "Increment from the highest package version or release tag. Version numbers and tags are automatic."
         required: true
         default: patch
         type: choice
@@ -100,7 +100,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
 
       - name: Test release automation
         if: matrix.os == 'ubuntu-latest'
@@ -253,17 +253,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.publish-source.outputs.source_sha }}
 
       - name: Download Linux artifact
         uses: actions/download-artifact@v4.1.3
         with:
           name: stamp_artifact-ubuntu-latest
-
 
       - name: Download signed Windows artifact
         if: needs.windows-sign.outputs.signed == 'true'
