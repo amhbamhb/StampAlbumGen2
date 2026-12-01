@@ -1471,12 +1471,18 @@ pub(crate) fn generate_artifacts(
         pdf_failure_reason: None,
     };
     let stampalbum_path = output.with_extension("stampalbum");
-    let _ = fs::copy(&output, &stampalbum_path);
+    let converted_ok =
+        crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&output, &stampalbum_path).is_ok();
     if generate_pdf {
         let timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
         match cfg.effective_pdf_renderer() {
             crate::config::PdfRenderer::NativePdf => {
-                match render(&output, NATIVE_PDF_RENDERER_MARKER, timeout) {
+                let render_input = if converted_ok {
+                    &stampalbum_path
+                } else {
+                    &output
+                };
+                match render(render_input, NATIVE_PDF_RENDERER_MARKER, timeout) {
                     Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
                     Err(e) => result.pdf_failure_reason = Some(e),
                 }

@@ -366,16 +366,25 @@ fn generated_artifacts_from_path(
     let generate_pdf = generate_pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
     let pdf_timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
     let stampalbum_path = output_txt_path.with_extension("stampalbum");
-    let copied_stampalbum = std::fs::copy(&output_txt_path, &stampalbum_path).is_ok();
+    let conversion_report =
+        crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&output_txt_path, &stampalbum_path)
+            .ok();
     if generate_pdf {
         crate::review_ui::log_runtime_event(&format!(
             "[PDF] Active renderer: {} (source: {})",
             pdf_renderer.as_str(),
             output_txt_path.display()
         ));
-        if copied_stampalbum {
+        if let Some(ref rep) = conversion_report {
+            let upgraded = rep
+                .changes
+                .iter()
+                .filter(|c| c.kind == "upgraded_to_native")
+                .count();
             crate::review_ui::log_runtime_event(&format!(
-                "[PDF] Synced .stampalbum copy: {}",
+                "[PDF] Generated native .stampalbum (STAMPALBUM 1; {} commands, {} upgraded to NATIVE_*): {}",
+                rep.supported_commands,
+                upgraded,
                 stampalbum_path.display()
             ));
         }

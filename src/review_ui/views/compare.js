@@ -3970,7 +3970,9 @@ function openConvertStampalbumModal(report) {
             const cards = visible.map(ch => {
                 const label = ch.kind === 'header_added'
                     ? 'Header Added'
-                    : (ch.kind === 'commented_unsupported' ? 'Commented (# NATIVE-TODO)' : ch.kind);
+                    : (ch.kind === 'upgraded_to_native'
+                        ? 'Upgraded to Native'
+                        : (ch.kind === 'commented_unsupported' ? 'Commented (# NATIVE-TODO)' : ch.kind));
                 const beforeHtml = ch.before != null
                     ? '<div class="convertChangeCode before">- ' + convertEscapeHtml(ch.before) + '</div>'
                     : '';

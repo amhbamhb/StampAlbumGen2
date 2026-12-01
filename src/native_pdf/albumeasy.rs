@@ -224,9 +224,73 @@ pub fn suggest_for_validation_error(err: &str) -> ConversionIssue {
     }
 }
 
+fn page_start_has_two_leading_numeric_args(trimmed_line: &str) -> bool {
+    if let Ok((_, args)) = parse_command(trimmed_line) {
+        return args.len() >= 2
+            && !args[0].quoted
+            && !args[1].quoted
+            && args[0].value.parse::<f64>().is_ok()
+            && args[1].value.parse::<f64>().is_ok();
+    }
+    false
+}
+
+/// Maps safe 1-to-1 AlbumEasy commands to their canonical `NATIVE_*` equivalents
+/// (preferring `COLOR` spelling) while preserving indentation, arguments, and comments.
+fn upgrade_command_to_native(
+    cmd_name: &str,
+    trimmed_line: &str,
+    raw: &str,
+) -> Option<(&'static str, String)> {
+    let native_name = match cmd_name {
+        "ALBUM_PAGES_SIZE" => "NATIVE_PAGE_SIZE",
+        "ALBUM_PAGES_MARGINS" => "NATIVE_PAGE_MARGINS",
+        "ALBUM_PAGES_MARGINSE" => "NATIVE_PAGE_MARGINSE",
+        "ALBUM_PAGES_SPACING" => "NATIVE_PAGE_SPACING",
+        "ALBUM_PAGES_BORDER" => "NATIVE_PAGE_BORDER",
+        "ALBUM_PAGES_CROP_MARKS" => "NATIVE_PAGE_CROP_MARKS",
+        "ALBUM_PAGES_DECORATIVE_BORDER" => "NATIVE_PAGE_DECORATIVE_BORDER",
+        "COLOR_ALBUM_BORDER" | "COLOUR_ALBUM_BORDER" => "NATIVE_BORDER_COLOR",
+        "COLOR_ALBUM_DECORATIVE_BORDER" | "COLOUR_ALBUM_DECORATIVE_BORDER" => {
+            "NATIVE_DECORATIVE_BORDER_COLOR"
+        }
+        "COLOR_STAMP_BACKGROUND" | "COLOUR_STAMP_BACKGROUND" => "NATIVE_STAMP_BACKGROUND",
+        "STAMP_BORDER_STYLE" => "NATIVE_STAMP_BORDER_STYLE",
+        "STAMP_INNER_BORDER_STYLE" => "NATIVE_STAMP_INNER_BORDER_STYLE",
+        "ALBUM_STAMP_SETTINGS_SAVE" => "NATIVE_STAMP_SETTINGS_SAVE",
+        "ALBUM_STAMP_SETTINGS_RESTORE" => "NATIVE_STAMP_SETTINGS_RESTORE",
+        "STAMP_HEADING_PADDING" => "NATIVE_STAMP_HEADING_PADDING",
+        "STAMP_FOOTER_TXT_ALIGN" => "NATIVE_STAMP_FOOTER_TEXT_ALIGN",
+        "STAMP_FOOTER_TXT_PAD" => "NATIVE_STAMP_FOOTER_TEXT_PAD",
+        "PAGE_START_VAR" => "NATIVE_PAGE_START_VAR",
+        "PAGE_START" if !page_start_has_two_leading_numeric_args(trimmed_line) => {
+            "NATIVE_PAGE_START"
+        }
+        _ => return None,
+    };
+
+    let raw_trimmed_end = raw.trim_end();
+    let leading_ws_len = raw_trimmed_end.len() - raw_trimmed_end.trim_start().len();
+    let after_ws = &raw_trimmed_end[leading_ws_len..];
+    let ident_len = after_ws
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(after_ws.len());
+    if ident_len == 0 {
+        return None;
+    }
+    let upgraded = format!(
+        "{}{}{}",
+        &raw_trimmed_end[..leading_ws_len],
+        native_name,
+        &after_ws[ident_len..]
+    );
+    Some((native_name, upgraded))
+}
+
 /// Convert an AlbumEasy `.txt` file into a `.stampalbum` file in place,
-/// preserving the original `.txt` file untouched and commenting out any
-/// unsupported commands with `# NATIVE-TODO:` markers while reporting them.
+/// preserving the original `.txt` file untouched, ensuring the `STAMPALBUM 1`
+/// version header is always present, upgrading safe 1-to-1 commands to
+/// `NATIVE_*` syntax, and commenting out unsupported commands with `# NATIVE-TODO:`.
 pub fn convert_txt_to_stampalbum(
     input: &Path,
     output: &Path,
@@ -239,27 +303,29 @@ pub fn convert_txt_to_stampalbum(
     let mut changes = Vec::new();
     let mut issues = Vec::new();
     let mut in_paragraph = false;
-    let has_marker = source
+    let has_version_header = source
         .lines()
-        .take(5)
-        .any(|l| l.contains("Format: .stampalbum"));
-    if !has_marker {
+        .map(|l| strip_comment(l).trim().trim_end_matches(';').trim())
+        .find(|l| !l.is_empty())
+        .is_some_and(|first| first.eq_ignore_ascii_case("STAMPALBUM 1"));
+    if !has_version_header {
         let src_name = input
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("album.txt");
-        let header_line =
-            format!("# Format: .stampalbum (converted from {src_name} for native_pdf)");
+        let version_line = "STAMPALBUM 1".to_string();
         changes.push(ConversionChange {
             line: 1,
             kind: "header_added".to_string(),
             before: None,
-            after: header_line.clone(),
-            note: "Added .stampalbum format header marker".to_string(),
+            after: version_line.clone(),
+            note: "Added required STAMPALBUM 1 version header".to_string(),
         });
-        lines.push(header_line);
+        lines.push(version_line);
+        lines.push(format!("# Converted from {src_name} for native_pdf"));
     }
     let total_lines = source.lines().count();
+    let mut first_statement_seen = false;
     for (index, raw) in source.lines().enumerate() {
         let trimmed_upper = strip_comment(raw).trim().trim_end_matches(';').trim();
         if in_paragraph {
@@ -273,6 +339,13 @@ pub fn convert_txt_to_stampalbum(
         if trimmed_upper.is_empty() {
             lines.push(raw.to_string());
             continue;
+        }
+        if !first_statement_seen {
+            first_statement_seen = true;
+            if trimmed_upper.eq_ignore_ascii_case("STAMPALBUM 1") {
+                lines.push("STAMPALBUM 1".to_string());
+                continue;
+            }
         }
         let cmd_name = trimmed_upper
             .split('(')
@@ -288,7 +361,21 @@ pub fn convert_txt_to_stampalbum(
         }
         if supported(&cmd_name) {
             supported_commands += 1;
-            lines.push(raw.trim_end().to_string());
+            if let Some((native_name, upgraded)) =
+                upgrade_command_to_native(&cmd_name, trimmed_upper, raw)
+            {
+                let line_no = index + 1;
+                changes.push(ConversionChange {
+                    line: line_no,
+                    kind: "upgraded_to_native".to_string(),
+                    before: Some(raw.trim_end().to_string()),
+                    after: upgraded.clone(),
+                    note: format!("Upgraded {cmd_name} -> {native_name}"),
+                });
+                lines.push(upgraded);
+            } else {
+                lines.push(raw.trim_end().to_string());
+            }
         } else {
             let line_no = index + 1;
             let commented = format!("# NATIVE-TODO: {raw}");
@@ -381,6 +468,8 @@ fn supported(name: &str) -> bool {
             | "NATIVE_PAGES_MARGINSE"
             | "NATIVE_PAGE_MARGINSE"
             | "ALBUM_PAGES_SPACING"
+            | "NATIVE_PAGE_SPACING"
+            | "NATIVE_PAGES_SPACING"
             | "ALBUM_PAGES_CROP_MARKS"
             | "NATIVE_PAGES_CROP_MARKS"
             | "NATIVE_PAGE_CROP_MARKS"
@@ -388,8 +477,11 @@ fn supported(name: &str) -> bool {
             | "NATIVE_PAGES_BORDER"
             | "NATIVE_PAGE_BORDER"
             | "ALBUM_PAGES_DECORATIVE_BORDER"
+            | "NATIVE_PAGE_DECORATIVE_BORDER"
             | "COLOR_ALBUM_DECORATIVE_BORDER"
             | "COLOUR_ALBUM_DECORATIVE_BORDER"
+            | "NATIVE_DECORATIVE_BORDER_COLOR"
+            | "NATIVE_DECORATIVE_BORDER_COLOUR"
             | "ALBUM_PAGES_TITLE"
             | "ALBUM_PAGES_HEADER"
             | "ALBUM_PAGES_HEADER_NUMBER"
@@ -422,10 +514,13 @@ fn supported(name: &str) -> bool {
             | "COLOUR_STAMP_HEADING"
             | "COLOR_STAMP_BACKGROUND"
             | "COLOUR_STAMP_BACKGROUND"
+            | "NATIVE_STAMP_BACKGROUND"
             | "STAMP_BOXES_SIZE_ADJUST"
             | "STAMP_BORDER_STYLE"
+            | "NATIVE_STAMP_BORDER_STYLE"
             | "STAMP_INNER_BORDER"
             | "STAMP_INNER_BORDER_STYLE"
+            | "NATIVE_STAMP_INNER_BORDER_STYLE"
             | "COLOR_STAMP_INNER_BORDER"
             | "COLOUR_STAMP_INNER_BORDER"
             | "ALBUM_STAMP_IMG_NEW_SETTING"
@@ -438,7 +533,9 @@ fn supported(name: &str) -> bool {
             | "ALBUM_STAMP_IMG_HIDE"
             | "ALBUM_STAMP_IMG_SHOW"
             | "ALBUM_STAMP_SETTINGS_SAVE"
+            | "NATIVE_STAMP_SETTINGS_SAVE"
             | "ALBUM_STAMP_SETTINGS_RESTORE"
+            | "NATIVE_STAMP_SETTINGS_RESTORE"
             | "PAGE_START"
             | "PAGE_START_VAR"
             | "NATIVE_PAGE_START_VAR"
@@ -464,8 +561,11 @@ fn supported(name: &str) -> bool {
             | "STAMP_HEADING_VA"
             | "STAMP_HEADING"
             | "STAMP_HEADING_PADDING"
+            | "NATIVE_STAMP_HEADING_PADDING"
             | "STAMP_FOOTER_TXT_ALIGN"
+            | "NATIVE_STAMP_FOOTER_TEXT_ALIGN"
             | "STAMP_FOOTER_TXT_PAD"
+            | "NATIVE_STAMP_FOOTER_TEXT_PAD"
             | "TEXT_LINE_LEADING"
     )
 }
@@ -526,6 +626,7 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
     let mut group: Option<Vec<(usize, String)>> = None;
     let mut group_open = false;
     let mut page_seen = false;
+    let mut first_statement_seen = false;
     let mut open_paragraph: Option<(Command, Vec<String>)> = None;
     for (index, raw) in source.lines().enumerate() {
         let line_number = index + 1;
@@ -550,6 +651,29 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
         let line = strip_comment(raw).trim().trim_end_matches(';').trim();
         if line.is_empty() {
             continue;
+        }
+        if !first_statement_seen {
+            first_statement_seen = true;
+            if line.eq_ignore_ascii_case("STAMPALBUM 1") {
+                continue;
+            }
+            if line
+                .split_whitespace()
+                .next()
+                .is_some_and(|w| w.eq_ignore_ascii_case("STAMPALBUM"))
+            {
+                return Err(format!(
+                    "Line {line_number}: Unsupported version header `{line}`; expected `STAMPALBUM 1`"
+                ));
+            }
+        } else if line
+            .split_whitespace()
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("STAMPALBUM"))
+        {
+            return Err(format!(
+                "Line {line_number}: `STAMPALBUM 1` version header must appear before any commands"
+            ));
         }
         let name = line
             .split('(')
@@ -1330,7 +1454,7 @@ fn build_or_render_with_config(
                         n(c, 3)?,
                     ])?);
                 }
-                "ALBUM_PAGES_SPACING" => {
+                "ALBUM_PAGES_SPACING" | "NATIVE_PAGE_SPACING" | "NATIVE_PAGES_SPACING" => {
                     count(c, 2, 2)?;
                     spacing = Some(Spacing::parse(&[n(c, 0)?, n(c, 1)?])?);
                 }
@@ -1361,11 +1485,14 @@ fn build_or_render_with_config(
                         border_colour_name = c.args.last().unwrap().value.clone();
                     }
                 }
-                "ALBUM_PAGES_DECORATIVE_BORDER" => {
+                "ALBUM_PAGES_DECORATIVE_BORDER" | "NATIVE_PAGE_DECORATIVE_BORDER" => {
                     count(c, 1, 1)?;
                     decorative_border_file = Some((c.line, text(c, 0)?.to_string()));
                 }
-                "COLOR_ALBUM_DECORATIVE_BORDER" | "COLOUR_ALBUM_DECORATIVE_BORDER" => {
+                "COLOR_ALBUM_DECORATIVE_BORDER"
+                | "COLOUR_ALBUM_DECORATIVE_BORDER"
+                | "NATIVE_DECORATIVE_BORDER_COLOR"
+                | "NATIVE_DECORATIVE_BORDER_COLOUR" => {
                     count(c, 1, 1)?;
                     if c.args[0].quoted {
                         return Err(
@@ -1737,7 +1864,7 @@ fn build_or_render_with_config(
                     }
                     vertical = VerticalAlignment::parse(c.name.trim_start_matches("ROW_ALIGN_"))?;
                 }
-                "ALBUM_STAMP_SETTINGS_SAVE" => {
+                "ALBUM_STAMP_SETTINGS_SAVE" | "NATIVE_STAMP_SETTINGS_SAVE" => {
                     count(c, 0, 0)?;
                     save_stamp_settings(
                         &mut saved_stamp_settings,
@@ -1760,7 +1887,7 @@ fn build_or_render_with_config(
                         &c.name,
                     )?;
                 }
-                "ALBUM_STAMP_SETTINGS_RESTORE" => {
+                "ALBUM_STAMP_SETTINGS_RESTORE" | "NATIVE_STAMP_SETTINGS_RESTORE" => {
                     count(c, 0, 0)?;
                     (
                         adjust,
@@ -1890,7 +2017,9 @@ fn build_or_render_with_config(
                             .transpose()?;
                     }
                 }
-                "COLOR_STAMP_BACKGROUND" | "COLOUR_STAMP_BACKGROUND" => {
+                "COLOR_STAMP_BACKGROUND"
+                | "COLOUR_STAMP_BACKGROUND"
+                | "NATIVE_STAMP_BACKGROUND" => {
                     count(c, 1, 1)?;
                     if c.args[0].quoted {
                         return Err("Stamp background requires an unquoted named colour".into());
@@ -1901,7 +2030,10 @@ fn build_or_render_with_config(
                     count(c, 1, 1)?;
                     adjust = n(c, 0)?;
                 }
-                "STAMP_BORDER_STYLE" | "STAMP_INNER_BORDER_STYLE" => {
+                "STAMP_BORDER_STYLE"
+                | "NATIVE_STAMP_BORDER_STYLE"
+                | "STAMP_INNER_BORDER_STYLE"
+                | "NATIVE_STAMP_INNER_BORDER_STYLE" => {
                     if c.args.iter().any(|arg| arg.quoted) {
                         return Err("Border styles/selectors must be unquoted".into());
                     }
@@ -1910,7 +2042,10 @@ fn build_or_render_with_config(
                         .iter()
                         .map(|arg| arg.value.as_str())
                         .collect::<Vec<_>>();
-                    if c.name == "STAMP_BORDER_STYLE" {
+                    if matches!(
+                        c.name.as_str(),
+                        "STAMP_BORDER_STYLE" | "NATIVE_STAMP_BORDER_STYLE"
+                    ) {
                         outer_style.apply(&values)?;
                         frame = !matches!(outer_style.style, InnerBorderStyle::Blank);
                     } else {
@@ -2187,18 +2322,18 @@ fn build_or_render_with_config(
                         text_vertical_offset_mm: overload.text_vertical_offset_mm,
                     });
                 }
-                "STAMP_HEADING_PADDING" => {
+                "STAMP_HEADING_PADDING" | "NATIVE_STAMP_HEADING_PADDING" => {
                     count(c, 1, 1)?;
                     heading_padding = stamp_heading::signed_mm(n(c, 0)?, &c.name)?;
                 }
-                "STAMP_FOOTER_TXT_ALIGN" => {
+                "STAMP_FOOTER_TXT_ALIGN" | "NATIVE_STAMP_FOOTER_TEXT_ALIGN" => {
                     count(c, 1, 1)?;
                     if c.args[0].quoted {
                         return Err("Footer text alignment must be unquoted".into());
                     }
                     footer_alignment = FooterTextAlignment::parse(&c.args[0].value)?;
                 }
-                "STAMP_FOOTER_TXT_PAD" => {
+                "STAMP_FOOTER_TXT_PAD" | "NATIVE_STAMP_FOOTER_TEXT_PAD" => {
                     count(c, 1, 1)?;
                     footer_padding_mm = stamp_heading::signed_mm(n(c, 0)?, &c.name)?;
                 }
@@ -2410,6 +2545,16 @@ fn build_or_render_with_config(
                             | "COLOUR_ALBUM_MARGIN_TXT"
                             | "COLOUR_ALBUM_HEADER"
                             | "COLOUR_ALBUM_TITLE"
+                            | "COLOUR_ALBUM_DECORATIVE_BORDER"
+                            | "NATIVE_PAGE_MARGINS"
+                            | "NATIVE_PAGES_MARGINS"
+                            | "NATIVE_PAGE_MARGINSE"
+                            | "NATIVE_PAGES_MARGINSE"
+                            | "NATIVE_PAGE_SPACING"
+                            | "NATIVE_PAGES_SPACING"
+                            | "NATIVE_PAGE_DECORATIVE_BORDER"
+                            | "NATIVE_DECORATIVE_BORDER_COLOR"
+                            | "NATIVE_DECORATIVE_BORDER_COLOUR"
                             | "ALBUM_AUTHOR"
                             | "ALBUM_TITLE"
                     ) =>
@@ -2693,17 +2838,32 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
             original
         );
         let converted = fs::read_to_string(&output).map_err(|e| e.to_string())?;
+        assert!(converted.starts_with("STAMPALBUM 1\n"));
+        assert!(converted.contains("NATIVE_PAGE_SIZE (215.9 279.4)"));
+        assert!(converted.contains("NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)"));
+        assert!(converted.contains("NATIVE_PAGE_SPACING (4.0 4.0)"));
+        assert!(converted.contains("NATIVE_PAGE_START\n"));
         assert!(converted.contains("# NATIVE-TODO: CUSTOM_UNSUPPORTED_CMD (1 2 3)"));
         assert!(converted.contains("Paragraph body line that looks like FREEFORM TEXT"));
-        assert_eq!(report.changes.len(), 2);
         assert_eq!(report.changes[0].kind, "header_added");
-        assert_eq!(report.changes[1].kind, "commented_unsupported");
-        assert_eq!(report.changes[1].line, 8);
+        assert_eq!(report.changes[0].after, "STAMPALBUM 1");
+        assert!(
+            report
+                .changes
+                .iter()
+                .any(|c| c.kind == "upgraded_to_native" && c.after.starts_with("NATIVE_PAGE_SIZE"))
+        );
+        assert!(
+            report
+                .changes
+                .iter()
+                .any(|c| c.kind == "commented_unsupported" && c.line == 8)
+        );
         assert_eq!(report.issues.len(), 1);
         assert_eq!(report.issues[0].severity, "warning");
         assert_eq!(report.issues[0].line, Some(8));
         assert!(!report.issues[0].suggestion.is_empty());
-        // Dry-run validation on the converted .stampalbum should succeed with 1 page
+        // Dry-run validation on the converted .stampalbum (with STAMPALBUM 1 + NATIVE_* commands) should succeed with 1 page
         let pages = validate_file_with_config(&output, None)?;
         assert_eq!(pages, 1);
         Ok(())
