@@ -174,14 +174,34 @@ fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
     assert!(html.contains("button.btn-create-theme"));
     assert!(html.contains("button.btn-info"));
     assert!(html.contains("class='btn-pdf reviewPdfGenerateButton'"));
-    assert!(html.contains("class='groupCard pdfSectionCard'"));
+    assert!(html.contains("class='groupCard pdfSectionCard collapsibleSection'"));
+    assert!(
+        html.contains("data-collapse-key='reviewui.section.sessionSetup' data-default-open='0'")
+    );
+    assert!(
+        html.contains("data-collapse-key='reviewui.section.pdfGeneration' data-default-open='1'")
+    );
+    assert!(
+        html.contains("data-collapse-key='reviewui.section.reviewOptions' data-default-open='0'")
+    );
+    assert!(html.contains("<div class='sessionSectionTitle'>Stamp Page Import</div>"));
+    assert!(html.contains("Stamp Page Import (PDF/HTML)&#8230;"));
+    assert!(html.contains("id='syncCompareScroll'"));
+    assert!(html.contains("toggleCompareScrollSync()"));
     assert!(!html.contains("sessionSectionTitle'>Navigation<"));
+    let toolbar_pos = html
+        .find("class='actionRows compareToolbarTop'")
+        .expect("compareToolbarTop present");
     let panels_pos = html
         .find("id='comparePanels'")
         .expect("comparePanels present");
     let log_pos = html
         .find("id='runtimeLogComparePanel'")
         .expect("runtimeLogComparePanel present");
+    assert!(
+        toolbar_pos < panels_pos,
+        "shared Candidate Management / Match Actions bar should sit above comparePanels"
+    );
     assert!(
         log_pos > panels_pos,
         "runtime log should appear at the bottom below comparePanels"

@@ -41,89 +41,93 @@ pub(super) fn render_compare_top_html(reconnect_banner_compare_html: &str) -> St
 }
 
 pub(super) fn render_compare_filters_html() -> String {
-    r#"        <div id='filtersCard' class='filtersCard'>
-            <h4 class='filtersTitle'>Current Review Session for <span id='currentReviewSessionCountry'>Unknown</span> Options</h4>
-            <div class='filtersGrid'>
-        <label><input type='checkbox' id='f_series'/> series</label>
-        <label><input type='checkbox' id='f_description' checked/> description</label>
-        <label><input type='checkbox' id='f_watermark'/> watermark</label>
-        <label><input type='checkbox' id='f_design'/> design</label>
-        <label><input type='checkbox' id='f_engraving'/> engraving</label>
-        <label><input type='checkbox' id='f_perforation'/> perforation</label>
-        <label><input type='checkbox' id='f_context'/> context</label>
-        <label><input type='checkbox' id='f_links' checked/> colnect links</label>
-        <label><input type='checkbox' id='f_image_url' checked/> colnect image url</label>
-        <label><input type='checkbox' id='f_colnect_meta' checked/> colnect metadata fields</label>
-        <label><input type='checkbox' id='f_replace_sg'/> replace catalog number</label>
-        <label><input type='checkbox' id='f_right_unmatched_only' onchange='render()'/> right unmatched only</label>
-        <label><input type='checkbox' id='f_show_imageless_left' checked onchange='toggleImagelessLeftRows()'/> show left rows without images</label>
-            <div class='orderSelectGroup'><label>order
+    r#"        <div id='filtersCard' class='filtersCard collapsibleSection is-collapsed' data-collapse-key='reviewui.section.reviewOptions' data-default-open='0'>
+            <div class='collapsibleBar'>
+                <button type='button' class='collapsibleHeaderBtn' aria-expanded='false' aria-controls='filtersCardBody' onclick='toggleCollapsibleSection("filtersCard")'>
+                    <span class='collapsibleChevron' aria-hidden='true'>&#9656;</span>
+                    <span class='collapsibleTitle'>Current Review Session for <span id='currentReviewSessionCountry'>Unknown</span> Options</span>
+                    <span class='collapsibleHint'>Field toggles, filters &amp; stamp order</span>
+                </button>
+            </div>
+            <div id='filtersCardBody' class='collapsibleBody'>
+                <div class='filtersGrid'>
+                    <label><input type='checkbox' id='f_series'/> series</label>
+                    <label><input type='checkbox' id='f_description' checked/> description</label>
+                    <label><input type='checkbox' id='f_watermark'/> watermark</label>
+                    <label><input type='checkbox' id='f_design'/> design</label>
+                    <label><input type='checkbox' id='f_engraving'/> engraving</label>
+                    <label><input type='checkbox' id='f_perforation'/> perforation</label>
+                    <label><input type='checkbox' id='f_context'/> context</label>
+                    <label><input type='checkbox' id='f_links' checked/> colnect links</label>
+                    <label><input type='checkbox' id='f_image_url' checked/> colnect image url</label>
+                    <label><input type='checkbox' id='f_colnect_meta' checked/> colnect metadata fields</label>
+                    <label><input type='checkbox' id='f_replace_sg'/> replace catalog number</label>
+                    <label><input type='checkbox' id='f_right_unmatched_only' onchange='render()'/> right unmatched only</label>
+                    <label><input type='checkbox' id='f_show_imageless_left' checked onchange='toggleImagelessLeftRows()'/> show left rows without images</label>
+                    <div class='orderSelectGroup'>
+                        <label for='sortMode' class='orderSelectLabel'>Order</label>
                         <select id='sortMode' onchange='changeSortMode()'>
-                        <option value='year_series_date_catalog' style='display:block;'>
-                         Year then issue date in series then catalog number (default)</option>
-                        <option value='catalog'>Catalog number</option>
-                        <option value='year_catalog'>Year then catalog number</option>
-                        <option value='series_catalog'>Series then catalog number</option>
-                    <option value='series_date_catalog'style='display:block;'> Series then issue date then catalog number</option>
-                                <option value='rowid'>DB row id</option>
-                                <option value='colnect_id'>Colnect ID</option>
+                            <option value='year_series_date_catalog'>Year then issue date in series then catalog number (default)</option>
+                            <option value='catalog'>Catalog number</option>
+                            <option value='year_catalog'>Year then catalog number</option>
+                            <option value='series_catalog'>Series then catalog number</option>
+                            <option value='series_date_catalog'>Series then issue date then catalog number</option>
+                            <option value='rowid'>DB row id</option>
+                            <option value='colnect_id'>Colnect ID</option>
                         </select>
-                </label><button id='sortModeMakeDefaultBtn' class='btn-config' type='button' onclick='makeSortModeDefault()' style='display:none;'>Make default?</button>
-                <button id='sortModeResetDefaultBtn' class='warn' type='button' onclick='resetSortModeDefault()' style='display:none;'>Reset default</button></div>
-      </div>
-    </div>"#.to_string()
+                        <button id='sortModeMakeDefaultBtn' class='btn-config' type='button' onclick='makeSortModeDefault()' style='display:none;'>Make default?</button>
+                        <button id='sortModeResetDefaultBtn' class='warn' type='button' onclick='resetSortModeDefault()' style='display:none;'>Reset default</button>
+                    </div>
+                </div>
+            </div>
+        </div>"#.to_string()
 }
 
 pub(super) fn render_compare_action_rows_html() -> String {
-    r#"    <div class='actionRows'>
-
-
-  
-</div>"#
+    r#"    <div class='actionRows compareToolbarTop'>
+        <div class='compareActionGrid'>
+            <div class='actionBar candidate'>
+                <span class='actionBarTitle'>Candidate Management</span>
+                <button class='btn-create-theme candidateManagementAddButton' onclick='openAddDialog()'>Add Colnect As Stamp</button>
+                <button class='danger candidateManagementRemoveButton' onclick='deleteCurrentCandidate()'>Delete Candidate</button>
+                <button class='btn-config candidateManagementUndoButton' onclick='undoLastDelete()'>Undo Delete</button>
+            </div>
+            <div class='actionBar match'>
+                <span class='actionBarTitle'>Match Actions</span>
+                <button class='success matchActionsAssignCanditateButton' onclick='assignCurrent()'>Assign Candidate</button>
+                <button class='warn matchActionsClearAssignmentButton' onclick='clearAssignment()'>Clear Assignment</button>
+                <button class='primary matchActionsApplyMatchToDB' onclick='applyMatches()'>Apply Matches To DB</button>
+            </div>
+        </div>
+        <div class='compareStatusAndScrollRow'>
+            <div id='matchActionStatus' class='actionMessage'>Ready</div>
+            <div class='compareScrollControls'>
+                <label class='scrollSyncLabel' title='When checked, scrolling Left or Right keeps both comparison panels at the same vertical position. When unchecked, each side scrolls independently and remembers its position when changing stamps.'>
+                    <input type='checkbox' id='syncCompareScroll' onchange='toggleCompareScrollSync()' />
+                    Sync Scroll
+                </label>
+                <button type='button' class='btn-subtle compareScrollTopBtn' onclick='scrollComparePanelsToTop()' title='Scroll both Left and Right comparison panels back to the top'>Scroll Top</button>
+            </div>
+        </div>
+    </div>"#
         .to_string()
 }
 
 pub(super) fn render_compare_panels_html() -> String {
-    r#"  <div id='comparePanels' class='row'>
-    <div class='col'>
-
-        <div class='titleRow'>
-            <h3>Left: StampWorld Base for <span class='currentReviewCountry' style='color:#b45309;'>Unknown</span></h3>
-            <span id='leftPos' class='badge'></span>
-        </div>
-        <div id='leftActionBanner' class='leftActionBanner'></div>
-        <div id='leftPanel'></div>
+    r#"  <div id='comparePanels' class='row compareSyncGrid'>
+    <div class='titleRow compareCellLeftTitle'>
+        <h3>Left: StampWorld Base for <span class='currentReviewCountry' style='color:#b45309;'>Unknown</span></h3>
+        <span id='leftPos' class='badge'></span>
     </div>
-
-    <div class='col'>
-  
-        <div class='actionRows'>
-            <div class='actionBar candidate'>
-                <span class='actionBarTitle'>Candidate Management</span>
-                <button class='btn-create-theme candidateManagementAddButton' onclick='openAddDialog()'>Add Colnect As
-                    Stamp</button>
-                <button class='danger candidateManagementRemoveButton' onclick='deleteCurrentCandidate()'>Delete
-                    Candidate</button>
-                <button class='btn-config candidateManagementUndoButton' onclick='undoLastDelete()'>Undo Delete</button>
-
-            </div>
-            <div class='actionBar match'>
-                <span class='actionBarTitle'>Match Actions</span>
-                <button class='success matchActionsAssignCanditateButton' onclick='assignCurrent()'>Assign
-                    Candidate</button>
-                <button class='warn matchActionsClearAssignmentButton' onclick='clearAssignment()'>Clear Assignment</button>
-                <button class='primary matchActionsApplyMatchToDB' onclick='applyMatches()'>Apply Matches To DB</button>
-            </div>
-            <div id='matchActionStatus' class='actionMessage'>Ready</div>
-            <div class='titleRow'>
-                <h3>Right: Colnect Candidate for <span class='currentReviewCountry'
-                        style='color:#b45309;'>Unknown</span></h3>
-                <span id='rightPos' class='badge'></span>
-            </div>
-            <div id='rightActionBanner' class='rightActionBanner'></div>
-            <div id='rightPanel'></div>
-        </div>
-    </div>"#.to_string()
+    <div class='titleRow compareCellRightTitle'>
+        <h3>Right: Colnect Candidate for <span class='currentReviewCountry' style='color:#b45309;'>Unknown</span></h3>
+        <span id='rightPos' class='badge'></span>
+    </div>
+    <div id='leftActionBanner' class='leftActionBanner compareCellLeftBanner'></div>
+    <div id='rightActionBanner' class='rightActionBanner compareCellRightBanner'></div>
+    <div id='leftPanel' class='compareCellLeftPanel'></div>
+    <div id='rightPanel' class='compareCellRightPanel'></div>
+  </div>"#.to_string()
 }
 
 pub(super) fn render_add_modal_html() -> String {

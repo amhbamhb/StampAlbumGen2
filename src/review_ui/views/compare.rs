@@ -141,7 +141,9 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
 
     let stampworld_sort_order_selector =
         "<div class='pdfFieldBlock'>
-            <label for='reviewPdfSortMode' class='pdfFieldLabel'>Stamp Sort Order</label>
+            <div class='pdfFieldLabelRow'>
+                <label for='reviewPdfSortMode' class='pdfFieldLabel'>Stamp Sort Order</label>
+            </div>
             <div class='pdfOrderControlRow'>
                 <select id='reviewPdfSortMode' class='reviewPdfSortSelect' onchange='changePdfSortMode()'>
                     <option value='year_series_date_catalog'>Year then issue date in series then catalog number (default)</option>

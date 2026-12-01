@@ -1249,7 +1249,119 @@ function dismissStartGuide() {
     if (guide) guide.style.display = 'none';
 }
 
+const compareScrollSyncStorageKey = 'reviewui.compare.syncScroll';
+let compareScrollSyncEnabled = false;
+let compareScrollSyncLock = false;
+
+function setCollapsibleSectionState(sectionId, isOpen, persist) {
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    el.classList.toggle('is-collapsed', !isOpen);
+    const btn = el.querySelector('.collapsibleHeaderBtn');
+    if (btn) {
+        btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        const chevron = btn.querySelector('.collapsibleChevron');
+        if (chevron) chevron.innerHTML = isOpen ? '&#9662;' : '&#9656;';
+    }
+    if (persist !== false) {
+        const key = el.getAttribute('data-collapse-key');
+        if (key) {
+            try {
+                localStorage.setItem(key, isOpen ? '1' : '0');
+            } catch (_) {}
+        }
+    }
+}
+
+function toggleCollapsibleSection(sectionId) {
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    const currentlyOpen = !el.classList.contains('is-collapsed');
+    setCollapsibleSectionState(sectionId, !currentlyOpen, true);
+}
+
+function initCollapsibleSections() {
+    document.querySelectorAll('.collapsibleSection[data-collapse-key]').forEach((el) => {
+        const key = el.getAttribute('data-collapse-key');
+        const defaultOpen = el.getAttribute('data-default-open') === '1';
+        let isOpen = defaultOpen;
+        try {
+            const saved = localStorage.getItem(key);
+            if (saved === '1' || saved === '0') {
+                isOpen = saved === '1';
+            }
+        } catch (_) {}
+        setCollapsibleSectionState(el.id, isOpen, false);
+    });
+}
+
+function initCompareScrollSync() {
+    const cb = document.getElementById('syncCompareScroll');
+    let enabled = false;
+    try {
+        enabled = localStorage.getItem(compareScrollSyncStorageKey) === '1';
+    } catch (_) {
+        enabled = false;
+    }
+    compareScrollSyncEnabled = enabled;
+    if (cb) cb.checked = enabled;
+}
+
+function toggleCompareScrollSync() {
+    const cb = document.getElementById('syncCompareScroll');
+    compareScrollSyncEnabled = !!(cb && cb.checked);
+    try {
+        localStorage.setItem(compareScrollSyncStorageKey, compareScrollSyncEnabled ? '1' : '0');
+    } catch (_) {}
+    if (compareScrollSyncEnabled) {
+        const leftBody = document.querySelector('#leftPanel .panelBody');
+        const rightBody = document.querySelector('#rightPanel .panelBody');
+        if (leftBody && rightBody) {
+            compareScrollSyncLock = true;
+            rightBody.scrollTop = leftBody.scrollTop;
+            requestAnimationFrame(() => { compareScrollSyncLock = false; });
+        }
+    }
+}
+
+function scrollComparePanelsToTop() {
+    const leftBody = document.querySelector('#leftPanel .panelBody');
+    const rightBody = document.querySelector('#rightPanel .panelBody');
+    compareScrollSyncLock = true;
+    if (leftBody) leftBody.scrollTop = 0;
+    if (rightBody) rightBody.scrollTop = 0;
+    requestAnimationFrame(() => { compareScrollSyncLock = false; });
+}
+
+function attachComparePanelScrollSync() {
+    const leftBody = document.querySelector('#leftPanel .panelBody');
+    const rightBody = document.querySelector('#rightPanel .panelBody');
+    if (leftBody && !leftBody.dataset.syncBound) {
+        leftBody.dataset.syncBound = '1';
+        leftBody.addEventListener('scroll', () => {
+            if (!compareScrollSyncEnabled || compareScrollSyncLock) return;
+            const other = document.querySelector('#rightPanel .panelBody');
+            if (!other) return;
+            compareScrollSyncLock = true;
+            other.scrollTop = leftBody.scrollTop;
+            requestAnimationFrame(() => { compareScrollSyncLock = false; });
+        }, { passive: true });
+    }
+    if (rightBody && !rightBody.dataset.syncBound) {
+        rightBody.dataset.syncBound = '1';
+        rightBody.addEventListener('scroll', () => {
+            if (!compareScrollSyncEnabled || compareScrollSyncLock) return;
+            const other = document.querySelector('#leftPanel .panelBody');
+            if (!other) return;
+            compareScrollSyncLock = true;
+            other.scrollTop = rightBody.scrollTop;
+            requestAnimationFrame(() => { compareScrollSyncLock = false; });
+        }, { passive: true });
+    }
+}
+
 function scrollToFilters() {
+    setCollapsibleSectionState('filtersCard', true, true);
     document.getElementById('filtersCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -2075,16 +2187,24 @@ function ordinalValueForCatalog(item, catalogCode) {
 
 function render(options) {
     const searchFocusState = captureSearchFocusState();
-    const preserveRightScroll = options && options.preserveRightScroll === true;
+    const resetScroll = options && options.resetScroll === true;
+    const leftPanelBefore = document.getElementById('leftPanel');
+    const leftPanelBodyBefore = leftPanelBefore ? leftPanelBefore.querySelector('.panelBody') : null;
+    const savedLeftScrollTop = (!resetScroll && leftPanelBodyBefore) ? leftPanelBodyBefore.scrollTop : 0;
     const rightPanelBefore = document.getElementById('rightPanel');
     const rightPanelBodyBefore = rightPanelBefore ? rightPanelBefore.querySelector('.panelBody') : null;
-    const savedRightScrollTop = (preserveRightScroll && rightPanelBodyBefore) ? rightPanelBodyBefore.scrollTop : 0;
+    const savedRightScrollTop = (!resetScroll && rightPanelBodyBefore) ? rightPanelBodyBefore.scrollTop : 0;
 
-    function restoreRightPanelScrollIfNeeded() {
-        if (!preserveRightScroll) return;
+    function restorePanelScrollPositions() {
+        const leftPanelAfter = document.getElementById('leftPanel');
+        const leftPanelBodyAfter = leftPanelAfter ? leftPanelAfter.querySelector('.panelBody') : null;
         const rightPanelAfter = document.getElementById('rightPanel');
         const rightPanelBodyAfter = rightPanelAfter ? rightPanelAfter.querySelector('.panelBody') : null;
+        compareScrollSyncLock = true;
+        if (leftPanelBodyAfter) leftPanelBodyAfter.scrollTop = savedLeftScrollTop;
         if (rightPanelBodyAfter) rightPanelBodyAfter.scrollTop = savedRightScrollTop;
+        attachComparePanelScrollSync();
+        requestAnimationFrame(() => { compareScrollSyncLock = false; });
     }
 
     updateGuide();
@@ -2110,8 +2230,18 @@ function render(options) {
            </div>`
         : '<div class="imgph">No StampWorld rows with real images found</div>';
 
+    document.getElementById('rightActionBanner').innerHTML = `
+        <div class='rightActionTop'>
+            <strong>Candidate Search And Navigation</strong>
+            <span class='badge'>${rightAll.length} candidate(s) loaded</span>
+        </div>
+        <p class='leftActionText'>${rightAll.length ? 'Add a base stamp on the left to begin comparing and linking these Colnect candidates.' : 'No Colnect candidates loaded yet. Open Session Setup &amp; Data Sources above to import Colnect files.'}</p>`;
     if (!rightAll.length) {
-        document.getElementById('rightPanel').innerHTML = '<div class="imgph">No candidates</div>';
+        document.getElementById('rightPanel').innerHTML = `
+            <div class='panelCard'>
+                <div class='panelHead'><strong>No Colnect Candidates</strong></div>
+                <div class='panelBody'><div class='imgbox'><div class='imgph'>Colnect candidate image<br/>No candidates loaded</div></div></div>
+            </div>`;
     } else {
         document.getElementById('rightPanel').innerHTML = `
             <div class='panelCard'>
@@ -2130,7 +2260,7 @@ function render(options) {
                 </div>
             </div>`;
     }
-    restoreRightPanelScrollIfNeeded();
+    restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
     return;
   }
@@ -2270,6 +2400,24 @@ function render(options) {
     }
 
     document.getElementById('rightPos').innerText = 'No available candidate';
+    document.getElementById('rightActionBanner').innerHTML = rightAll.length
+        ? `<div class='rightActionTop'>
+                <strong>Candidate Search And Navigation</strong>
+                <span class='badge'>Filtered by current left row</span>
+           </div>
+           <div class='rightBottomBlock'>
+                <div class='rightSearchRow'>
+                    <label for='rightSearchInput'>Search Right</label>
+                    <input id='rightSearchInput' type='text' placeholder='ID, catalog #, name, series...' oninput='onRightSearchInput()' value='${html(rightSearchQuery)}'/>
+                    <span id='rightSearchStatus' class='badge'>Matches: 0/0</span>
+                </div>
+                <p class='leftActionText'>${html(reason)}</p>
+           </div>`
+        : `<div class='rightActionTop'>
+                <strong>Candidate Search And Navigation</strong>
+                <span class='badge'>0 candidates loaded</span>
+           </div>
+           <p class='leftActionText'>No Colnect candidates are loaded for this country yet. Expand <strong>Session Setup &amp; Data Sources</strong> above to import Colnect files.</p>`;
     document.getElementById('rightPanel').innerHTML = `
         <div class='panelCard'>
             <div class='panelHead'>
@@ -2288,7 +2436,7 @@ function render(options) {
         </div>
     `;
         updateRightSearchStatus();
-    restoreRightPanelScrollIfNeeded();
+    restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
     return;
   }
@@ -2350,7 +2498,7 @@ function render(options) {
   document.getElementById('rightPanel').innerHTML = `
         <div class='panelCard'>
             <div class='panelHead'>
-              
+                <strong>Colnect Candidate</strong> ${html(rightCatalogTypeLabel)} #=${html(fmt(r.sg_number))} | Year=${html(fmt(r.year))} | Series=${html(fmt(r.series))}
             </div>
             <div class='panelBody'>
                 ${imageBox(rightImg, 'Colnect candidate image')}
@@ -2412,7 +2560,7 @@ function render(options) {
         }
     }
 
-    restoreRightPanelScrollIfNeeded();
+    restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
 }
 
@@ -4382,5 +4530,7 @@ document.getElementById('reviewSwStartYear')?.addEventListener('change', updateR
 document.getElementById('reviewSwEndYear')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwPreset')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwExtraFlags')?.addEventListener('input', updateReviewStampWorldCommand);
+initCollapsibleSections();
+initCompareScrollSync();
 render();
 {footer_year_update_js}
