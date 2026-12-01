@@ -88,7 +88,7 @@ fn friendly_config_section_title(section_id: &str) -> String {
         .join(" / ")
 }
 
-fn strip_inline_toml_comment(raw: &str) -> &str {
+fn split_inline_toml_comment(raw: &str) -> (&str, Option<&str>) {
     let bytes = raw.as_bytes();
     let mut in_double = false;
     let mut in_single = false;
@@ -110,15 +110,24 @@ fn strip_inline_toml_comment(raw: &str) -> &str {
             match b {
                 b'"' => in_double = true,
                 b'\'' => in_single = true,
-                b'#' => return raw[..idx].trim_end(),
+                b'#' => {
+                    let value = raw[..idx].trim_end();
+                    let comment = raw[idx + 1..].trim();
+                    let comment_opt = if comment.is_empty() {
+                        None
+                    } else {
+                        Some(comment)
+                    };
+                    return (value, comment_opt);
+                }
                 _ => {}
             }
         }
     }
-    raw.trim_end()
+    (raw.trim_end(), None)
 }
 
-fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
+fn parse_config_key_value_with_comment(line: &str) -> Option<(String, String, Option<String>)> {
     let trimmed = line.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return None;
@@ -128,8 +137,17 @@ fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
     if key.is_empty() || key.starts_with('[') {
         return None;
     }
-    let cleaned = strip_inline_toml_comment(value.trim());
-    Some((key.to_string(), cleaned.to_string()))
+    let (cleaned, inline_comment) = split_inline_toml_comment(value.trim());
+    Some((
+        key.to_string(),
+        cleaned.to_string(),
+        inline_comment.map(str::to_string),
+    ))
+}
+
+fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
+    let (key, value, _) = parse_config_key_value_with_comment(line)?;
+    Some((key, value))
 }
 
 fn load_example_config_help_map(path: &str) -> HashMap<String, Vec<String>> {
@@ -165,7 +183,12 @@ fn load_example_config_help_map(path: &str) -> HashMap<String, Vec<String>> {
             continue;
         }
 
-        if let Some((key, _)) = parse_config_key_value_line(trimmed) {
+        if let Some((key, _, inline_comment)) = parse_config_key_value_with_comment(trimmed) {
+            if let Some(comment) = inline_comment
+                && !pending_comments.iter().any(|c| c == &comment)
+            {
+                pending_comments.push(comment);
+            }
             if !pending_comments.is_empty() {
                 let full_id = config_field_id(&current_section_id, &key).to_ascii_lowercase();
                 let key_only = key.to_ascii_lowercase();
@@ -521,8 +544,13 @@ fn parse_template_config_sections(template_content: &str) -> Vec<ConfigEditorSec
             continue;
         }
 
-        if let Some((key, value)) = parse_config_key_value_line(trimmed) {
-            let field_comments = std::mem::take(&mut pending_comments);
+        if let Some((key, value, inline_comment)) = parse_config_key_value_with_comment(trimmed) {
+            let mut field_comments = std::mem::take(&mut pending_comments);
+            if let Some(comment) = inline_comment
+                && !field_comments.iter().any(|c| c == &comment)
+            {
+                field_comments.push(comment);
+            }
             let section = ensure_config_section(&mut sections, &current_section_id, Vec::new());
             section.fields.push(ConfigEditorField {
                 id: config_field_id(&current_section_id, &key),
@@ -1392,5 +1420,72 @@ mod tests {
             parse_config_key_value_line(r##"odd_row_color = "#ffffff" # White background"##),
             Some(("odd_row_color".to_string(), r##""#ffffff""##.to_string()))
         );
+    }
+
+    #[test]
+    fn all_native_pdf_template_fields_have_collector_help_comments() {
+        let sections = parse_template_config_sections(include_str!("../../config_template.toml"));
+        let native_sections: Vec<_> = sections
+            .iter()
+            .filter(|s| s.id.starts_with("native_pdf."))
+            .collect();
+        assert!(
+            native_sections.len() >= 14,
+            "expected at least 14 [native_pdf.*] sections, found {}",
+            native_sections.len()
+        );
+        for section in native_sections {
+            for field in &section.fields {
+                assert!(
+                    !field.comments.is_empty(),
+                    "missing collector help comment for {}",
+                    field.id
+                );
+                assert!(
+                    !field.template_value.contains(" # "),
+                    "inline comment leaked into template_value for {}: {}",
+                    field.id,
+                    field.template_value
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn all_native_pdf_header_and_footer_defaults_coexist_on_one_line() {
+        let mut source = include_str!("../../config_template.toml").replace("\r\n", "\n");
+        for section in [
+            "title",
+            "header",
+            "header_number",
+            "header_date",
+            "footer",
+            "footer_number",
+            "footer_date",
+            "crop_marks",
+        ] {
+            let from = format!("[native_pdf.{section}]\nenabled = false");
+            let to = format!("[native_pdf.{section}]\nenabled = true");
+            assert!(source.contains(&from), "missing {from}");
+            source = source.replace(&from, &to);
+        }
+        let cfg = crate::native_pdf::config::NativePdfConfig::from_toml(&source)
+            .expect("enabling all native_pdf header/footer/title/crop defaults must succeed");
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("valid date");
+        let page = cfg
+            .page_settings
+            .resolve_with_context(1, 3, Some(date))
+            .expect("header L/C/R and footer L/C/R must coexist without overlap");
+        let h_date = page.header_date.expect("header_date");
+        let h_text = page.header.expect("header");
+        let h_num = page.header_number.expect("header_number");
+        assert!(h_date.lines[0].left_mm < h_text.lines[0].left_mm);
+        assert!(h_text.lines[0].left_mm < h_num.lines[0].left_mm);
+
+        let f_date = page.footer_date.expect("footer_date");
+        let f_text = page.footer.expect("footer");
+        let f_num = page.footer_number.expect("footer_number");
+        assert!(f_date.lines[0].left_mm < f_text.lines[0].left_mm);
+        assert!(f_text.lines[0].left_mm < f_num.lines[0].left_mm);
     }
 }

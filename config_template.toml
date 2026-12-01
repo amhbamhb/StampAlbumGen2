@@ -1144,126 +1144,200 @@ detailed_page_fit_diagnostics = false # Emits extra page-fit debug diagnostics
 # Enables placeholder-image debug diagnostics
 emit_placeholder_diagnostics = false # Emits placeholder-image debug diagnostics
 
-# Native diagnostic proof only; not consumed by the main application.
-# All fields are required by the native loader, even when the guide is disabled.
+# Native PDF diagnostic proof settings (used by internal layout self-tests, not normal albums).
+# Keep all four fields valid even if you never run proof mode.
 [native_pdf.proof]
+# Number of sample pages created when running native PDF proof diagnostics.
 page_count = 3
+# Draw thin alignment guide lines on proof pages (true/false).
 guide_enabled = true
+# Thickness of proof alignment guide lines, in millimetres (e.g. 0.1).
 guide_width_mm = 0.1
-guide_colour = "black" # Opaque SVG named colour, independent of album border colour.
+# Color of proof guide lines (any named color like "black", "gray", or "#rrggbb").
+guide_colour = "black"
 
-# Native per-line colours. Edit each independently; all three are required.
-# Without this table, the explicit color_album_border value colours all lines.
+# Native PDF page border colors: color each of the three album border lines independently.
+# All three keys are required when this section is present.
 [native_pdf.border_colours]
+# Color of the outermost page border line (e.g. "black", "darkblue", "#1a365d").
 outer = "black"
+# Color of the middle (first inner) page border line.
 inner1 = "black"
+# Color of the innermost (second inner) page border line.
 inner2 = "black"
 
-# Native repeating page title. Disabled by default to retain geometry-only proof.
-# Font/size use [header].album_pages_title_font/size; colour uses [colors].color_album_title.
+# Native PDF repeating page title drawn inside the top of every album page.
+# Uses [header].album_pages_title_font/size and [colors].color_album_title.
 [native_pdf.title]
-enabled = false
+enabled = false # Show this repeating title at the top of each album page (true/false).
+# Title text displayed at the top of each page (for example "Canada" or "Great Britain").
 text = "Stamp Album"
+# Extra vertical space below the page title before stamps begin, in mm (0.0 = default spacing).
 vspace_after_mm = 0.0
-minimum_height_mm = 0.0 # Automatic measured height; positive values reserve at least this height.
+# Minimum vertical space reserved for the title area, in mm (0.0 = automatic fit to text).
+minimum_height_mm = 0.0
 
-# Native page header in the top margin, independent of the page title.
-# Position uses [header].album_pages_header_position; colour uses [colors].color_album_header.
+# Native PDF page header drawn in the top margin (separate from the repeating page title).
+# Pair with header_date ("L") and header_number ("R") to show Left, Center, and Right on the same line.
+# Color uses [colors].color_album_header.
 [native_pdf.header]
-enabled = false
+enabled = false # Show the custom header text in the top margin of each page (true/false).
+# Font code for the header text (e.g. HN = Helvetica, HB = Helvetica Bold, TN = Times, TB = Times Bold).
 font = "HN"
+# Font size of the header text, in points (e.g. 8.0 or 9.0).
 size_pt = 8.0
+# Horizontal placement on the header line: L (left), C (center), R (right), LR (odd left / even right), or RL.
+position = "C"
+# Custom text printed in the page header (for example your album or collection name).
 text = "Stamp Album Header"
-padding_mm = 0.0 # Positive moves away from the top border; negative moves closer.
-minimum_height_mm = 0.0 # Automatic; positive values enlarge reservation below the text.
+# Distance from the top page border in mm (positive moves up away from border; negative moves closer).
+padding_mm = 0.0
+# Minimum height reserved for the header band in mm (0.0 = automatic fit to text height).
+minimum_height_mm = 0.0
 
-# Native text footer; independent of the existing [footer] page-number settings.
-# Colour uses [colors].color_album_footer; numbering/date expansion is pending.
+# Native PDF page footer text drawn in the bottom margin.
+# Default position is Center ("C"), paired with footer_date ("L") and footer_number ("R") on the same line.
+# Color uses [colors].color_album_footer.
 [native_pdf.footer]
-enabled = false
+enabled = false # Show custom footer text in the bottom margin of each page (true/false).
+# Font code for the footer text (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size of the footer text, in points (e.g. 8.0).
 size_pt = 8.0
-position = "C" # L, C, R, LR (odd-left/even-right) or RL.
+# Horizontal placement on the footer line: L (left), C (center, default), R (right), LR (odd left / even right), or RL.
+position = "C"
+# Custom text printed in the page footer (for example "My Canada Collection").
 text = "Stamp Album Footer"
-padding_mm = 0.0 # Positive moves down, away from the bottom border; negative moves closer.
-minimum_height_mm = 0.0 # Automatic; positive enlarges reservation above the text.
+# Distance from the bottom page border in mm (positive moves down away from border; negative moves closer).
+padding_mm = 0.0
+# Minimum height reserved for the footer band in mm (0.0 = automatic fit to text height).
+minimum_height_mm = 0.0
 
-# Native page-number opt-in; uses explicit existing [footer] number values
-# and native footer padding/height plus [colors].color_album_footer.
+# Native PDF footer page numbering (e.g. "Page 1 of 12").
+# Defaults to Right ("R") so it sits cleanly on the same line as footer_date ("L") and footer text ("C").
+# Font, size, start, before/after text come from [footer]; padding and color share [native_pdf.footer].
 [native_pdf.footer_number]
-enabled = false
-# document preserves one sequence; section restarts after explicit native section markers.
+enabled = false # Show automatic page numbers in the bottom margin (true/false).
+# Horizontal placement on the footer line: L, C, R (default), LR, or RL. Must not collide with footer text or footer date.
+position = "R"
+# Numbering scope: "document" counts straight through the whole album; "section" restarts at section markers.
 scope = "document"
-# First displayed number in section scope; use an integer such as 10 to customize it.
+# Starting page number when scope = "section" (for example 1 or 10).
 section_start = 1
 
-# Independent header labels; share native header padding/height and header colour.
+# Native PDF header page numbering (optional page numbers in the top margin).
+# Defaults to Right ("R") so it sits cleanly alongside header_date ("L") and header text ("C") on the same line.
 [native_pdf.header_number]
-enabled = false
+enabled = false # Show automatic page numbers in the top margin (true/false).
+# Font code for header page numbers (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size for header page numbers, in points (e.g. 8.0).
 size_pt = 8.0
-position = "R" # Physical-page parity: L, C, R, LR or RL.
+# Horizontal placement on the header line: L, C, R (default), LR (odd left / even right), or RL.
+position = "R"
+# First page number displayed (usually 1).
 start = 1
+# Text placed before the page number (for example "Page ").
 before = "Page "
-after = " of $PAGES$" # Final document count, not the last printed label.
+# Text placed after the page number ($PAGES$ expands to the total number of pages in the album).
+after = " of $PAGES$"
 
-# Generation date is local and captured once per document. Fixed mode is reproducible.
-# Every field, including the inactive fixed override, must be valid.
+# Native PDF header date stamp (prints the build date or a fixed date in the top margin).
+# Defaults to Left ("L") so it sits cleanly alongside header text ("C") and header_number ("R") on the same line.
+# Note: keep fixed_date in valid YYYY-MM-DD format even when date_source = "generation".
 [native_pdf.header_date]
-enabled = false
+enabled = false # Show a date label in the top margin of each page (true/false).
+# Font code for the header date (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size for the header date, in points (e.g. 8.0).
 size_pt = 8.0
-position = "L" # L, C, R, LR or RL; independent of header text/number position.
-format = "YMD" # YMD, DMY or MDY.
+# Horizontal placement on the header line: L (default), C, R, LR, or RL.
+position = "L"
+# Date order: "YMD" (2026-12-01), "DMY" (01-12-2026), or "MDY" (12-01-2026).
+format = "YMD"
+# Character placed between year, month, and day (e.g. "-", "/", or ".").
 separator = "-"
+# Optional prefix before the date (for example "Generated: " or "Updated ").
 before = "Generated: "
+# Optional suffix after the date.
 after = ""
-date_source = "generation" # generation or fixed.
-fixed_date = "2026-01-01" # Used only when date_source = "fixed"; YYYY-MM-DD.
+# Choose "generation" to print today's date when generating, or "fixed" to always print fixed_date.
+date_source = "generation"
+# Reproducible date used only when date_source = "fixed" (must be YYYY-MM-DD).
+fixed_date = "2026-01-01"
 
-# Footer generation date; shares footer padding/height/colour, not its text style.
+# Native PDF footer date stamp (prints the build date or a fixed date in the bottom margin).
+# Defaults to Left ("L") so it sits cleanly alongside footer text ("C") and footer_number ("R") on the same line.
+# Shares footer padding, height, and color with [native_pdf.footer].
 [native_pdf.footer_date]
-enabled = false
+enabled = false # Show a date label in the bottom margin of each page (true/false).
+# Font code for the footer date (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size for the footer date, in points (e.g. 8.0).
 size_pt = 8.0
-position = "L" # L, C, R, LR or RL.
-format = "YMD" # YMD, DMY or MDY.
+# Horizontal placement on the footer line: L (default), C, R, LR, or RL.
+position = "L"
+# Date order: "YMD" (2026-12-01), "DMY" (01-12-2026), or "MDY" (12-01-2026).
+format = "YMD"
+# Character placed between year, month, and day (e.g. "-", "/", or ".").
 separator = "-"
+# Optional prefix before the date (for example "Generated: ").
 before = "Generated: "
+# Optional suffix after the date.
 after = ""
-date_source = "generation" # Header/footer generation modes share one document date.
-fixed_date = "2026-01-01" # Strict YYYY-MM-DD; used only in fixed mode.
+# Choose "generation" to print today's date (shared with header_date), or "fixed" to print fixed_date.
+date_source = "generation"
+# Reproducible date used only when date_source = "fixed" (must be YYYY-MM-DD).
+fixed_date = "2026-01-01"
 
-# Optional ALBUM_PAGES_CROP_MARKS; all values explicit even when disabled.
-# AlbumEasy preserves page size; outer arms may be clipped (reported as a warning).
-# Width 0 is a PDF hairline, not off. Set enabled=false to omit marks.
+# Native PDF printer crop marks drawn outside the page border for trimming printed album sheets.
+# All values must stay valid even when disabled. Width 0 draws a PDF hairline; set enabled = false to hide marks.
 [native_pdf.crop_marks]
-enabled = false
+enabled = false # Draw corner trim/crop marks on each page (true/false).
+# Line thickness of the crop marks, in mm (e.g. 0.1; 0.0 is a hairline).
 line_width_mm = 0.1
+# Horizontal gap between the page border and the crop mark arms, in mm.
 horizontal_padding_mm = 1.0
+# Vertical gap between the page border and the crop mark arms, in mm.
 vertical_padding_mm = 1.0
+# Length of each crop mark arm, in mm (arms that extend past the paper edge are clipped with a warning).
 arms_mm = 5.0
+# Color of the crop marks (e.g. "black", "gray", or "#333333").
 colour = "black"
 
-# Optional corner/edge-PNG decorative border; definition commands override this explicit
-# omitted-command policy. Relative paths resolve beside this config, then PNGs
-# beside the definition. Edge padding is signed and applies to its orientation.
+# Native PDF decorative page border using custom corner and edge PNG artwork.
+# Paths relative to config.toml are resolved automatically; settings inside the definition file override defaults here.
 [native_pdf.decorative_border]
-enabled = false
+enabled = false # Draw a decorative PNG corner/edge border around each page (true/false).
+# Path to a decorative border definition file (leave empty when disabled).
 definition_file = ""
+# Scale multiplier applied to decorative corner/edge PNG artwork (1.0 = original size).
 image_scale = 1.0
+# Horizontal inset/offset for corner artwork, in mm.
 corner_padding_h_mm = 0.0
+# Vertical inset/offset for corner artwork, in mm.
 corner_padding_v_mm = 0.0
+# Thickness of the decorative outer border line, in mm (0.0 = omit line).
 line_outer_mm = 0.0
+# Thickness of the first decorative inner line, in mm (0.0 = omit line).
 line_inner1_mm = 0.0
+# Thickness of the second decorative inner line, in mm (0.0 = omit line).
 line_inner2_mm = 0.0
+# Gap between decorative border lines, in mm.
 line_spacing_mm = 0.0
+# Horizontal padding for decorative connecting lines, in mm.
 line_padding_h_mm = 0.0
+# Vertical padding for decorative connecting lines, in mm.
 line_padding_v_mm = 0.0
+# Horizontal trim/extension offset where connecting lines meet corners, in mm.
 end_offset_h_mm = 0.0
+# Vertical trim/extension offset where connecting lines meet corners, in mm.
 end_offset_v_mm = 0.0
+# Signed horizontal padding for repeating edge PNG graphics, in mm.
 edge_padding_h_mm = 0.0
+# Signed vertical padding for repeating edge PNG graphics, in mm.
 edge_padding_v_mm = 0.0
+# Color of the decorative border lines (e.g. "black", "darkblue", or "#1a365d").
 colour = "black"
 
 [native_pdf.rows]
@@ -1366,23 +1440,23 @@ vertical_padding_mm = 0.0
 # Finite nonnegative mm. A zero gap permits touching, not overlapping.
 text_gap_mm = 3.0
 
-# Native-only side labels beside stamp frames; these settings are used only by
-# NATIVE_STAMP_IMAGE_SIDE_LABEL and are not AlbumEasy TXT settings.
-# The command uses these TOML values unless it supplies per-item size, width,
-# or line overrides. Keep the stamp/frame physical size unchanged; wrapped label
-# footprints move neighboring stamps and rows. A page-boundary conflict fails.
+# Native PDF side labels printed beside individual stamp frames (left or right of the stamp box).
+# These defaults apply whenever a stamp uses per-stamp side labels unless overridden on that stamp.
+# Stamp frame sizes stay unchanged; wide side labels automatically reserve room so neighboring stamps do not overlap.
 [native_pdf.stamp_image_side_labels]
-# Default font size in points; per-item command sizes override this value.
+# Default font size for side labels beside stamp frames, in points (e.g. 3.5 or 5.0).
 font_size_pt = 3.5
-# Default maximum width of each wrapped side label, in mm.
+# Default maximum width for wrapped side-label text, in mm.
 wrap_width_mm = 20.0
-# Allowed lower/upper wrap width for per-item overrides, in mm.
+# Smallest wrap width allowed when a single stamp overrides side-label width, in mm.
 minimum_wrap_width_mm = 5.0
+# Largest wrap width allowed when a single stamp overrides side-label width, in mm.
 maximum_wrap_width_mm = 40.0
-# Default maximum wrapped lines per side label.
+# Default maximum number of wrapped lines for each side label.
 max_lines = 4
-# Allowed lower/upper maximum-line count for per-item overrides.
+# Minimum allowed line-count override on an individual stamp.
 minimum_max_lines = 1
+# Maximum allowed line-count override on an individual stamp.
 maximum_max_lines = 8
 
 ###################################
