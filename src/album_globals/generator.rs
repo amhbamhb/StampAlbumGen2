@@ -478,55 +478,60 @@ fn build_stamp_text(
         lines.join("\\n")
     };
 
-    // Wrap a metadata field while keeping `Label: value` together.
-    // If value is empty, drop the field entirely.
-    let wrap_label_value = |s: &str, max_chars: usize| -> Option<String> {
-        let trimmed = s.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
+    enum ColnectPart {
+        Labeled(&'static str, String),
+        Prose(String),
+    }
 
-        if let Some((label, value_raw)) = trimmed.split_once(':') {
-            let value = value_raw.trim();
-            if value.is_empty() {
-                return None;
-            }
+    // Wrap a labeled metadata field while keeping `Label: value` together.
+    // Unlabeled prose descriptions (which may themselves contain colons such as
+    // `two plates: Plate 3`) are wrapped directly as prose so the first line
+    // is never treated as a non-wrapping label prefix.
+    let wrap_colnect_part = |part: &ColnectPart, max_chars: usize| -> Option<String> {
+        match part {
+            ColnectPart::Labeled(label, value_raw) => {
+                let value = value_raw.trim();
+                if value.is_empty() {
+                    return None;
+                }
+                let value_words: Vec<&str> = value.split_whitespace().collect();
+                if value_words.is_empty() {
+                    return None;
+                }
 
-            let label = label.trim();
-            let value_words: Vec<&str> = value.split_whitespace().collect();
-            if value_words.is_empty() {
-                return None;
-            }
-
-            let mut lines: Vec<String> = Vec::new();
-            // Keep at least two value words on the label line when available
-            // so fields like `Designers: Otto Treumann` do not fragment.
-            let first_take = value_words.len().min(2);
-            let mut current = format!("{}: {}", label, value_words[..first_take].join(" "));
-            for word in value_words.iter().skip(first_take) {
-                // Soft overflow tolerance reduces orphan single-word lines.
-                let soft_limit = max_chars + 10;
-                if current.len() + 1 + word.len() <= soft_limit {
-                    current.push(' ');
-                    current.push_str(word);
-                } else {
+                let mut lines: Vec<String> = Vec::new();
+                // Keep at least two value words on the label line when available
+                // so fields like `Designers: Otto Treumann` do not fragment.
+                let first_take = value_words.len().min(2);
+                let mut current = format!("{}: {}", label, value_words[..first_take].join(" "));
+                for word in value_words.iter().skip(first_take) {
+                    // Soft overflow tolerance reduces orphan single-word lines.
+                    let soft_limit = max_chars + 10;
+                    if current.len() + 1 + word.len() <= soft_limit {
+                        current.push(' ');
+                        current.push_str(word);
+                    } else {
+                        lines.push(current);
+                        current = (*word).to_string();
+                    }
+                }
+                if !current.is_empty() {
                     lines.push(current);
-                    current = (*word).to_string();
+                }
+                Some(lines.join("\\n"))
+            }
+            ColnectPart::Prose(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let wrapped = wrap_description_words(trimmed, max_chars);
+                if wrapped.is_empty() {
+                    None
+                } else {
+                    Some(wrapped)
                 }
             }
-            if !current.is_empty() {
-                lines.push(current);
-            }
-            return Some(lines.join("\\n"));
-        }
-
-        // Unlabeled metadata entries are typically descriptions;
-        // keep phrase-level readability similar to other fields.
-        let wrapped = wrap_description_words(trimmed, max_chars);
-        if wrapped.is_empty() {
-            None
-        } else {
-            Some(wrapped)
         }
     };
 
@@ -536,7 +541,7 @@ fn build_stamp_text(
     let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
 
     // Build Colnect data based on layout mode and config
-    let mut colnect_parts = Vec::new();
+    let mut colnect_parts: Vec<ColnectPart> = Vec::new();
     let colnect_enabled = config.colnect_details_enabled();
     let enabled_fields = if colnect_enabled {
         config.effective_colnect_detail_field_set()
@@ -549,22 +554,22 @@ fn build_stamp_text(
         if enabled_fields.contains("name")
             && let Some(v) = stamp.attrs.get("colnect_name")
         {
-            colnect_parts.push(format!("Name: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Name", v.clone()));
         }
         if enabled_fields.contains("catalog_codes")
             && let Some(v) = stamp.attrs.get("colnect_catalog_codes")
         {
-            colnect_parts.push(format!("Catalog: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Catalog", v.clone()));
         }
         if enabled_fields.contains("country")
             && let Some(v) = stamp.attrs.get("colnect_country")
         {
-            colnect_parts.push(format!("Country: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Country", v.clone()));
         }
         if enabled_fields.contains("colnect_link")
             && let Some(v) = stamp.attrs.get("colnect_page_url")
         {
-            colnect_parts.push(format!("Colnect link: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Colnect link", v.clone()));
         }
         if enabled_fields.contains("description")
             && let Some(v) = stamp.attrs.get("colnect_description")
@@ -573,69 +578,69 @@ fn build_stamp_text(
             if !cleaned_colnect_desc.trim().is_empty()
                 && !is_effectively_duplicate_text(&raw_description, &cleaned_colnect_desc)
             {
-                colnect_parts.push(cleaned_colnect_desc);
+                colnect_parts.push(ColnectPart::Prose(cleaned_colnect_desc));
             }
         }
         if enabled_fields.contains("themes")
             && let Some(v) = stamp.attrs.get("colnect_themes")
         {
-            colnect_parts.push(format!("Themes: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Themes", v.clone()));
         }
         if (enabled_fields.contains("printing") || enabled_fields.contains("printing_type"))
             && let Some(v) = stamp.attrs.get("colnect_printing")
         {
-            colnect_parts.push(format!("Printing type: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Printing type", v.clone()));
         }
         if enabled_fields.contains("format")
             && let Some(v) = stamp.attrs.get("colnect_format")
         {
-            colnect_parts.push(format!("Format: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Format", v.clone()));
         }
         if enabled_fields.contains("emission")
             && let Some(v) = stamp.attrs.get("colnect_emission")
         {
-            colnect_parts.push(format!("Emission: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Emission", v.clone()));
         }
         if enabled_fields.contains("paper")
             && let Some(v) = stamp.attrs.get("colnect_paper")
         {
-            colnect_parts.push(format!("Paper: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Paper", v.clone()));
         }
         if enabled_fields.contains("gum")
             && let Some(v) = stamp.attrs.get("colnect_gum")
         {
-            colnect_parts.push(format!("Gum: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Gum", v.clone()));
         }
         if enabled_fields.contains("designers")
             && let Some(v) = stamp.attrs.get("colnect_designers")
         {
-            colnect_parts.push(format!("Designers: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Designers", v.clone()));
         }
         if enabled_fields.contains("printers")
             && let Some(v) = stamp.attrs.get("colnect_printers")
         {
-            colnect_parts.push(format!("Printers: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Printers", v.clone()));
         }
         if enabled_fields.contains("colors")
             && let Some(v) = stamp.attrs.get("colnect_colors")
         {
-            colnect_parts.push(format!("Colors: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Colors", v.clone()));
         }
         if enabled_fields.contains("watermark")
             && let Some(v) = stamp.attrs.get("colnect_watermark")
         {
-            colnect_parts.push(format!("Watermark: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Watermark", v.clone()));
         }
         // Perforation is shown in STAMP_HEADING; keep it out of stamp body text to avoid duplicate clutter.
         if enabled_fields.contains("issued_on")
             && let Some(v) = stamp.attrs.get("colnect_issued_on")
         {
-            colnect_parts.push(format!("Issued: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Issued", v.clone()));
         }
         if enabled_fields.contains("expiry_date")
             && let Some(v) = stamp.attrs.get("colnect_expiry_date")
         {
-            colnect_parts.push(format!("Expiry: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Expiry", v.clone()));
         }
         if enabled_fields.contains("size")
             && let (Some(w), Some(h)) = (
@@ -643,124 +648,121 @@ fn build_stamp_text(
                 stamp.attrs.get("colnect_height_mm"),
             )
         {
-            colnect_parts.push(format!("Size: {} x {} mm", w, h));
+            colnect_parts.push(ColnectPart::Labeled("Size", format!("{} x {} mm", w, h)));
         }
         if enabled_fields.contains("width")
             && let Some(v) = stamp.attrs.get("colnect_width_mm")
         {
-            colnect_parts.push(format!("Width: {} mm", v));
+            colnect_parts.push(ColnectPart::Labeled("Width", format!("{} mm", v)));
         }
         if enabled_fields.contains("height")
             && let Some(v) = stamp.attrs.get("colnect_height_mm")
         {
-            colnect_parts.push(format!("Height: {} mm", v));
+            colnect_parts.push(ColnectPart::Labeled("Height", format!("{} mm", v)));
         }
         if enabled_fields.contains("face_value")
             && let Some(v) = stamp.attrs.get("colnect_face_value")
         {
             if let Some(cur) = stamp.attrs.get("colnect_currency") {
-                colnect_parts.push(format!("Face value: {} {}", v, cur));
+                colnect_parts.push(ColnectPart::Labeled("Face value", format!("{} {}", v, cur)));
             } else {
-                colnect_parts.push(format!("Face value: {}", v));
+                colnect_parts.push(ColnectPart::Labeled("Face value", v.clone()));
             }
         }
         if enabled_fields.contains("currency")
             && let Some(v) = stamp.attrs.get("colnect_currency")
         {
-            colnect_parts.push(format!("Currency: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Currency", v.clone()));
         }
         if enabled_fields.contains("score")
             && let Some(v) = stamp.attrs.get("colnect_score")
         {
             if let Some(acc) = stamp.attrs.get("colnect_accuracy") {
-                colnect_parts.push(format!("Score: {} (Accuracy: {})", v, acc));
+                colnect_parts.push(ColnectPart::Labeled(
+                    "Score",
+                    format!("{} (Accuracy: {})", v, acc),
+                ));
             } else {
-                colnect_parts.push(format!("Score: {}", v));
+                colnect_parts.push(ColnectPart::Labeled("Score", v.clone()));
             }
         }
         if enabled_fields.contains("accuracy")
             && let Some(v) = stamp.attrs.get("colnect_accuracy")
         {
-            colnect_parts.push(format!("Accuracy: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Accuracy", v.clone()));
         }
         if enabled_fields.contains("ord_mi")
             && let Some(v) = stamp.attrs.get("colnect_ord_mi")
         {
-            colnect_parts.push(format!("MI order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("MI order", v.clone()));
         }
         if enabled_fields.contains("ord_sn")
             && let Some(v) = stamp.attrs.get("colnect_ord_sn")
         {
-            colnect_parts.push(format!("SN order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("SN order", v.clone()));
         }
         if enabled_fields.contains("ord_yt")
             && let Some(v) = stamp.attrs.get("colnect_ord_yt")
         {
-            colnect_parts.push(format!("YT order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("YT order", v.clone()));
         }
         if enabled_fields.contains("ord_sg")
             && let Some(v) = stamp.attrs.get("colnect_ord_sg")
         {
-            colnect_parts.push(format!("SG order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("SG order", v.clone()));
         }
         if enabled_fields.contains("parent_item")
             && let Some(v) = stamp.attrs.get("colnect_parent_item")
         {
-            colnect_parts.push(format!("Parent item: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Parent item", v.clone()));
         }
         if enabled_fields.contains("variant")
             && let Some(v) = stamp.attrs.get("colnect_variant")
         {
-            colnect_parts.push(format!("Variant: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Variant", v.clone()));
         }
         if enabled_fields.contains("overprint_variant")
             && let Some(v) = stamp.attrs.get("colnect_overprint_variant")
         {
-            colnect_parts.push(format!("Overprint variant: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Overprint variant", v.clone()));
         }
         if enabled_fields.contains("list")
             && let Some(v) = stamp.attrs.get("colnect_list")
         {
-            colnect_parts.push(format!("List: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("List", v.clone()));
         }
         if enabled_fields.contains("quantity")
             && let Some(v) = stamp.attrs.get("colnect_quantity")
         {
-            colnect_parts.push(format!("Quantity: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Quantity", v.clone()));
         }
         if enabled_fields.contains("condition")
             && let Some(v) = stamp.attrs.get("colnect_condition")
         {
-            colnect_parts.push(format!("Condition: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Condition", v.clone()));
         }
         if enabled_fields.contains("public_note")
             && let Some(v) = stamp.attrs.get("colnect_public_note")
         {
-            colnect_parts.push(format!("Public note: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Public note", v.clone()));
         }
         if enabled_fields.contains("private_note")
             && let Some(v) = stamp.attrs.get("colnect_private_note")
         {
-            colnect_parts.push(format!("Private note: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Private note", v.clone()));
         }
     }
 
-    // Remove empty fields (or empty `Label:` entries) before formatting.
-    colnect_parts.retain(|entry| {
-        let t = entry.trim();
-        if t.is_empty() {
-            return false;
-        }
-        if let Some((_, rhs)) = t.split_once(':') {
-            return !rhs.trim().is_empty();
-        }
-        true
+    // Remove empty fields before formatting (prose descriptions are never split on `:`).
+    colnect_parts.retain(|entry| match entry {
+        ColnectPart::Labeled(_, value) => !value.trim().is_empty(),
+        ColnectPart::Prose(text) => !text.trim().is_empty(),
     });
 
     let wrapped_colnect = {
         let mut wrapped_entries: Vec<String> = Vec::new();
         for (idx, entry) in colnect_parts.iter().enumerate() {
-            if let Some(mut wrapped) = wrap_label_value(entry, chars_per_line) {
+            if let Some(mut wrapped) = wrap_colnect_part(entry, chars_per_line) {
                 if idx + 1 < colnect_parts.len() {
                     wrapped.push(';');
                 }
@@ -3286,5 +3288,40 @@ issued_on = true
             &"Long metadata with several words ".repeat(30),
         );
         assert!(stamp_content_height(&stamp, &config, 18.0, 100.0) > original);
+    }
+
+    #[test]
+    fn colnect_description_with_colon_wraps_first_line_evenly() {
+        let mut stamp = rich_stamp();
+        stamp.attrs.set(
+            "colnect_description",
+            "These Penny Blues were printed using the same die as the Penny Black (Die I),              but on bluish paper watermarked with a small crown. The four shades came from              two plates: Plate 3 was put to press on 27/2/1841 and finally withdrawn on              December 1849.",
+        );
+        let config: crate::config::Config = toml::from_str(
+            r#"
+stamp_detail_layout = "inline"
+[colnect]
+include_details = true
+[colnect.fields]
+description = true
+printing_type = true
+"#,
+        )
+        .expect("test configuration");
+        let text = build_stamp_text(&stamp, &config, 24.0, 29.0);
+        let max_line_len = text
+            .centre
+            .split("\\n")
+            .map(|line| line.chars().count())
+            .max()
+            .unwrap_or(0);
+        assert!(
+            max_line_len <= 40,
+            "Description containing a colon should wrap evenly instead of producing a giant first line; got max {max_line_len} chars in:
+{}",
+            text.centre
+        );
+        assert!(text.centre.contains("two plates:"));
+        assert!(text.centre.contains("Printing type: Typography"));
     }
 }
