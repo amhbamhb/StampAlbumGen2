@@ -156,7 +156,13 @@ pub fn insert_stamp_placeholder(
         );
         return Ok(false);
     }
-    let uniq_key = format!("{}|{}|{}", country.to_lowercase(), series, sg_number);
+    let uniq_key = format!(
+        "{}|{}|{}|{}",
+        country.to_lowercase(),
+        series,
+        sg_number,
+        uuid::Uuid::new_v4()
+    );
     // Insert with a minimal non-NULL `type` so consumers (album generator)
     // that expect a text value do not panic. Also set description/context
     // to empty strings. We deliberately avoid touching image fields.

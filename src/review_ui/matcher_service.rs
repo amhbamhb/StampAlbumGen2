@@ -445,6 +445,7 @@ pub(super) fn apply_matches(
             });
         let selected_width = m.width.as_deref().unwrap_or(c.width.as_str());
         let selected_height = m.height.as_deref().unwrap_or(c.height.as_str());
+        let match_uuid = uuid::Uuid::new_v4().to_string();
 
         let res = conn.execute(
             "UPDATE stamps
@@ -453,7 +454,7 @@ pub(super) fn apply_matches(
                       series = CASE WHEN ?4 = 1 AND ?5 != '' THEN ?5 ELSE series END,
                  uniq_key = lower(coalesce(country,'')) || '|' ||
                                      CASE WHEN ?4 = 1 AND ?5 != '' THEN ?5 ELSE coalesce(series,'') END || '|' ||
-                            CASE WHEN ?1 = 1 AND TRIM(?2) != '' THEN ?2 ELSE coalesce(sg_number,'') END,
+                            CASE WHEN ?1 = 1 AND TRIM(?2) != '' THEN ?2 ELSE coalesce(sg_number,'') END || '|' || ?54,
                       description = CASE WHEN ?6 = 1 AND ?7 != '' THEN ?7 ELSE description END,
                       watermark = CASE WHEN ?8 = 1 AND ?9 != '' THEN ?9 ELSE watermark END,
                       design = CASE WHEN ?10 = 1 AND ?11 != '' THEN ?11 ELSE design END,
@@ -552,6 +553,7 @@ pub(super) fn apply_matches(
                 c.public_note,
                 c.private_note,
                 m.left_rowid,
+                match_uuid,
             ],
         );
 
@@ -1283,6 +1285,7 @@ pub(super) fn save_left_stamp(
         req.colnect_height.trim().to_string()
     };
 
+    let edit_uuid = uuid::Uuid::new_v4().to_string();
     let update_res = conn.execute(
         "UPDATE stamps
          SET sg_number = ?1,
@@ -1328,7 +1331,7 @@ pub(super) fn save_left_stamp(
              colnect_condition = ?41,
              colnect_public_note = ?42,
              colnect_private_note = ?43,
-             uniq_key = lower(coalesce(country, '')) || '|' || ?4 || '|' || ?1
+             uniq_key = lower(coalesce(country, '')) || '|' || ?4 || '|' || ?1 || '|' || ?45
          WHERE rowid = ?44",
         params![
             req.sg_number.trim(),
@@ -1375,6 +1378,7 @@ pub(super) fn save_left_stamp(
             req.colnect_public_note.trim(),
             req.colnect_private_note.trim(),
             req.rowid,
+            edit_uuid,
         ],
     );
 
@@ -2040,5 +2044,164 @@ mod stamp_style_tests {
             )
             .expect("row1 cleared");
         assert!(row1_cleared.is_empty());
+    }
+
+    #[test]
+    fn apply_matches_and_save_left_stamp_use_uuid_uniq_key_without_collision() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_file = dir.path().join("Canada.db");
+        let db_str = db_file.to_string_lossy().to_string();
+        let conn = crate::db_utils::init_db(&db_str).expect("init db");
+
+        // Ensure the unique index on stamps.uniq_key exists (matches real user DBs)
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS stamps_unique_uniq_key ON stamps(uniq_key)",
+            [],
+        )
+        .expect("unique index");
+
+        // Existing row 143-like stamp already holding the legacy 3-part uniq_key for 468i
+        conn.execute(
+            "INSERT INTO stamps (country, series, year, sg_number, catalog_code, colnect_id, uniq_key)
+             VALUES ('Canada', 'Centennial Definitives 1967-73 - Coil stamps', 1967, '468i', '', '',
+                     'canada|Centennial Definitives 1967-73 - Coil stamps|468i')",
+            [],
+        )
+        .expect("insert existing 468i");
+
+        // Target row 23-like base stamp being linked to Colnect candidate 468i
+        conn.execute(
+            "INSERT INTO stamps (country, series, year, sg_number, catalog_code, colnect_id, uniq_key)
+             VALUES ('Canada', 'Centennial Definitives 1967-73 - Low Values', 0,
+                     'https://colnect.com/stamps/stamp/1195293', 'sn', '',
+                     'canada|Centennial Definitives 1967-73 - Low Values|https://colnect.com/stamps/stamp/1195293')",
+            [],
+        )
+        .expect("insert target row");
+        let target_rowid = conn.last_insert_rowid();
+
+        let candidate_id = "https://colnect.com/stamps/stamp/1195483".to_string();
+        let candidate = RightCandidate {
+            colnect_id: candidate_id.clone(),
+            sg_number: "468i".to_string(),
+            year: 1967,
+            series: "Centennial Definitives 1967-73 - Coil stamps".to_string(),
+            page_url: candidate_id.clone(),
+            image_url: String::new(),
+            image_path: String::new(),
+            image_abs: String::new(),
+            description: "Coil stamp".to_string(),
+            watermark: String::new(),
+            design: String::new(),
+            engraving: String::new(),
+            perforation: String::new(),
+            context: String::new(),
+            name: "Centennial Coil".to_string(),
+            catalog_codes_text: "Sn:CA 468i".to_string(),
+            country: "Canada".to_string(),
+            width: "20".to_string(),
+            height: "24".to_string(),
+            format: "Stamp".to_string(),
+            emission: "Definitive".to_string(),
+            printing: String::new(),
+            paper: String::new(),
+            gum: String::new(),
+            ord_mi: String::new(),
+            ord_sn: String::new(),
+            ord_yt: String::new(),
+            ord_sg: String::new(),
+            expiry_date: String::new(),
+            print_run: String::new(),
+            face_value: String::new(),
+            currency: String::new(),
+            colors: String::new(),
+            parent_item: String::new(),
+            variant: String::new(),
+            overprint_variant: String::new(),
+            score: String::new(),
+            accuracy: String::new(),
+            list: String::new(),
+            quantity: String::new(),
+            condition: String::new(),
+            public_note: String::new(),
+            private_note: String::new(),
+            catalog_code_pairs: Vec::new(),
+        };
+        let mut right_map = HashMap::new();
+        right_map.insert(candidate_id.clone(), candidate);
+
+        let resp = apply_matches(
+            &conn,
+            &db_str,
+            "Canada",
+            vec![SelectedMatch {
+                left_rowid: target_rowid,
+                colnect_id: candidate_id.clone(),
+                selected_catalog_code: Some("468i".to_string()),
+                selected_catalog_type: Some("sn".to_string()),
+                width: None,
+                height: None,
+            }],
+            FieldSelection {
+                update_series: true,
+                update_description: true,
+                update_colnect_metadata: true,
+                replace_sg_number: true,
+                ..Default::default()
+            },
+            &right_map,
+        );
+        assert!(
+            resp.errors.is_empty(),
+            "unexpected errors: {:?}",
+            resp.errors
+        );
+        assert_eq!(resp.updated_rows, 1);
+
+        let updated_uk: String = conn
+            .query_row(
+                "SELECT uniq_key FROM stamps WHERE rowid = ?1",
+                params![target_rowid],
+                |r| r.get(0),
+            )
+            .expect("read uniq_key");
+        assert!(
+            updated_uk.starts_with("canada|Centennial Definitives 1967-73 - Coil stamps|468i|"),
+            "expected UUID-suffixed uniq_key, got: {updated_uk}"
+        );
+        let uuid_part = updated_uk.rsplit('|').next().unwrap_or("");
+        assert!(
+            uuid::Uuid::parse_str(uuid_part).is_ok(),
+            "trailing uniq_key segment should be a valid UUID, got: {uuid_part}"
+        );
+
+        // Also verify save_left_stamp does not collide when editing onto matching series + sg_number
+        let edit_req: SaveLeftStampRequest = serde_json::from_value(serde_json::json!({
+            "rowid": target_rowid,
+            "sg_number": "468i",
+            "catalog_code": "sn",
+            "year": 1967,
+            "series": "Centennial Definitives 1967-73 - Coil stamps",
+            "description": "Updated coil stamp"
+        }))
+        .expect("deserialize SaveLeftStampRequest");
+        let edit_resp = save_left_stamp(&conn, &db_str, "Canada", edit_req);
+        assert!(
+            edit_resp.ok,
+            "save_left_stamp failed: {}",
+            edit_resp.message
+        );
+        let edited_uk: String = conn
+            .query_row(
+                "SELECT uniq_key FROM stamps WHERE rowid = ?1",
+                params![target_rowid],
+                |r| r.get(0),
+            )
+            .expect("read edited uniq_key");
+        let edited_uuid_part = edited_uk.rsplit('|').next().unwrap_or("");
+        assert!(
+            uuid::Uuid::parse_str(edited_uuid_part).is_ok(),
+            "save_left_stamp uniq_key should retain a UUID suffix, got: {edited_uk}"
+        );
     }
 }
