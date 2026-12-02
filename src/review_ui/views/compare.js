@@ -1056,8 +1056,14 @@ function leftSearchText(item) {
         item?.sg_number,
         item?.series,
         item?.description,
+        item?.themes,
         item?.watermark,
         item?.context,
+        item?.country,
+        item?.issued_on,
+        item?.stamp_type,
+        item?.denomination,
+        item?.stamp_color,
         item?.colnect_id,
         item?.colnect_name,
         item?.colnect_catalog_codes,
@@ -1077,8 +1083,10 @@ function rightSearchText(item) {
         item?.series,
         item?.name,
         item?.country,
+        item?.issued_on,
         item?.catalog_codes_text,
         item?.description,
+        item?.themes,
         item?.watermark,
         item?.format,
         item?.emission,
@@ -2178,10 +2186,10 @@ function buildRightCatalogSelectOptions(r, selectedCode, selectedType) {
 
 function ordinalValueForCatalog(item, catalogCode) {
     const code = normalizeCatalogCodeForUi(catalogCode);
-    if (code === 'sg') return item?.ord_sg || '';
-    if (code === 'sn') return item?.ord_sn || '';
-    if (code === 'mi') return item?.ord_mi || '';
-    if (code === 'yt') return item?.ord_yt || '';
+    if (code === 'sg') return item?.ord_sg || item?.colnect_ord_sg || '';
+    if (code === 'sn') return item?.ord_sn || item?.colnect_ord_sn || '';
+    if (code === 'mi') return item?.ord_mi || item?.colnect_ord_mi || '';
+    if (code === 'yt') return item?.ord_yt || item?.colnect_ord_yt || '';
     return '';
 }
 
@@ -2271,6 +2279,10 @@ function render(options) {
   }
 
   const l = left[leftIdx];
+    const effectiveCatalogCode = getEffectiveDefaultCatalogCode();
+    const effectiveCatalogCodeUpper = String(effectiveCatalogCode || '').toUpperCase();
+    const effectiveCatalogOrdLabel = `Ord Current Catalog (${effectiveCatalogCodeUpper || 'N/A'})`;
+    const leftEffectiveCatalogOrdValue = ordinalValueForCatalog(l, effectiveCatalogCode);
     const leftCatalogCode = effectiveCatalogCodeForItem(l);
     const leftCatalogLabel = catalogDisplayName(leftCatalogCode);
     const leftCatalogTypeLabel = leftCatalogCode
@@ -2330,12 +2342,14 @@ function render(options) {
                     ${row('Catalog #', l.sg_number)}
                     ${row('Catalog Codes Text', l.colnect_catalog_codes)}
                     ${row('Year', l.year)}
-                    ${row('Country', l.colnect_country)}
+                    ${row('Issued On', l.issued_on)}
+                    ${row('Country', l.colnect_country || l.country)}
                     ${row('Series', l.series)}
                     ${row('Page URL', l.colnect_page_url)}
                     ${row('Image URL', l.colnect_image_url)}
                     ${row('Name', l.colnect_name)}
                     ${row('Description', l.description)}
+                    ${row('Themes', l.themes || l.context)}
                     ${row('Watermark', l.watermark)}
                     ${row('Format', l.colnect_format)}
                     ${row('Emission', l.colnect_emission)}
@@ -2344,17 +2358,18 @@ function render(options) {
                     ${row('Gum', l.colnect_gum)}
                     ${row('Width', l.colnect_width)}
                     ${row('Height', l.colnect_height)}
-                    ${row('Face Value', l.colnect_face_value)}
-                    ${row('Currency', l.colnect_currency)}
-                    ${row('Colors', l.colnect_colors)}
+                    ${row('Face Value', l.colnect_face_value || l.denomination)}
+                    ${row('Currency', l.colnect_currency || l.currency)}
+                    ${row('Colors', l.colnect_colors || l.stamp_color)}
                     ${row('Design', l.design)}
                     ${row('Engraving', l.engraving)}
                     ${row('Perforation', l.perforation)}
+                    ${row(effectiveCatalogOrdLabel, leftEffectiveCatalogOrdValue)}
                     ${row('ORD MI', l.colnect_ord_mi)}
                     ${row('ORD SN', l.colnect_ord_sn)}
                     ${row('ORD YT', l.colnect_ord_yt)}
                     ${row('ORD SG', l.colnect_ord_sg)}
-                    ${row('Print Run', l.colnect_print_run)}
+                    ${row('Print Run', l.colnect_print_run || l.stamps_issued)}
                     ${row('Expiry Date', l.colnect_expiry_date)}
                     ${row('Parent Item', l.colnect_parent_item)}
                     ${row('Variant', l.colnect_variant)}
@@ -2367,6 +2382,10 @@ function render(options) {
                     ${row('Public Note', l.colnect_public_note)}
                     ${row('Private Note', l.colnect_private_note)}
                     ${row('Context', l.context)}
+                    ${row('Stamp Type', l.stamp_type)}
+                    ${row('Denomination', l.denomination)}
+                    ${row('StampWorld Color', l.stamp_color)}
+                    ${row('Stamps Issued', l.stamps_issued)}
                     ${row('Image Path', l.image_path)}
                     ${row('StampWorld URL', l.stampworld_image_url)}
                     ${allDbRows(l.all_db_fields)}
@@ -2450,9 +2469,6 @@ function render(options) {
         updateRightSearchStatus();
     ensureRightImageUrl(r);
   const rightImg = b(r.image_abs) ? `/image?path=${encodeURIComponent(r.image_abs)}` : r.image_url;
-        const effectiveCatalogCode = getEffectiveDefaultCatalogCode();
-        const effectiveCatalogCodeUpper = String(effectiveCatalogCode || '').toUpperCase();
-        const effectiveCatalogOrdLabel = `Ord Current Catalog (${effectiveCatalogCodeUpper || 'N/A'})`;
         const effectiveCatalogOrdValue = ordinalValueForCatalog(r, effectiveCatalogCode);
     const rightCatalogType = inferCatalogTypeForNumber(
         r.catalog_codes_text,
@@ -2512,12 +2528,14 @@ function render(options) {
                     ${row('Catalog #', r.sg_number)}
                     ${row('Catalog Codes Text', r.catalog_codes_text)}
                     ${row('Year', r.year)}
+                    ${row('Issued On', r.issued_on)}
                     ${row('Country', r.country)}
                     ${row('Series', r.series)}
                     ${row('Page URL', r.page_url)}
                     ${row('Image URL', r.image_url)}
                     ${row('Name', r.name)}
                     ${row('Description', r.description)}
+                    ${row('Themes', r.themes || r.context)}
                     ${row('Watermark', r.watermark)}
                     ${row('Format', r.format)}
                     ${row('Emission', r.emission)}
@@ -3064,7 +3082,7 @@ function openLeftEditor(mode) {
     document.getElementById('leftEditorDesign').value = base?.design || '';
     document.getElementById('leftEditorEngraving').value = base?.engraving || '';
     document.getElementById('leftEditorPerforation').value = base?.perforation || '';
-    document.getElementById('leftEditorContext').value = base?.context || '';
+    document.getElementById('leftEditorContext').value = base?.context || base?.themes || '';
     document.getElementById('leftEditorWidth').value = base?.width || base?.colnect_width || '';
     document.getElementById('leftEditorHeight').value = base?.height || base?.colnect_height || '';
     document.getElementById('leftEditorColnectPageUrl').value = base?.colnect_page_url || '';

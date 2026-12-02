@@ -258,7 +258,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
 <label>Design <textarea id='leftEditorDesign'></textarea></label>
 <label>Engraving <textarea id='leftEditorEngraving'></textarea></label>
 <label>Perforation <textarea id='leftEditorPerforation'></textarea></label>
-<label>Context / Notes <textarea id='leftEditorContext'></textarea></label>";
+<label>Themes / Context <textarea id='leftEditorContext'></textarea></label>";
 
     let edit_based_page_dimensions =" <div class='leftEditorSectionDimensions'>
     <div class='leftEditorDimsGrid' style='color: black;'>

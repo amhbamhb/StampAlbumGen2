@@ -58,7 +58,7 @@ pub(super) fn render_compare_filters_html() -> String {
                     <label><input type='checkbox' id='f_design'/> design</label>
                     <label><input type='checkbox' id='f_engraving'/> engraving</label>
                     <label><input type='checkbox' id='f_perforation'/> perforation</label>
-                    <label><input type='checkbox' id='f_context'/> context</label>
+                    <label><input type='checkbox' id='f_context'/> themes / context</label>
                     <label><input type='checkbox' id='f_links' checked/> colnect links</label>
                     <label><input type='checkbox' id='f_image_url' checked/> colnect image url</label>
                     <label><input type='checkbox' id='f_colnect_meta' checked/> colnect metadata fields</label>

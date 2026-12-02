@@ -266,6 +266,22 @@ struct LeftStamp {
     colnect_public_note: String,
     colnect_private_note: String,
     #[serde(default)]
+    country: String,
+    #[serde(default)]
+    issued_on: String,
+    #[serde(default)]
+    themes: String,
+    #[serde(default)]
+    stamp_type: String,
+    #[serde(default)]
+    denomination: String,
+    #[serde(default)]
+    stamp_color: String,
+    #[serde(default)]
+    stamps_issued: String,
+    #[serde(default)]
+    currency: String,
+    #[serde(default)]
     native_style_json: String,
     all_db_fields: Vec<DbField>,
 }
@@ -335,6 +351,10 @@ struct RightCandidate {
     condition: String,
     public_note: String,
     private_note: String,
+    #[serde(default)]
+    issued_on: String,
+    #[serde(default)]
+    themes: String,
     catalog_code_pairs: Vec<CatalogCodePair>,
 }
 
