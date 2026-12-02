@@ -24,6 +24,9 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
         // Continue and attempt to open the DB - the original behaviour was to fail here;
         // returning the error from Connection::open will surface the problem to callers.
     }
+    let existed_non_empty = std::fs::metadata(db_path)
+        .map(|md| md.len() > 0)
+        .unwrap_or(false);
     let conn = Connection::open(db_path)?;
     // Log the path opened and some filesystem metadata to help debug DB path mismatches
     let canonical =
@@ -255,8 +258,44 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
         [],
     )?;
 
+    let needs_required_migration =
+        existed_non_empty && crate::db_utils::migrations::has_pending_required_migrations(&conn);
+    let safety_backup = if needs_required_migration {
+        match crate::db_utils::migrations::create_timestamped_db_backup(
+            &conn,
+            std::path::Path::new(db_path),
+        ) {
+            Ok(bp) => Some(bp),
+            Err(e) => {
+                error!(
+                    "Could not create pre-migration safety backup for {}: {}",
+                    db_path, e
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     crate::db_utils::migrations::ensure_schema_migrations_table(&conn)?;
-    crate::db_utils::migrations::run_pending_schema_migrations(&conn)?;
+    if let Err(mig_err) = crate::db_utils::migrations::run_pending_schema_migrations(&conn) {
+        error!("Database migration failed for {}: {}", db_path, mig_err);
+        if let Some(ref bp) = safety_backup {
+            drop(conn);
+            if let Err(restore_err) = crate::db_utils::migrations::restore_db_from_backup(
+                std::path::Path::new(db_path),
+                bp,
+            ) {
+                error!(
+                    "Auto-restore from backup {} failed: {}",
+                    bp.display(),
+                    restore_err
+                );
+            }
+        }
+        return Err(mig_err);
+    }
     debug!("Database schema ensured via numbered migrations.");
 
     Ok(conn)

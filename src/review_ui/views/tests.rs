@@ -223,4 +223,13 @@ fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
     assert!(html.contains("1. Frame &amp; Background"));
     assert!(html.contains("2. Side &amp; Image Labels"));
     assert!(html.contains("3. Image &amp; Text"));
+    assert!(!html.contains("{compare_db_upgrade_dialog_html}"));
+    assert!(html.contains("id='dbUpgradeDialog'"));
+    assert!(html.contains("id='btnDbUpgradeBadge'"));
+    assert!(html.contains("id='stampStyleDbUpgradeNotice'"));
+    assert!(html.contains("/api/db-upgrade-status"));
+    assert!(html.contains("/api/db-upgrade"));
+    assert!(html.contains("Automatic Backup &amp; Auto-Restore Protection"));
+    assert!(html.contains("Not Now (Keep Current Database)"));
+    assert!(html.contains("Back Up &amp; Update Database Now"));
 }

@@ -10,6 +10,7 @@ pub(super) fn render_compare_top_html(reconnect_banner_compare_html: &str) -> St
         <div class='topActionsRight'>
             <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualTop' class='btn-help' title='Open Help Manual (PDF)'>❓ Help Manual</a>
             <button id='btnConfigStaleBadge' class='btn-config-stale' style='display:none;' onclick='openConfigStalenessDialog()'>⚙️ New Settings Available</button>
+            <button id='btnDbUpgradeBadge' class='btn-config-stale' style='display:none;' onclick='openDbUpgradeDialog()' title='Optional database update available (includes automatic backup &amp; restore)'>🗄️ Optional DB Update</button>
             <button id='btnUpdateBadge' class='btn-update' style='display:none;' onclick='openUpdateDialog()'>✨ Update Available</button>
             <button class='danger' onclick='closeReviewUi()' title='Close Review UI and exit the program'>Close Review UI</button>
         </div>
@@ -227,6 +228,11 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                 <div id='stampStyleStampInfo' class='stampStyleStampInfo'>Select a stamp to customize</div>
             </div>
             <button type='button' class='btn-subtle stampStyleCloseBtn' onclick='closeStampStyleModal()' aria-label='Close'>&times;</button>
+        </div>
+
+        <div id='stampStyleDbUpgradeNotice' style='display:none;margin:10px 18px 0 18px;padding:10px 12px;border-radius:8px;border:1px solid #fcd34d;background:#fffbeb;color:#78350f;font-size:12.5px;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;'>
+            <span><strong>Optional Database Update Needed to Save:</strong> You can preview every style here right now. Saving per-stamp styles to your database requires a one-time optional database update (with automatic backup &amp; restore).</span>
+            <button type='button' class='btn-config' onclick='openDbUpgradeDialog()'>Back Up &amp; Update Database&#8230;</button>
         </div>
 
         <div class='stampStyleBody'>
@@ -561,6 +567,57 @@ pub(super) fn render_stamp_style_modal_html() -> String {
         </div>
     </div>
 </div>"#.to_string()
+}
+
+pub(super) fn render_db_upgrade_dialog_html() -> String {
+    r#"<dialog id='dbUpgradeDialog' style='padding:24px;border-radius:10px;border:1px solid #cbd5e1;max-width:580px;width:92%;box-sizing:border-box;box-shadow:0 12px 30px rgba(0,0,0,0.22);font-family:system-ui,-apple-system,sans-serif;'>
+    <div style='display:flex;flex-direction:column;gap:14px;'>
+        <div style='display:flex;align-items:flex-start;justify-content:space-between;gap:12px;'>
+            <div>
+                <h3 id='dbUpgradeTitle' style='margin:0;color:#1e293b;font-size:18px;display:flex;align-items:center;gap:8px;'>
+                    <span>🗄️</span> Optional Database Update Available
+                </h3>
+                <p id='dbUpgradeSubtext' style='margin:5px 0 0 0;font-size:13px;color:#475569;line-height:1.45;'>
+                    A one-time optional update is available for your country stamp database.
+                </p>
+            </div>
+            <button type='button' onclick='closeDbUpgradeDialog()' style='background:none;border:none;font-size:20px;color:#64748b;cursor:pointer;padding:2px 6px;' aria-label='Close'>&times;</button>
+        </div>
+
+        <div style='background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px;'>
+            <strong style='font-size:13px;color:#14532d;display:flex;align-items:center;gap:6px;'>
+                <span>🛡️</span> Automatic Backup &amp; Auto-Restore Protection
+            </strong>
+            <p style='margin:6px 0 0 0;font-size:12.5px;color:#166534;line-height:1.45;'>
+                Before changing anything, StampAlbumGen2 automatically creates a verified, timestamped backup copy of your database right next to the original file (<code>.bak.&lt;timestamp&gt;</code>), checks SQLite integrity, and verifies your exact stamp count. If anything goes wrong at any step, your database is <strong>automatically restored from the backup</strong> so you cannot lose any data.
+            </p>
+        </div>
+
+        <div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;'>
+            <strong style='font-size:13px;color:#1e293b;display:flex;align-items:center;gap:6px;'>
+                <span>✨</span> Completely Optional &#8212; Nothing Is Changed Without Your Permission
+            </strong>
+            <p style='margin:6px 0 0 0;font-size:12.5px;color:#475569;line-height:1.45;'>
+                You do not have to update now. If you skip this update, your existing stamps, images, Colnect matches, and album/PDF generation continue working completely normally with album defaults. You can come back and run this anytime from the <strong>Optional DB Update</strong> button in the top bar.
+            </p>
+        </div>
+
+        <div style='background:#ffffff;border:1px solid #dbe4ec;border-radius:8px;padding:12px;'>
+            <strong style='font-size:13px;color:#0f2942;display:block;margin-bottom:6px;'>📋 What This Update Does (Plain English)</strong>
+            <div id='dbUpgradeMetaLine' style='font-size:12px;color:#475569;margin-bottom:8px;'></div>
+            <div id='dbUpgradeList' style='display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:#1e293b;'></div>
+        </div>
+
+        <div id='dbUpgradeStatusBox' style='display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px;color:#1e3a8a;font-size:13px;line-height:1.45;'>
+            <div id='dbUpgradeStatusMsg'></div>
+        </div>
+
+        <div style='display:flex;gap:10px;justify-content:flex-end;margin-top:4px;flex-wrap:wrap;'>
+            <button type='button' id='btnDbUpgradeDismiss' class='btn-subtle' onclick='dismissDbUpgradeDialog(true)'>Not Now (Keep Current Database)</button>
+            <button type='button' id='btnDoDbUpgrade' class='primary' onclick='executeDbUpgrade()'>Back Up &amp; Update Database Now</button>
+        </div>
+    </div>
+</dialog>"#.to_string()
 }
 
 pub(super) fn compare_head_css() -> String {

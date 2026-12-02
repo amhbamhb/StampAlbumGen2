@@ -2,16 +2,17 @@
 //!
 //! This module contains functions for migrating database schemas and data.
 
-use log::{debug, error};
+use log::{debug, error, info, warn};
 use rusqlite::{Connection, Result, params};
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 const LATEST_SCHEMA_VERSION: i64 = 4;
 
 // Type alias for a migration entry: (version, name, function)
 type MigrationEntry = (i64, &'static str, fn(&Connection) -> Result<()>);
 
-const CANONICAL_STAMPS_COLUMNS: [(&str, &str); 66] = [
+const CANONICAL_STAMPS_COLUMNS: [(&str, &str); 65] = [
     ("id", "INTEGER PRIMARY KEY"),
     ("country", "TEXT"),
     ("series", "TEXT"),
@@ -77,8 +78,11 @@ const CANONICAL_STAMPS_COLUMNS: [(&str, &str); 66] = [
     ("uniq_key", "TEXT DEFAULT ''"),
     ("issue_location", "TEXT DEFAULT ''"),
     ("quantity_printed", "TEXT DEFAULT ''"),
-    ("native_style_json", "TEXT DEFAULT ''"),
 ];
+
+/// Optional feature columns that are NEVER silently added to existing user
+/// databases without explicit user opt-in and automatic backup/restore.
+const OPTIONAL_STAMPS_COLUMNS: [(&str, &str); 1] = [("native_style_json", "TEXT DEFAULT ''")];
 
 const COLNECT_STAMPS_MIGRATION_COLUMNS: [(&str, &str); 41] = [
     ("name", "TEXT"),
@@ -277,10 +281,15 @@ fn migration_001_stamps_schema_alignment(conn: &Connection) -> Result<()> {
     ensure_columns(conn, "stamps", &CANONICAL_STAMPS_COLUMNS[1..])?;
 
     let existing = table_column_name_set(conn, "stamps")?;
-    let desired: HashSet<String> = CANONICAL_STAMPS_COLUMNS
+    let mut desired: HashSet<String> = CANONICAL_STAMPS_COLUMNS
         .iter()
         .map(|(name, _)| (*name).to_string())
         .collect();
+    for (opt_name, _) in OPTIONAL_STAMPS_COLUMNS {
+        if existing.contains(opt_name) {
+            desired.insert(opt_name.to_string());
+        }
+    }
 
     if existing != desired {
         debug!(
@@ -416,16 +425,23 @@ pub fn migrate_stamps_table(conn: &Connection) -> Result<()> {
 
     // Desired final schema columns and types (same as earlier, plus uniq_key)
     // include image_width_px and image_height_px so the canonical schema contains them
-    let desired_cols: Vec<String> = CANONICAL_STAMPS_COLUMNS
+    let mut desired_cols: Vec<String> = CANONICAL_STAMPS_COLUMNS
         .iter()
         .map(|(name, definition)| format!("{} {}", name, definition))
         .collect();
 
     // Also keep a simple list of desired column NAMES for matching existing columns.
-    let desired_col_names: Vec<&str> = CANONICAL_STAMPS_COLUMNS
+    let mut desired_col_names: Vec<&str> = CANONICAL_STAMPS_COLUMNS
         .iter()
         .map(|(name, _)| *name)
         .collect();
+
+    for (opt_name, opt_def) in OPTIONAL_STAMPS_COLUMNS {
+        if table_has_column(conn, "stamps", opt_name) {
+            desired_cols.push(format!("{} {}", opt_name, opt_def));
+            desired_col_names.push(opt_name);
+        }
+    }
 
     // Create new table
     let create_sql = format!(
@@ -754,6 +770,536 @@ pub fn migrate_fix_block_metadata(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Returns true if `table_name` exists and contains `column_name` (read-only).
+pub fn table_has_column(conn: &Connection, table_name: &str, column_name: &str) -> bool {
+    let pragma = format!("PRAGMA table_info({})", table_name);
+    let Ok(mut stmt) = conn.prepare(&pragma) else {
+        return false;
+    };
+    let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else {
+        return false;
+    };
+    rows.flatten()
+        .any(|col| col.eq_ignore_ascii_case(column_name))
+}
+
+/// Runs `PRAGMA integrity_check` and returns `Ok(true)` only when SQLite reports `"ok"`.
+pub fn check_sqlite_integrity(conn: &Connection) -> Result<bool> {
+    let verdict: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    Ok(verdict.eq_ignore_ascii_case("ok"))
+}
+
+/// Returns true if an existing database still has unapplied required migrations (versions 1..=4)
+/// or missing baseline compatibility columns that `run_pending_schema_migrations` will modify.
+pub fn has_pending_required_migrations(conn: &Connection) -> bool {
+    let has_migrations_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|v| v != 0)
+        .unwrap_or(false);
+    if !has_migrations_table {
+        return true;
+    }
+    let applied_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM schema_migrations WHERE version IN (1, 2, 3, 4)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if applied_count < 4 {
+        return true;
+    }
+    if let Ok(existing_stamps) = table_column_name_set(conn, "stamps")
+        && !existing_stamps.is_empty()
+    {
+        for (col, _) in &CANONICAL_STAMPS_COLUMNS[1..] {
+            if !existing_stamps.contains(*col) {
+                return true;
+            }
+        }
+    }
+    if let Ok(existing_colnect) = table_column_name_set(conn, "colnect_stamps")
+        && !existing_colnect.is_empty()
+    {
+        for (col, _) in &COLNECT_STAMPS_MIGRATION_COLUMNS {
+            if !existing_colnect.contains(*col) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Creates a verified, self-contained timestamped SQLite backup right next to `db_path`
+/// (`<filename>.bak.<YYYYMMDDHHMMSS>`). Uses SQLite `VACUUM INTO` so it works safely on
+/// active connections across Windows and Linux without locking or partial WAL files.
+pub fn create_timestamped_db_backup(
+    conn: &Connection,
+    db_path: &Path,
+) -> std::result::Result<PathBuf, String> {
+    let parent = db_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = db_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("Invalid database filename: {}", db_path.display()))?;
+    let ts = crate::time_utils::formatted_now("%Y%m%d%H%M%S");
+    let mut backup_path = parent.join(format!("{file_name}.bak.{ts}"));
+    let mut suffix = 1usize;
+    while backup_path.exists() {
+        backup_path = parent.join(format!("{file_name}.bak.{ts}_{suffix}"));
+        suffix += 1;
+    }
+
+    // Best-effort WAL checkpoint before snapshot
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+
+    let backup_str = backup_path.to_string_lossy().to_string();
+    let vacuum_res = conn.execute("VACUUM INTO ?1", params![backup_str]);
+    if let Err(vac_err) = vacuum_res {
+        warn!(
+            "VACUUM INTO backup failed ({}), falling back to file copy for {}",
+            vac_err,
+            db_path.display()
+        );
+        let _ = std::fs::remove_file(&backup_path);
+        std::fs::copy(db_path, &backup_path).map_err(|e| {
+            format!(
+                "Failed to create database backup at {}: {} (after VACUUM INTO error: {})",
+                backup_path.display(),
+                e,
+                vac_err
+            )
+        })?;
+    }
+
+    // Verify the backup file itself passes SQLite integrity_check
+    let verify_conn = Connection::open(&backup_path).map_err(|e| {
+        format!(
+            "Created backup at {}, but could not open it for verification: {}",
+            backup_path.display(),
+            e
+        )
+    })?;
+    let intact = check_sqlite_integrity(&verify_conn).map_err(|e| {
+        format!(
+            "Integrity check on backup {} failed: {}",
+            backup_path.display(),
+            e
+        )
+    })?;
+    if !intact {
+        return Err(format!(
+            "Backup file {} failed SQLite integrity verification; aborting database update.",
+            backup_path.display()
+        ));
+    }
+
+    info!(
+        "Created verified database backup at {}",
+        backup_path.display()
+    );
+    Ok(backup_path)
+}
+
+/// Restores `db_path` from a verified `backup_path`, removing stale `-wal`/`-shm`
+/// sidecars so SQLite opens the exact backed-up snapshot cleanly.
+pub fn restore_db_from_backup(
+    db_path: &Path,
+    backup_path: &Path,
+) -> std::result::Result<(), String> {
+    if !backup_path.exists() {
+        return Err(format!(
+            "Cannot restore database: backup file does not exist at {}",
+            backup_path.display()
+        ));
+    }
+    let mut wal_os = db_path.as_os_str().to_os_string();
+    wal_os.push("-wal");
+    let wal_path = PathBuf::from(wal_os);
+    let mut shm_os = db_path.as_os_str().to_os_string();
+    shm_os.push("-shm");
+    let shm_path = PathBuf::from(shm_os);
+    let _ = std::fs::remove_file(&wal_path);
+    let _ = std::fs::remove_file(&shm_path);
+
+    std::fs::copy(backup_path, db_path).map_err(|e| {
+        format!(
+            "Failed to restore database {} from backup {}: {}",
+            db_path.display(),
+            backup_path.display(),
+            e
+        )
+    })?;
+
+    let verify_conn = Connection::open(db_path).map_err(|e| {
+        format!(
+            "Restored {} from backup, but could not reopen to verify: {}",
+            db_path.display(),
+            e
+        )
+    })?;
+    let intact = check_sqlite_integrity(&verify_conn).map_err(|e| {
+        format!(
+            "Integrity check failed after restoring {}: {}",
+            db_path.display(),
+            e
+        )
+    })?;
+    if !intact {
+        return Err(format!(
+            "Restored database {} did not pass integrity check",
+            db_path.display()
+        ));
+    }
+    info!(
+        "Successfully restored database {} from backup {}",
+        db_path.display(),
+        backup_path.display()
+    );
+    Ok(())
+}
+
+/// User-friendly description of a single optional schema upgrade available for a country DB.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PendingDbUpgradeItem {
+    pub id: String,
+    pub version: i64,
+    pub title: String,
+    pub summary: String,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub optional: bool,
+}
+
+/// Read-only inspection result telling the Review UI whether optional DB upgrades exist.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DbUpgradeStatus {
+    pub needs_upgrade: bool,
+    pub db_path: String,
+    pub stamp_count: i64,
+    pub upgrades: Vec<PendingDbUpgradeItem>,
+}
+
+/// Structured result of running an optional database upgrade with auto-backup & auto-restore.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DbUpgradeOutcome {
+    pub ok: bool,
+    pub message: String,
+    pub backup_path: Option<String>,
+    pub restored_from_backup: bool,
+    pub stamp_count_before: i64,
+    pub stamp_count_after: i64,
+    pub applied_upgrades: Vec<String>,
+}
+
+/// Inspects a country SQLite database WITHOUT modifying it and reports any optional
+/// schema updates available in friendly English.
+pub fn inspect_db_upgrade_status(conn: &Connection, db_path: &str) -> DbUpgradeStatus {
+    let stamp_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+        .unwrap_or(0);
+    let mut upgrades = Vec::new();
+
+    let has_stamps_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='stamps')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|v| v != 0)
+        .unwrap_or(false);
+
+    if has_stamps_table && !table_has_column(conn, "stamps", "native_style_json") {
+        upgrades.push(PendingDbUpgradeItem {
+            id: "native_stamp_style_column".to_string(),
+            version: 5,
+            title: "Per-Stamp Native PDF Styling".to_string(),
+            summary: "Adds one optional column (native_style_json) to the stamps table so you can save custom frames, backgrounds, side/image labels, and grayscale settings per stamp directly in your country database. None of your existing stamps, images, or Colnect matches are changed or removed.".to_string(),
+            table: "stamps".to_string(),
+            columns: vec!["native_style_json".to_string()],
+            optional: true,
+        });
+    }
+
+    DbUpgradeStatus {
+        needs_upgrade: !upgrades.is_empty(),
+        db_path: db_path.to_string(),
+        stamp_count,
+        upgrades,
+    }
+}
+
+fn is_file_backed_db_path(db_path: &str) -> bool {
+    let trimmed = db_path.trim();
+    !trimmed.is_empty() && trimmed != ":memory:" && Path::new(trimmed).exists()
+}
+
+/// Safely applies optional database upgrades with:
+/// 1. Pre-upgrade integrity check and row-count snapshot,
+/// 2. Verified timestamped backup file (`<db>.bak.<timestamp>`) for file-backed DBs,
+/// 3. Transactional schema update (`BEGIN IMMEDIATE ... COMMIT`),
+/// 4. Post-upgrade integrity, row-count, and column verification, and
+/// 5. Automatic rollback + file restore from backup if ANY step fails.
+pub fn apply_optional_db_upgrades_with_backup_and_restore(
+    conn: &mut Connection,
+    db_path: &str,
+) -> DbUpgradeOutcome {
+    apply_optional_db_upgrades_inner(conn, db_path, None)
+}
+
+/// Internal runner allowing unit tests to inject a simulated failure hook after backup
+/// creation to verify automatic rollback and restore from backup.
+type UpgradeFailureHook = fn(&Connection) -> std::result::Result<(), String>;
+
+fn apply_optional_db_upgrades_inner(
+    conn: &mut Connection,
+    db_path: &str,
+    inject_failure_hook: Option<UpgradeFailureHook>,
+) -> DbUpgradeOutcome {
+    let status = inspect_db_upgrade_status(conn, db_path);
+    if !status.needs_upgrade {
+        return DbUpgradeOutcome {
+            ok: true,
+            message: format!(
+                "Your database is already up to date ({} stamps verified) — no changes were needed.",
+                status.stamp_count
+            ),
+            backup_path: None,
+            restored_from_backup: false,
+            stamp_count_before: status.stamp_count,
+            stamp_count_after: status.stamp_count,
+            applied_upgrades: Vec::new(),
+        };
+    }
+
+    let stamp_count_before = status.stamp_count;
+    match check_sqlite_integrity(conn) {
+        Ok(true) => {}
+        Ok(false) => {
+            return DbUpgradeOutcome {
+                ok: false,
+                message: "Aborted database update because the existing database did not pass SQLite integrity verification. No changes were made.".to_string(),
+                backup_path: None,
+                restored_from_backup: false,
+                stamp_count_before,
+                stamp_count_after: stamp_count_before,
+                applied_upgrades: Vec::new(),
+            };
+        }
+        Err(e) => {
+            return DbUpgradeOutcome {
+                ok: false,
+                message: format!(
+                    "Aborted database update because pre-update integrity check could not run: {}. No changes were made.",
+                    e
+                ),
+                backup_path: None,
+                restored_from_backup: false,
+                stamp_count_before,
+                stamp_count_after: stamp_count_before,
+                applied_upgrades: Vec::new(),
+            };
+        }
+    }
+
+    let file_backed = is_file_backed_db_path(db_path);
+    let backup_path: Option<PathBuf> = if file_backed {
+        match create_timestamped_db_backup(conn, Path::new(db_path)) {
+            Ok(bp) => Some(bp),
+            Err(e) => {
+                return DbUpgradeOutcome {
+                    ok: false,
+                    message: format!(
+                        "Could not create a safety backup before updating the database ({}). No changes were made to your database.",
+                        e
+                    ),
+                    backup_path: None,
+                    restored_from_backup: false,
+                    stamp_count_before,
+                    stamp_count_after: stamp_count_before,
+                    applied_upgrades: Vec::new(),
+                };
+            }
+        }
+    } else {
+        None
+    };
+
+    let backup_path_str = backup_path
+        .as_ref()
+        .map(|p| p.to_string_lossy().to_string());
+
+    let apply_result: std::result::Result<Vec<String>, String> = (|| {
+        ensure_schema_migrations_table(conn)
+            .map_err(|e| format!("Could not ensure schema_migrations table: {}", e))?;
+        conn.execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|e| format!("Could not start safe database transaction: {}", e))?;
+
+        let mut applied = Vec::new();
+        for item in &status.upgrades {
+            if item.id == "native_stamp_style_column" {
+                if !table_has_column(conn, "stamps", "native_style_json") {
+                    conn.execute(
+                        "ALTER TABLE stamps ADD COLUMN native_style_json TEXT DEFAULT ''",
+                        [],
+                    )
+                    .map_err(|e| {
+                        format!("Failed adding optional column native_style_json: {}", e)
+                    })?;
+                }
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (?1, ?2)",
+                    params![item.version, item.id],
+                )
+                .map_err(|e| format!("Failed recording schema migration version: {}", e))?;
+                applied.push(item.title.clone());
+            }
+        }
+
+        if let Some(hook) = inject_failure_hook {
+            hook(conn)?;
+        }
+
+        // Verify row count, column presence, and integrity BEFORE committing
+        let count_after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+            .map_err(|e| format!("Failed verifying stamp count after upgrade: {}", e))?;
+        if count_after != stamp_count_before {
+            return Err(format!(
+                "Safety check failed: stamp count changed from {} to {}",
+                stamp_count_before, count_after
+            ));
+        }
+        if !table_has_column(conn, "stamps", "native_style_json") {
+            return Err(
+                "Safety check failed: native_style_json column not present after upgrade"
+                    .to_string(),
+            );
+        }
+        let intact = check_sqlite_integrity(conn)
+            .map_err(|e| format!("Pre-commit integrity check failed: {}", e))?;
+        if !intact {
+            return Err("Pre-commit SQLite integrity check returned an error".to_string());
+        }
+
+        conn.execute_batch("COMMIT;")
+            .map_err(|e| format!("Failed committing database upgrade transaction: {}", e))?;
+
+        // Post-commit verification
+        let post_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+            .map_err(|e| format!("Post-commit stamp count verification failed: {}", e))?;
+        if post_count != stamp_count_before {
+            return Err(format!(
+                "Post-commit safety check failed: stamp count {} != {}",
+                post_count, stamp_count_before
+            ));
+        }
+        let post_intact = check_sqlite_integrity(conn)
+            .map_err(|e| format!("Post-commit integrity check failed: {}", e))?;
+        if !post_intact {
+            return Err("Post-commit SQLite integrity check failed".to_string());
+        }
+
+        Ok(applied)
+    })();
+
+    match apply_result {
+        Ok(applied_upgrades) => {
+            let backup_note = backup_path_str
+                .as_ref()
+                .map(|bp| format!(" A safety backup was saved at: {}", bp))
+                .unwrap_or_default();
+            DbUpgradeOutcome {
+                ok: true,
+                message: format!(
+                    "Database updated safely! Verified all {} stamp(s) intact.{}",
+                    stamp_count_before, backup_note
+                ),
+                backup_path: backup_path_str,
+                restored_from_backup: false,
+                stamp_count_before,
+                stamp_count_after: stamp_count_before,
+                applied_upgrades,
+            }
+        }
+        Err(err_msg) => {
+            error!(
+                "Optional DB upgrade failed for {}: {}. Rolling back and restoring backup.",
+                db_path, err_msg
+            );
+            let _ = conn.execute_batch("ROLLBACK;");
+
+            let mut restored_ok = false;
+            let mut restore_note = String::new();
+            if let Some(ref bp) = backup_path {
+                // Temporarily release the live file handle so file-level restore succeeds cleanly on Windows & Linux.
+                if let Ok(placeholder) = Connection::open_in_memory() {
+                    let old_conn = std::mem::replace(conn, placeholder);
+                    drop(old_conn);
+                    match restore_db_from_backup(Path::new(db_path), bp) {
+                        Ok(()) => match Connection::open(db_path) {
+                            Ok(reopened) => {
+                                *conn = reopened;
+                                restored_ok = true;
+                                restore_note = format!(
+                                    " No data was lost — your database was automatically restored from backup: {}",
+                                    bp.display()
+                                );
+                            }
+                            Err(reopen_err) => {
+                                restore_note = format!(
+                                    " Backup was restored to disk ({}), but reopening failed: {}",
+                                    bp.display(),
+                                    reopen_err
+                                );
+                            }
+                        },
+                        Err(restore_err) => {
+                            if let Ok(reopened) = Connection::open(db_path) {
+                                *conn = reopened;
+                            }
+                            restore_note = format!(
+                                " Transaction was rolled back, and your original safety backup remains untouched at {} (auto-restore note: {}).",
+                                bp.display(),
+                                restore_err
+                            );
+                        }
+                    }
+                }
+            } else {
+                restored_ok = true;
+                restore_note =
+                    " Transaction was rolled back cleanly; no data was lost.".to_string();
+            }
+
+            let count_now: i64 = conn
+                .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+                .unwrap_or(stamp_count_before);
+
+            DbUpgradeOutcome {
+                ok: false,
+                message: format!(
+                    "Database update could not be completed ({}).{}",
+                    err_msg, restore_note
+                ),
+                backup_path: backup_path_str,
+                restored_from_backup: restored_ok,
+                stamp_count_before,
+                stamp_count_after: count_now,
+                applied_upgrades: Vec::new(),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ensure_schema_migrations_table, run_pending_schema_migrations};
@@ -921,5 +1467,118 @@ mod tests {
 
         let us1847_stamp_columns = column_names(&conn, "us1847_stamps");
         assert!(us1847_stamp_columns.iter().any(|name| name == "color"));
+    }
+
+    #[test]
+    fn optional_db_upgrade_creates_verified_backup_and_preserves_all_stamps() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_file = dir.path().join("Canada.db");
+        let db_str = db_file.to_string_lossy().to_string();
+
+        let mut conn = Connection::open(&db_file).expect("open db");
+        conn.execute_batch(
+            "CREATE TABLE stamps (
+                id INTEGER PRIMARY KEY,
+                country TEXT,
+                series TEXT,
+                year INTEGER,
+                sg_number TEXT
+            );
+            INSERT INTO stamps (country, series, year, sg_number) VALUES ('Canada', 'Centennial', 1967, '454');
+            INSERT INTO stamps (country, series, year, sg_number) VALUES ('Canada', 'Centennial', 1967, '455');",
+        )
+        .expect("seed db");
+
+        let before = super::inspect_db_upgrade_status(&conn, &db_str);
+        assert!(before.needs_upgrade);
+        assert_eq!(before.stamp_count, 2);
+        assert_eq!(before.upgrades.len(), 1);
+        assert!(before.upgrades[0].optional);
+        // Inspection must remain strictly read-only
+        assert!(!super::table_has_column(
+            &conn,
+            "stamps",
+            "native_style_json"
+        ));
+
+        let outcome = super::apply_optional_db_upgrades_with_backup_and_restore(&mut conn, &db_str);
+        assert!(outcome.ok, "upgrade should succeed: {}", outcome.message);
+        assert!(!outcome.restored_from_backup);
+        assert_eq!(outcome.stamp_count_before, 2);
+        assert_eq!(outcome.stamp_count_after, 2);
+        let bak_path = outcome.backup_path.expect("backup path created");
+        assert!(std::path::Path::new(&bak_path).exists());
+        assert!(super::table_has_column(
+            &conn,
+            "stamps",
+            "native_style_json"
+        ));
+
+        // Backup file should preserve original pre-upgrade rows intact
+        let bak_conn = Connection::open(&bak_path).expect("open backup");
+        let bak_count: i64 = bak_conn
+            .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+            .expect("backup row count");
+        assert_eq!(bak_count, 2);
+        assert!(!super::table_has_column(
+            &bak_conn,
+            "stamps",
+            "native_style_json"
+        ));
+
+        // Second inspection reports up-to-date
+        let after = super::inspect_db_upgrade_status(&conn, &db_str);
+        assert!(!after.needs_upgrade);
+    }
+
+    #[test]
+    fn optional_db_upgrade_auto_restores_from_backup_on_failure() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_file = dir.path().join("GreatBritain.db");
+        let db_str = db_file.to_string_lossy().to_string();
+
+        let mut conn = Connection::open(&db_file).expect("open db");
+        conn.execute_batch(
+            "CREATE TABLE stamps (
+                id INTEGER PRIMARY KEY,
+                country TEXT,
+                series TEXT,
+                year INTEGER,
+                sg_number TEXT
+            );
+            INSERT INTO stamps (country, series, year, sg_number) VALUES ('Great Britain', 'Penny Black', 1840, '1');",
+        )
+        .expect("seed db");
+
+        fn simulate_failure(_conn: &Connection) -> std::result::Result<(), String> {
+            Err("simulated mid-upgrade disk/schema error".to_string())
+        }
+
+        let outcome =
+            super::apply_optional_db_upgrades_inner(&mut conn, &db_str, Some(simulate_failure));
+        assert!(!outcome.ok);
+        assert!(outcome.restored_from_backup);
+        assert!(outcome.backup_path.is_some());
+        assert_eq!(outcome.stamp_count_before, 1);
+        assert_eq!(outcome.stamp_count_after, 1);
+        assert!(
+            outcome
+                .message
+                .contains("automatically restored from backup")
+        );
+
+        // Database must be cleanly restored to its exact pre-upgrade state with zero data loss
+        assert!(!super::table_has_column(
+            &conn,
+            "stamps",
+            "native_style_json"
+        ));
+        assert!(super::check_sqlite_integrity(&conn).expect("integrity"));
+        let sg: String = conn
+            .query_row("SELECT sg_number FROM stamps WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .expect("restored row");
+        assert_eq!(sg, "1");
     }
 }

@@ -1828,7 +1828,7 @@ pub(super) struct ReviewHandlersStateRequests {
 // }
 pub(super) fn serve_review_requests(
     server: &Server,
-    input: ReviewHandlersStateRequests,
+    mut input: ReviewHandlersStateRequests,
 ) -> ReviewHandlersState {
     let reload_requested = false;
     let mut return_to_start_requested = false;
@@ -2391,6 +2391,42 @@ pub(super) fn serve_review_requests(
             continue;
         }
 
+        if method == Method::Get && req_url == "/api/db-upgrade-status" {
+            let status =
+                crate::db_utils::migrations::inspect_db_upgrade_status(&input.conn, &input.db_path);
+            let resp_json = serde_json::json!({
+                "needs_upgrade": status.needs_upgrade,
+                "db_path": status.db_path,
+                "album_name": input.album_name,
+                "stamp_count": status.stamp_count,
+                "upgrades": status.upgrades,
+            })
+            .to_string();
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/api/db-upgrade" {
+            let outcome =
+                crate::db_utils::migrations::apply_optional_db_upgrades_with_backup_and_restore(
+                    &mut input.conn,
+                    &input.db_path,
+                );
+            let resp_json = serde_json::to_string(&outcome).unwrap_or_else(|_| {
+                "{\"ok\":false,\"message\":\"serialization failed\",\"backup_path\":null,\"restored_from_backup\":false,\"stamp_count_before\":0,\"stamp_count_after\":0,\"applied_upgrades\":[]}".to_string()
+            });
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
         if method == Method::Post && req_url == "/save-stamp-style" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
@@ -2410,6 +2446,7 @@ pub(super) fn serve_review_requests(
                     updated_count: 0,
                     native_style_json: String::new(),
                     affected_rowids: Vec::new(),
+                    upgrade_required: false,
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"updated_count\":0,\"native_style_json\":\"\",\"affected_rowids\":[]}".to_string()

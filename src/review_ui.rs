@@ -286,6 +286,8 @@ struct SaveStampStyleResponse {
     updated_count: usize,
     native_style_json: String,
     affected_rowids: Vec<i64>,
+    #[serde(default)]
+    upgrade_required: bool,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]

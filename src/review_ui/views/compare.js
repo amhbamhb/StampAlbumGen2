@@ -4983,6 +4983,7 @@ function openStampStyleModal() {
     updateStampStylePreview();
     setStampStyleStatus('Ready — changes are previewed live and saved to SQLite.', '');
 
+    updateStampStyleDbUpgradeNotice();
     const backdrop = document.getElementById('stampStyleBackdrop');
     if (backdrop) backdrop.style.display = 'flex';
 }
@@ -5052,6 +5053,12 @@ async function saveStampStyle(applyToSeries) {
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
+            if (data.upgrade_required) {
+                setStampStyleStatus('Optional database update required before saving — opening backup & update dialog...', 'error');
+                await checkDbUpgradeStatus(false);
+                openDbUpgradeDialog();
+                return;
+            }
             setStampStyleStatus(data.message || 'Failed to save stamp style.', 'error');
             return;
         }
@@ -5083,7 +5090,193 @@ document.addEventListener('keydown', (ev) => {
     }
 });
 
+
+// === Optional Database Update Dialog with Auto-Backup & Auto-Restore (DB-01) ===
+window._dbUpgradeStatus = null;
+
+function updateStampStyleDbUpgradeNotice() {
+    const notice = document.getElementById('stampStyleDbUpgradeNotice');
+    if (!notice) return;
+    const needs = !!(window._dbUpgradeStatus && window._dbUpgradeStatus.needs_upgrade);
+    notice.style.display = needs ? 'flex' : 'none';
+}
+
+async function checkDbUpgradeStatus(allowAutoOpen) {
+    try {
+        const res = await fetch('/api/db-upgrade-status');
+        if (!res.ok) return;
+        const data = await res.json();
+        window._dbUpgradeStatus = data;
+        const badge = document.getElementById('btnDbUpgradeBadge');
+        if (data && data.needs_upgrade && Array.isArray(data.upgrades) && data.upgrades.length > 0) {
+            if (badge) {
+                badge.style.display = 'inline-block';
+                badge.textContent = `🗄️ Optional DB Update (${data.upgrades.length})`;
+            }
+            updateStampStyleDbUpgradeNotice();
+            if (allowAutoOpen) {
+                const ids = data.upgrades.map(u => u.id).join(',');
+                const dismissKey = `stamp_dismissed_db_upgrade_${data.db_path || ''}`;
+                let alreadyDismissed = false;
+                try {
+                    alreadyDismissed = (localStorage.getItem(dismissKey) === ids);
+                } catch (_) {}
+                const configDialog = document.getElementById('configStaleDialog');
+                const configDialogOpen = !!(configDialog && configDialog.open);
+                if (!alreadyDismissed && !configDialogOpen) {
+                    openDbUpgradeDialog();
+                }
+            }
+        } else {
+            if (badge) badge.style.display = 'none';
+            updateStampStyleDbUpgradeNotice();
+        }
+    } catch (_) {
+        // Silently ignore transient startup errors
+    }
+}
+
+function openDbUpgradeDialog() {
+    const dialog = document.getElementById('dbUpgradeDialog');
+    if (!dialog) return;
+    const data = window._dbUpgradeStatus;
+    const subtext = document.getElementById('dbUpgradeSubtext');
+    const metaLine = document.getElementById('dbUpgradeMetaLine');
+    const listEl = document.getElementById('dbUpgradeList');
+    const statusBox = document.getElementById('dbUpgradeStatusBox');
+    const btnDo = document.getElementById('btnDoDbUpgrade');
+    const btnDismiss = document.getElementById('btnDbUpgradeDismiss');
+
+    if (statusBox) statusBox.style.display = 'none';
+    if (btnDo) {
+        btnDo.disabled = false;
+        btnDo.style.display = '';
+    }
+    if (btnDismiss) btnDismiss.textContent = 'Not Now (Keep Current Database)';
+
+    if (data) {
+        const country = data.album_name || reviewCountryName || 'this country';
+        const stampCount = Number(data.stamp_count || 0);
+        if (subtext) {
+            subtext.textContent = `An optional update is available for your ${country} stamp database. Your database works normally as-is, or you can back it up and update now.`;
+        }
+        if (metaLine) {
+            metaLine.innerHTML = `<strong>Database:</strong> <code>${html(data.db_path || '(current database)')}</code> &bull; <strong>Current stamps:</strong> ${html(String(stampCount))} (all preserved)`;
+        }
+        if (listEl) {
+            const upgrades = Array.isArray(data.upgrades) ? data.upgrades : [];
+            listEl.innerHTML = upgrades.map(u => `
+                <div style='padding:8px 10px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;'>
+                    <div style='display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;'>
+                        <strong>${html(u.title || u.id)}</strong>
+                        <span style='font-size:11px;padding:1px 7px;border-radius:999px;background:#dbeafe;color:#1d4ed8;font-weight:700;'>Optional</span>
+                    </div>
+                    <div style='color:#334155;line-height:1.45;'>${html(u.summary || '')}</div>
+                    <div style='margin-top:4px;font-size:11px;color:#64748b;'>Table: <code>${html(u.table || 'stamps')}</code> &bull; Column(s): <code>${html((u.columns || []).join(', '))}</code></div>
+                </div>
+            `).join('');
+        }
+    }
+
+    if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+    } else {
+        dialog.style.display = 'block';
+    }
+}
+
+function closeDbUpgradeDialog() {
+    const dialog = document.getElementById('dbUpgradeDialog');
+    if (!dialog) return;
+    if (typeof dialog.close === 'function') {
+        if (dialog.open) dialog.close();
+    } else {
+        dialog.style.display = 'none';
+    }
+}
+
+function dismissDbUpgradeDialog(dontAskAgain) {
+    if (dontAskAgain && window._dbUpgradeStatus && Array.isArray(window._dbUpgradeStatus.upgrades)) {
+        const ids = window._dbUpgradeStatus.upgrades.map(u => u.id).join(',');
+        const dismissKey = `stamp_dismissed_db_upgrade_${window._dbUpgradeStatus.db_path || ''}`;
+        try {
+            localStorage.setItem(dismissKey, ids);
+        } catch (_) {}
+    }
+    closeDbUpgradeDialog();
+}
+
+async function executeDbUpgrade() {
+    const btnDo = document.getElementById('btnDoDbUpgrade');
+    const btnDismiss = document.getElementById('btnDbUpgradeDismiss');
+    const statusBox = document.getElementById('dbUpgradeStatusBox');
+    const statusMsg = document.getElementById('dbUpgradeStatusMsg');
+
+    if (btnDo) btnDo.disabled = true;
+    if (statusBox) {
+        statusBox.style.display = 'block';
+        statusBox.style.background = '#eff6ff';
+        statusBox.style.borderColor = '#bfdbfe';
+        statusBox.style.color = '#1e3a8a';
+    }
+    if (statusMsg) {
+        statusMsg.innerHTML = '⏳ Creating verified timestamped database backup, applying optional update, and verifying all stamp rows...';
+    }
+
+    try {
+        const res = await fetch('/api/db-upgrade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            if (statusBox) {
+                statusBox.style.background = '#fef2f2';
+                statusBox.style.borderColor = '#fecaca';
+                statusBox.style.color = '#991b1b';
+            }
+            if (statusMsg) {
+                statusMsg.innerHTML = `❌ <strong>${html(data.message || 'Database update failed.')}</strong>` +
+                    (data.backup_path ? `<br/><small>Backup location: <code>${html(data.backup_path)}</code></small>` : '');
+            }
+            if (btnDo) btnDo.disabled = false;
+            return;
+        }
+
+        if (statusBox) {
+            statusBox.style.background = '#f0fdf4';
+            statusBox.style.borderColor = '#bbf7d0';
+            statusBox.style.color = '#166534';
+        }
+        if (statusMsg) {
+            statusMsg.innerHTML = `✅ <strong>${html(data.message || 'Database updated safely!')}</strong>` +
+                (data.backup_path ? `<br/><small>Automatic backup saved at: <code>${html(data.backup_path)}</code></small>` : '') +
+                `<br/><small>Verified ${html(String(data.stamp_count_after ?? 0))} / ${html(String(data.stamp_count_before ?? 0))} stamps intact. Per-stamp Native PDF styling is now ready to save!</small>`;
+        }
+        window._dbUpgradeStatus = { ...(window._dbUpgradeStatus || {}), needs_upgrade: false, upgrades: [] };
+        const badge = document.getElementById('btnDbUpgradeBadge');
+        if (badge) badge.style.display = 'none';
+        updateStampStyleDbUpgradeNotice();
+        if (btnDo) btnDo.style.display = 'none';
+        if (btnDismiss) btnDismiss.textContent = 'Done';
+        const topStatus = document.getElementById('status');
+        if (topStatus) topStatus.innerText = data.message || 'Database updated safely.';
+    } catch (err) {
+        if (statusBox) {
+            statusBox.style.background = '#fef2f2';
+            statusBox.style.borderColor = '#fecaca';
+            statusBox.style.color = '#991b1b';
+        }
+        if (statusMsg) {
+            statusMsg.innerHTML = `❌ Request failed: ${html(String(err))}`;
+        }
+        if (btnDo) btnDo.disabled = false;
+    }
+}
+
 initCollapsibleSections();
 initCompareScrollSync();
 render();
+checkDbUpgradeStatus(true);
 {footer_year_update_js}
