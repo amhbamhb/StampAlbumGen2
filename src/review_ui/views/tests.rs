@@ -232,4 +232,12 @@ fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
     assert!(html.contains("Automatic Backup &amp; Auto-Restore Protection"));
     assert!(html.contains("Not Now (Keep Current Database)"));
     assert!(html.contains("Back Up &amp; Update Database Now"));
+    // Verify Stamp Style dropdowns only offer exact valid Native PDF tokens (MT-04)
+    assert!(!html.contains("<option value='DOUBLE'>"));
+    assert!(html.contains("<option value='DOT_DASH'>"));
+    assert!(html.contains("<option value='CORNER'>"));
+    assert!(!html.contains("<option value='LEFT'>"));
+    assert!(!html.contains("<option value='RIGHT'>"));
+    assert!(html.contains("<option value='ALIGN'>"));
+    assert!(html.contains("<option value='CNR_CENTER'>"));
 }

@@ -1,12 +1,26 @@
 //! Per-stamp Native PDF styling overrides stored in SQLite (`stamps.native_style_json`)
 //! and emitted into `.stampalbum` files around individual `STAMP_ADD_IMG` / `STAMP_ADD` items.
 
+use super::colour::NamedColour;
 use serde::{Deserialize, Serialize};
 
 /// Comment marker emitted into `.txt` immediately before a styled stamp so `.txt`
 /// remains 100% compatible with legacy AlbumEasy while `.stampalbum` conversion
 /// expands it into native `NATIVE_STAMP_*` commands.
 pub const NATIVE_STAMP_STYLE_MARKER: &str = "# NATIVE_STAMP_STYLE ";
+
+/// Valid Native PDF border styles accepted by `InnerBorderStyle::parse`.
+pub const VALID_BORDER_STYLES: &[&str] =
+    &["SOLID", "DOTTED", "DASHED", "DOT_DASH", "BLANK", "CORNER"];
+
+/// Valid Native PDF footer/caption text alignments accepted by `FooterTextAlignment::parse`.
+pub const VALID_FOOTER_TEXT_ALIGNS: &[&str] =
+    &["ALIGN", "CENTER", "CENTRE", "CNR_CENTER", "CNR_CENTRE"];
+
+/// Valid built-in AlbumEasy/Native PDF font tokens accepted by `MeasuredText::new`.
+pub const VALID_FONT_TOKENS: &[&str] = &[
+    "HN", "HB", "HI", "HS", "TN", "TB", "TI", "TS", "CN", "CB", "CI", "CS",
+];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct StampLabelStyle {
@@ -32,9 +46,9 @@ impl StampLabelStyle {
         }
         Self {
             text,
-            font: self.font.trim().to_ascii_uppercase(),
+            font: normalize_font_token(&self.font),
             size_pt: self.size_pt.filter(|v| v.is_finite() && *v > 0.0),
-            color: self.color.trim().to_string(),
+            color: sanitize_token(&self.color),
         }
     }
 }
@@ -116,21 +130,159 @@ fn sanitize_token(raw: &str) -> String {
         .collect()
 }
 
+fn normalize_border_style(raw: &str) -> String {
+    let tok = sanitize_token(raw).to_ascii_uppercase();
+    match tok.as_str() {
+        "" => String::new(),
+        "SOLID" | "DOTTED" | "DASHED" | "DOT_DASH" | "BLANK" | "CORNER" => tok,
+        // Backward-compatibility: earlier UI revisions offered "DOUBLE", which Native PDF does
+        // not support as a border style (double frames are built via STAMP_INNER_BORDER).
+        // Map gracefully to SOLID so previously saved SQLite rows render cleanly.
+        "DOUBLE" => "SOLID".to_string(),
+        _ => String::new(),
+    }
+}
+
+fn normalize_footer_text_align(raw: &str) -> String {
+    let tok = sanitize_token(raw).to_ascii_uppercase();
+    match tok.as_str() {
+        "" => String::new(),
+        "ALIGN" => "ALIGN".to_string(),
+        "CENTER" | "CENTRE" => "CENTER".to_string(),
+        "CNR_CENTER" | "CNR_CENTRE" => "CNR_CENTER".to_string(),
+        // Backward-compatibility: earlier UI offered LEFT / RIGHT.
+        "LEFT" | "RIGHT" => "ALIGN".to_string(),
+        _ => String::new(),
+    }
+}
+
+fn normalize_font_token(raw: &str) -> String {
+    let tok = sanitize_token(raw).to_ascii_uppercase();
+    if VALID_FONT_TOKENS.contains(&tok.as_str()) {
+        tok
+    } else {
+        String::new()
+    }
+}
+
+fn normalize_padding_unit(raw: &str) -> String {
+    let tok = sanitize_token(raw).to_ascii_uppercase();
+    match tok.as_str() {
+        "MM" | "PERCENT" => tok,
+        _ => String::new(),
+    }
+}
+
+fn normalize_aspect_ratio(raw: &str) -> String {
+    let tok = sanitize_token(raw).to_ascii_uppercase();
+    match tok.as_str() {
+        "PRESERVE" | "FIT" => tok,
+        _ => String::new(),
+    }
+}
+
 fn clean_opt_f64(val: Option<f64>, allow_negative: bool) -> Option<f64> {
     val.filter(|v| v.is_finite() && (allow_negative || *v >= 0.0))
 }
 
+fn validate_optional_color(field_label: &str, raw: &str) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    NamedColour::parse(trimmed).map(|_| ()).map_err(|e| {
+        format!(
+            "{field_label} '{trimmed}' is not a valid Native PDF color ({e}). Use a named color like 'navy' or 'ivory', or hex like '#1E4A7A'."
+        )
+    })
+}
+
+fn valid_color_or_none(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    NamedColour::parse(trimmed).ok().map(|_| trimmed)
+}
+
 impl StampNativeStyle {
+    /// Validate user-submitted style settings before saving to SQLite so collectors get
+    /// immediate, plain-English feedback in the Stamp Style dialog instead of a PDF render error.
+    pub fn validate(&self) -> Result<(), String> {
+        validate_optional_color("Background color", &self.background_color)?;
+        validate_optional_color("Outer border color", &self.border_color)?;
+        if !self.border_style.trim().is_empty() {
+            let tok = sanitize_token(&self.border_style).to_ascii_uppercase();
+            if !VALID_BORDER_STYLES.contains(&tok.as_str()) {
+                return Err(format!(
+                    "Outer border style '{}' is not supported by Native PDF. Choose SOLID, DOTTED, DASHED, DOT_DASH, CORNER, or BLANK.",
+                    self.border_style.trim()
+                ));
+            }
+        }
+        if self.inner_border_enabled {
+            validate_optional_color("Inner border color", &self.inner_border_color)?;
+            if !self.inner_border_style.trim().is_empty() {
+                let tok = sanitize_token(&self.inner_border_style).to_ascii_uppercase();
+                if !VALID_BORDER_STYLES.contains(&tok.as_str()) {
+                    return Err(format!(
+                        "Inner border style '{}' is not supported by Native PDF. Choose SOLID, DOTTED, DASHED, DOT_DASH, CORNER, or BLANK.",
+                        self.inner_border_style.trim()
+                    ));
+                }
+            }
+        }
+        for (label_name, lbl) in [
+            ("Above label", &self.label_above),
+            ("Below label", &self.label_below),
+            ("Left side label", &self.label_left),
+            ("Right side label", &self.label_right),
+        ] {
+            if lbl.has_text() {
+                validate_optional_color(&format!("{label_name} color"), &lbl.color)?;
+                if !lbl.font.trim().is_empty() {
+                    let ft = sanitize_token(&lbl.font).to_ascii_uppercase();
+                    if !VALID_FONT_TOKENS.contains(&ft.as_str()) {
+                        return Err(format!(
+                            "{label_name} font '{}' is not a built-in Native PDF font (supported: {}).",
+                            lbl.font.trim(),
+                            VALID_FONT_TOKENS.join(", ")
+                        ));
+                    }
+                }
+            }
+        }
+        if !self.footer_text_align.trim().is_empty() {
+            let tok = sanitize_token(&self.footer_text_align).to_ascii_uppercase();
+            if !VALID_FOOTER_TEXT_ALIGNS.contains(&tok.as_str()) {
+                return Err(format!(
+                    "Caption alignment '{}' is not supported by Native PDF. Choose ALIGN, CENTER, or CNR_CENTER.",
+                    self.footer_text_align.trim()
+                ));
+            }
+        }
+        if sanitize_token(&self.padding_unit).eq_ignore_ascii_case("PERCENT")
+            && (self.padding_h.is_some_and(|v| v >= 45.0)
+                || self.padding_v.is_some_and(|v| v >= 45.0))
+        {
+            return Err(
+                "Percent image padding must be less than 45% (since padding is applied to both sides of the stamp box)."
+                    .to_string(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn normalized(&self) -> Self {
         let mut out = Self {
             background_color: sanitize_token(&self.background_color),
             border_color: sanitize_token(&self.border_color),
-            border_style: sanitize_token(&self.border_style).to_ascii_uppercase(),
+            border_style: normalize_border_style(&self.border_style),
             no_frame: self.no_frame,
             inner_border_enabled: self.inner_border_enabled,
             inner_border_offset_mm: clean_opt_f64(self.inner_border_offset_mm, false),
             inner_border_width_mm: clean_opt_f64(self.inner_border_width_mm, false),
-            inner_border_style: sanitize_token(&self.inner_border_style).to_ascii_uppercase(),
+            inner_border_style: normalize_border_style(&self.inner_border_style),
             inner_border_color: sanitize_token(&self.inner_border_color),
             box_size_adjust_mm: clean_opt_f64(self.box_size_adjust_mm, true),
             label_above: self.label_above.normalized(),
@@ -143,13 +295,13 @@ impl StampNativeStyle {
             side_label_max_lines: self.side_label_max_lines.filter(|v| *v >= 1),
             grayscale: self.grayscale,
             hide_image: self.hide_image,
-            padding_unit: sanitize_token(&self.padding_unit).to_ascii_uppercase(),
+            padding_unit: normalize_padding_unit(&self.padding_unit),
             padding_h: clean_opt_f64(self.padding_h, false),
             padding_v: clean_opt_f64(self.padding_v, false),
             stretch_small: self.stretch_small,
-            aspect_ratio: sanitize_token(&self.aspect_ratio).to_ascii_uppercase(),
+            aspect_ratio: normalize_aspect_ratio(&self.aspect_ratio),
             heading_padding_mm: clean_opt_f64(self.heading_padding_mm, true),
-            footer_text_align: sanitize_token(&self.footer_text_align).to_ascii_uppercase(),
+            footer_text_align: normalize_footer_text_align(&self.footer_text_align),
             footer_text_pad_mm: clean_opt_f64(self.footer_text_pad_mm, true),
         };
         if !out.inner_border_enabled {
@@ -195,8 +347,8 @@ impl StampNativeStyle {
 
     /// Returns whether any saved/restored stamp state command will be emitted before the stamp.
     pub fn has_pre_state_commands(&self) -> bool {
-        !self.background_color.is_empty()
-            || !self.border_color.is_empty()
+        valid_color_or_none(&self.background_color).is_some()
+            || valid_color_or_none(&self.border_color).is_some()
             || !self.border_style.is_empty()
             || self.inner_border_enabled
             || self.box_size_adjust_mm.is_some()
@@ -222,11 +374,11 @@ impl StampNativeStyle {
             return Vec::new();
         }
         let mut lines = vec!["NATIVE_STAMP_SETTINGS_SAVE".to_string()];
-        if !s.background_color.is_empty() {
-            lines.push(format!("NATIVE_STAMP_BACKGROUND ({})", s.background_color));
+        if let Some(bg) = valid_color_or_none(&s.background_color) {
+            lines.push(format!("NATIVE_STAMP_BACKGROUND ({bg})"));
         }
-        if !s.border_color.is_empty() {
-            lines.push(format!("COLOR_STAMP_BORDER ({})", s.border_color));
+        if let Some(bc) = valid_color_or_none(&s.border_color) {
+            lines.push(format!("COLOR_STAMP_BORDER ({bc})"));
         }
         if !s.border_style.is_empty() {
             lines.push(format!("NATIVE_STAMP_BORDER_STYLE ({})", s.border_style));
@@ -241,11 +393,8 @@ impl StampNativeStyle {
                     s.inner_border_style
                 ));
             }
-            if !s.inner_border_color.is_empty() {
-                lines.push(format!(
-                    "COLOR_STAMP_INNER_BORDER ({})",
-                    s.inner_border_color
-                ));
+            if let Some(ic) = valid_color_or_none(&s.inner_border_color) {
+                lines.push(format!("COLOR_STAMP_INNER_BORDER ({ic})"));
             }
         }
         if let Some(adj) = s.box_size_adjust_mm {
@@ -269,8 +418,13 @@ impl StampNativeStyle {
             } else {
                 "MM"
             };
-            let ph = s.padding_h.unwrap_or(0.0);
-            let pv = s.padding_v.unwrap_or(ph);
+            let default_pad = if unit == "PERCENT" { 0.0 } else { 0.7 };
+            let ph = s.padding_h.unwrap_or(default_pad);
+            let pv = s.padding_v.unwrap_or(if s.padding_h.is_some() {
+                ph
+            } else {
+                default_pad
+            });
             let stretch = if s.stretch_small.unwrap_or(false) {
                 "STRETCH_SMALL"
             } else {
@@ -311,11 +465,7 @@ impl StampNativeStyle {
                 primary.font.as_str()
             };
             let size = primary.size_pt.unwrap_or(6.0);
-            let color = if primary.color.is_empty() {
-                "black"
-            } else {
-                primary.color.as_str()
-            };
+            let color = valid_color_or_none(&primary.color).unwrap_or("black");
             lines.push(format!(
                 "NATIVE_STAMP_IMAGE_LABEL ({font} {size:.1} {color} {} {})",
                 quote_stampalbum_arg(&s.label_above.text),
@@ -333,11 +483,7 @@ impl StampNativeStyle {
             } else {
                 primary.font.as_str()
             };
-            let color = if primary.color.is_empty() {
-                "black"
-            } else {
-                primary.color.as_str()
-            };
+            let color = valid_color_or_none(&primary.color).unwrap_or("black");
             let left_q = quote_stampalbum_arg(&s.label_left.text);
             let right_q = quote_stampalbum_arg(&s.label_right.text);
             let mut parts = vec![font.to_string()];
@@ -345,7 +491,9 @@ impl StampNativeStyle {
                 parts.push(format!("{sz:.1}"));
             }
             parts.push(color.to_string());
-            if let (Some(w), Some(ml)) = (s.side_label_wrap_width_mm, s.side_label_max_lines) {
+            if s.side_label_wrap_width_mm.is_some() || s.side_label_max_lines.is_some() {
+                let w = s.side_label_wrap_width_mm.unwrap_or(14.0);
+                let ml = s.side_label_max_lines.unwrap_or(4);
                 parts.push(format!("{w:.1}"));
                 parts.push(ml.to_string());
             }
@@ -366,6 +514,7 @@ impl StampNativeStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native_pdf::albumeasy::{convert_txt_to_stampalbum, render_file_with_config};
 
     #[test]
     fn empty_style_serializes_to_empty_and_emits_nothing() {
@@ -374,6 +523,86 @@ mod tests {
         assert_eq!(style.to_json_string(), "");
         assert!(style.emit_pre_commands().is_empty());
         assert!(style.emit_post_commands().is_empty());
+    }
+
+    #[test]
+    fn legacy_double_border_and_left_right_footer_align_normalize_gracefully() {
+        let raw_json = r##"{
+            "background_color": "mistyrose",
+            "border_color": "darkred",
+            "border_style": "DOUBLE",
+            "inner_border_enabled": true,
+            "inner_border_offset_mm": 0.7,
+            "inner_border_width_mm": 0.35,
+            "inner_border_style": "DOUBLE",
+            "inner_border_color": "#2477eb",
+            "footer_text_align": "LEFT"
+        }"##;
+        let parsed = StampNativeStyle::from_json_str(raw_json).expect("legacy json parses");
+        assert_eq!(parsed.border_style, "SOLID");
+        assert_eq!(parsed.inner_border_style, "SOLID");
+        assert_eq!(parsed.footer_text_align, "ALIGN");
+        let pre = parsed.emit_pre_commands();
+        assert!(pre.iter().any(|l| l == "NATIVE_STAMP_BORDER_STYLE (SOLID)"));
+        assert!(
+            pre.iter()
+                .any(|l| l == "NATIVE_STAMP_INNER_BORDER_STYLE (SOLID)")
+        );
+        assert!(
+            pre.iter()
+                .any(|l| l == "COLOR_STAMP_INNER_BORDER (#2477eb)")
+        );
+        assert!(
+            pre.iter()
+                .any(|l| l == "NATIVE_STAMP_FOOTER_TEXT_ALIGN (ALIGN)")
+        );
+    }
+
+    #[test]
+    fn validate_rejects_invalid_border_style_color_align_and_percent_padding() {
+        let bad_border = StampNativeStyle {
+            border_style: "DOUBLE".to_string(),
+            ..Default::default()
+        };
+        assert!(bad_border.validate().is_err());
+
+        let bad_inner = StampNativeStyle {
+            inner_border_enabled: true,
+            inner_border_style: "WAVY".to_string(),
+            ..Default::default()
+        };
+        assert!(bad_inner.validate().is_err());
+
+        let bad_color = StampNativeStyle {
+            background_color: "not_a_real_color".to_string(),
+            ..Default::default()
+        };
+        assert!(bad_color.validate().is_err());
+
+        let bad_align = StampNativeStyle {
+            footer_text_align: "LEFT".to_string(),
+            ..Default::default()
+        };
+        assert!(bad_align.validate().is_err());
+
+        let bad_pct = StampNativeStyle {
+            padding_unit: "PERCENT".to_string(),
+            padding_h: Some(50.0),
+            ..Default::default()
+        };
+        assert!(bad_pct.validate().is_err());
+
+        let good_hex = StampNativeStyle {
+            background_color: "mistyrose".to_string(),
+            border_color: "darkred".to_string(),
+            border_style: "DOT_DASH".to_string(),
+            inner_border_enabled: true,
+            inner_border_style: "CORNER".to_string(),
+            inner_border_color: "#2477eb".to_string(),
+            footer_text_align: "CNR_CENTER".to_string(),
+            ..Default::default()
+        };
+        assert!(good_hex.validate().is_ok());
     }
 
     #[test]
@@ -386,7 +615,7 @@ mod tests {
             inner_border_enabled: true,
             inner_border_offset_mm: Some(1.2),
             inner_border_width_mm: Some(0.25),
-            inner_border_style: "solid".to_string(),
+            inner_border_style: "corner".to_string(),
             inner_border_color: "navy".to_string(),
             label_above: StampLabelStyle {
                 text: "Die I".to_string(),
@@ -420,6 +649,10 @@ mod tests {
         );
         assert!(
             pre.iter()
+                .any(|l| l == "NATIVE_STAMP_INNER_BORDER_STYLE (CORNER)")
+        );
+        assert!(
+            pre.iter()
                 .any(|l| l.starts_with("NATIVE_STAMP_IMAGE_POLICY ("))
         );
         assert!(
@@ -433,5 +666,138 @@ mod tests {
             post.last().map(String::as_str),
             Some("NATIVE_STAMP_SETTINGS_RESTORE")
         );
+    }
+
+    #[test]
+    fn exhaustive_stamp_style_options_render_end_to_end_in_native_pdf() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // Create a tiny valid 1x1 PNG so STAMP_ADD_IMG can load it.
+        let img_dir = dir.path().join("images");
+        std::fs::create_dir_all(&img_dir).expect("mkdir images");
+        let img_path = img_dir.join("sample.png");
+        let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([30, 90, 180, 255]));
+        img.save(&img_path).expect("save sample png");
+
+        let mut styles: Vec<StampNativeStyle> = Vec::new();
+
+        // 1. All 6 valid border styles for both outer and inner border + hex inner color
+        for &bs in VALID_BORDER_STYLES {
+            styles.push(StampNativeStyle {
+                background_color: "mistyrose".to_string(),
+                border_color: "darkred".to_string(),
+                border_style: bs.to_string(),
+                inner_border_enabled: true,
+                inner_border_offset_mm: Some(0.7),
+                inner_border_width_mm: Some(0.35),
+                inner_border_style: bs.to_string(),
+                inner_border_color: "#2477eb".to_string(),
+                box_size_adjust_mm: Some(2.0),
+                ..Default::default()
+            });
+        }
+
+        // 2. All 3 canonical footer alignments + heading/footer padding
+        for &align in &["ALIGN", "CENTER", "CNR_CENTER"] {
+            styles.push(StampNativeStyle {
+                footer_text_align: align.to_string(),
+                footer_text_pad_mm: Some(1.2),
+                heading_padding_mm: Some(0.8),
+                ..Default::default()
+            });
+        }
+
+        // 3. All 12 built-in font tokens on above/below + side labels
+        for &font in VALID_FONT_TOKENS {
+            styles.push(StampNativeStyle {
+                label_above: StampLabelStyle {
+                    text: format!("Above {font}"),
+                    font: font.to_string(),
+                    size_pt: Some(5.5),
+                    color: "#1E4A7A".to_string(),
+                },
+                label_below: StampLabelStyle {
+                    text: "Below".to_string(),
+                    font: font.to_string(),
+                    size_pt: Some(5.5),
+                    color: "#1E4A7A".to_string(),
+                },
+                label_left: StampLabelStyle {
+                    text: "L".to_string(),
+                    font: font.to_string(),
+                    size_pt: Some(4.5),
+                    color: "navy".to_string(),
+                },
+                label_right: StampLabelStyle {
+                    text: "R".to_string(),
+                    font: font.to_string(),
+                    size_pt: Some(4.5),
+                    color: "navy".to_string(),
+                },
+                side_label_wrap_width_mm: Some(12.0),
+                side_label_max_lines: Some(3),
+                ..Default::default()
+            });
+        }
+
+        // 4. Image policies (MM/PERCENT, grayscale, hidden, stretch, fit) + NO_FRAME
+        styles.push(StampNativeStyle {
+            no_frame: true,
+            grayscale: Some(true),
+            padding_unit: "PERCENT".to_string(),
+            padding_h: Some(8.0),
+            padding_v: Some(6.0),
+            stretch_small: Some(true),
+            aspect_ratio: "FIT".to_string(),
+            ..Default::default()
+        });
+        styles.push(StampNativeStyle {
+            hide_image: true,
+            border_style: "CORNER".to_string(),
+            ..Default::default()
+        });
+
+        // 5. Legacy "DOUBLE" & "LEFT" JSON (reproducing the Canada 1967 bug report!)
+        let legacy_canada_json = r##"{"background_color":"mistyrose","border_color":"darkred","border_style":"DASHED","inner_border_enabled":true,"inner_border_offset_mm":0.7,"inner_border_width_mm":0.35,"inner_border_style":"DOUBLE","inner_border_color":"#2477eb","box_size_adjust_mm":2.5,"footer_text_align":"LEFT"}"##;
+
+        let mut txt_lines = vec![
+            "ALBUM_PAGES_SIZE (215.9 279.4)".to_string(),
+            "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)".to_string(),
+            "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)".to_string(),
+            "ALBUM_PAGES_SPACING (4.0 4.0)".to_string(),
+        ];
+
+        // Put 2 stamps per page so rows never overflow vertically or horizontally.
+        let mut all_jsons: Vec<String> = styles.iter().map(|s| s.to_json_string()).collect();
+        all_jsons.push(legacy_canada_json.to_string());
+
+        for (idx, chunk) in all_jsons.chunks(2).enumerate() {
+            txt_lines.push("PAGE_START".to_string());
+            txt_lines.push("ROW_START_ES (HN 6 0.2)".to_string());
+            for (sub, json) in chunk.iter().enumerate() {
+                txt_lines.push(format!("{NATIVE_STAMP_STYLE_MARKER}{json}"));
+                if (idx + sub) % 5 == 4 {
+                    txt_lines.push(
+                        "STAMP_ADD (30.0 24.0 \"Inside\" \"5c\" \"Center\" \"Right\")".to_string(),
+                    );
+                } else {
+                    txt_lines.push(
+                        "STAMP_ADD_IMG (30.0 24.0 \"images/sample.png\" \"5c\" \"Center\" \"Right\")"
+                            .to_string(),
+                    );
+                }
+                txt_lines.push("STAMP_HEADING_VA (HN 6 \"Scott 473i\")".to_string());
+            }
+        }
+
+        let txt_path = dir.path().join("matrix.txt");
+        let stampalbum_path = dir.path().join("matrix.stampalbum");
+        let pdf_path = dir.path().join("matrix.pdf");
+        std::fs::write(&txt_path, txt_lines.join("\n")).expect("write txt");
+
+        convert_txt_to_stampalbum(&txt_path, &stampalbum_path).expect("convert txt to stampalbum");
+        let rendered_pages = render_file_with_config(&stampalbum_path, &pdf_path, None)
+            .expect("native pdf render of exhaustive style matrix must succeed");
+        assert!(rendered_pages >= 1);
+        assert!(pdf_path.exists());
     }
 }

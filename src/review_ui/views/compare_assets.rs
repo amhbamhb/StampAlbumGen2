@@ -303,11 +303,12 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                                 <span>Border Style</span>
                                 <select id='ssBorderStyle' onchange='onStampStyleFieldInput()'>
                                     <option value=''>Inherit album default</option>
-                                    <option value='SOLID'>SOLID</option>
-                                    <option value='DASHED'>DASHED</option>
-                                    <option value='DOTTED'>DOTTED</option>
-                                    <option value='DOUBLE'>DOUBLE</option>
-                                    <option value='BLANK'>BLANK</option>
+                                    <option value='SOLID'>SOLID (Continuous line)</option>
+                                    <option value='DASHED'>DASHED (Dashed line)</option>
+                                    <option value='DOTTED'>DOTTED (Dotted line)</option>
+                                    <option value='DOT_DASH'>DOT_DASH (Dash-dot pattern)</option>
+                                    <option value='CORNER'>CORNER (Corner marks only)</option>
+                                    <option value='BLANK'>BLANK (Hidden)</option>
                                 </select>
                             </label>
                             <label class='ssField'>
@@ -347,11 +348,12 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                                 <span>Inner Border Style</span>
                                 <select id='ssInnerBorderStyle' onchange='onStampStyleFieldInput()'>
                                     <option value=''>Inherit</option>
-                                    <option value='SOLID'>SOLID</option>
-                                    <option value='DASHED'>DASHED</option>
-                                    <option value='DOTTED'>DOTTED</option>
-                                    <option value='DOUBLE'>DOUBLE</option>
-                                    <option value='BLANK'>BLANK</option>
+                                    <option value='SOLID'>SOLID (Continuous line)</option>
+                                    <option value='DASHED'>DASHED (Dashed line)</option>
+                                    <option value='DOTTED'>DOTTED (Dotted line)</option>
+                                    <option value='DOT_DASH'>DOT_DASH (Dash-dot pattern)</option>
+                                    <option value='CORNER'>CORNER (Corner marks only)</option>
+                                    <option value='BLANK'>BLANK (Hidden)</option>
                                 </select>
                             </label>
                             <label class='ssField'>
@@ -412,10 +414,15 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                                     <option value=''>HN (Helvetica Regular)</option>
                                     <option value='HB'>HB (Helvetica Bold)</option>
                                     <option value='HI'>HI (Helvetica Italic)</option>
+                                    <option value='HS'>HS (Helvetica Bold Italic)</option>
                                     <option value='TN'>TN (Times Regular)</option>
                                     <option value='TB'>TB (Times Bold)</option>
                                     <option value='TI'>TI (Times Italic)</option>
+                                    <option value='TS'>TS (Times Bold Italic)</option>
                                     <option value='CN'>CN (Courier Regular)</option>
+                                    <option value='CB'>CB (Courier Bold)</option>
+                                    <option value='CI'>CI (Courier Italic)</option>
+                                    <option value='CS'>CS (Courier Bold Italic)</option>
                                 </select>
                             </label>
                             <label class='ssField'>
@@ -441,10 +448,15 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                                     <option value=''>HN (Helvetica Regular)</option>
                                     <option value='HB'>HB (Helvetica Bold)</option>
                                     <option value='HI'>HI (Helvetica Italic)</option>
+                                    <option value='HS'>HS (Helvetica Bold Italic)</option>
                                     <option value='TN'>TN (Times Regular)</option>
                                     <option value='TB'>TB (Times Bold)</option>
                                     <option value='TI'>TI (Times Italic)</option>
+                                    <option value='TS'>TS (Times Bold Italic)</option>
                                     <option value='CN'>CN (Courier Regular)</option>
+                                    <option value='CB'>CB (Courier Bold)</option>
+                                    <option value='CI'>CI (Courier Italic)</option>
+                                    <option value='CS'>CS (Courier Bold Italic)</option>
                                 </select>
                             </label>
                             <label class='ssField'>
@@ -542,9 +554,9 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                                 <span>Caption Alignment</span>
                                 <select id='ssFooterTextAlign' onchange='onStampStyleFieldInput()'>
                                     <option value=''>Inherit album default</option>
-                                    <option value='LEFT'>LEFT</option>
-                                    <option value='CENTER'>CENTER</option>
-                                    <option value='RIGHT'>RIGHT</option>
+                                    <option value='ALIGN'>ALIGN (Left / Center / Right edges)</option>
+                                    <option value='CENTER'>CENTER (Centered under stamp)</option>
+                                    <option value='CNR_CENTER'>CNR_CENTER (Corner-centered)</option>
                                 </select>
                             </label>
                             <label class='ssField'>

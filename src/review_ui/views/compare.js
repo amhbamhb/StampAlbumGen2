@@ -4783,12 +4783,24 @@ function populateStampStyleForm(style) {
 
     setVal('ssBackgroundColor', s.background_color || '');
     setVal('ssBorderColor', s.border_color || '');
-    setVal('ssBorderStyle', s.border_style || '');
+    const normBorderStyle = (v) => {
+        const u = String(v || '').toUpperCase();
+        if (u === 'DOUBLE') return 'SOLID';
+        return ['SOLID', 'DOTTED', 'DASHED', 'DOT_DASH', 'BLANK', 'CORNER'].includes(u) ? u : '';
+    };
+    const normFooterAlign = (v) => {
+        const u = String(v || '').toUpperCase();
+        if (u === 'CENTRE') return 'CENTER';
+        if (u === 'CNR_CENTRE') return 'CNR_CENTER';
+        if (u === 'LEFT' || u === 'RIGHT') return 'ALIGN';
+        return ['ALIGN', 'CENTER', 'CNR_CENTER'].includes(u) ? u : '';
+    };
+    setVal('ssBorderStyle', normBorderStyle(s.border_style));
     setChk('ssNoFrame', s.no_frame);
     setChk('ssInnerBorderEnabled', s.inner_border_enabled);
     setVal('ssInnerBorderOffset', s.inner_border_offset_mm);
     setVal('ssInnerBorderWidth', s.inner_border_width_mm);
-    setVal('ssInnerBorderStyle', s.inner_border_style || '');
+    setVal('ssInnerBorderStyle', normBorderStyle(s.inner_border_style));
     setVal('ssInnerBorderColor', s.inner_border_color || '');
     setVal('ssBoxSizeAdjust', s.box_size_adjust_mm);
 
@@ -4815,7 +4827,7 @@ function populateStampStyleForm(style) {
     setVal('ssStretchSmall', s.stretch_small === true ? 'true' : (s.stretch_small === false ? 'false' : ''));
     setVal('ssAspectRatio', s.aspect_ratio || '');
     setVal('ssHeadingPadding', s.heading_padding_mm);
-    setVal('ssFooterTextAlign', s.footer_text_align || '');
+    setVal('ssFooterTextAlign', normFooterAlign(s.footer_text_align));
     setVal('ssFooterTextPad', s.footer_text_pad_mm);
 
     syncColorPickerFromText('ssBackgroundColor', 'ssBackgroundColorPicker');
@@ -4827,11 +4839,25 @@ function populateStampStyleForm(style) {
 
 function mapPdfBorderStyleToCss(styleToken) {
     const t = String(styleToken || '').toUpperCase();
-    if (t === 'DASHED') return 'dashed';
+    if (t === 'DASHED' || t === 'DOT_DASH') return 'dashed';
     if (t === 'DOTTED') return 'dotted';
-    if (t === 'DOUBLE') return 'double';
+    if (t === 'CORNER') return 'corner';
     if (t === 'BLANK') return 'none';
     return 'solid';
+}
+
+function buildCornerMarksBackground(color) {
+    const c = color || '#111827';
+    return [
+        `linear-gradient(to right, ${c} 2px, transparent 2px) 0 0 / 12px 12px no-repeat`,
+        `linear-gradient(to bottom, ${c} 2px, transparent 2px) 0 0 / 12px 12px no-repeat`,
+        `linear-gradient(to left, ${c} 2px, transparent 2px) 100% 0 / 12px 12px no-repeat`,
+        `linear-gradient(to bottom, ${c} 2px, transparent 2px) 100% 0 / 12px 12px no-repeat`,
+        `linear-gradient(to right, ${c} 2px, transparent 2px) 0 100% / 12px 12px no-repeat`,
+        `linear-gradient(to top, ${c} 2px, transparent 2px) 0 100% / 12px 12px no-repeat`,
+        `linear-gradient(to left, ${c} 2px, transparent 2px) 100% 100% / 12px 12px no-repeat`,
+        `linear-gradient(to top, ${c} 2px, transparent 2px) 100% 100% / 12px 12px no-repeat`,
+    ].join(', ');
 }
 
 function applyLabelFontToPreviewEl(el, fontCode, sizePt, color) {
@@ -4840,8 +4866,8 @@ function applyLabelFontToPreviewEl(el, fontCode, sizePt, color) {
     if (fc.startsWith('T')) el.style.fontFamily = 'Georgia, "Times New Roman", serif';
     else if (fc.startsWith('C')) el.style.fontFamily = '"Courier New", monospace';
     else el.style.fontFamily = 'system-ui, -apple-system, sans-serif';
-    el.style.fontWeight = (fc.endsWith('B') || fc === 'BI') ? '700' : '400';
-    el.style.fontStyle = (fc.endsWith('I')) ? 'italic' : 'normal';
+    el.style.fontWeight = (fc.endsWith('B') || fc.endsWith('S')) ? '700' : '400';
+    el.style.fontStyle = (fc.endsWith('I') || fc.endsWith('S')) ? 'italic' : 'normal';
     const px = sizePt && Number.isFinite(sizePt) ? Math.max(9, Math.min(20, sizePt * 1.6)) : 11;
     el.style.fontSize = `${px.toFixed(1)}px`;
     el.style.color = color || '#0f172a';
@@ -4858,13 +4884,19 @@ function updateStampStylePreview() {
     const noImg = document.getElementById('stampStylePrevNoImg');
 
     if (box) {
-        box.style.background = s.background_color || '#ffffff';
+        const bgCol = s.background_color || '#ffffff';
+        box.style.background = bgCol;
         if (s.no_frame || s.border_style === 'BLANK') {
             box.style.border = '1px dashed rgba(148,163,184,0.45)';
         } else {
             const bCss = mapPdfBorderStyleToCss(s.border_style);
-            const bW = bCss === 'double' ? '4px' : '2px';
-            box.style.border = `${bW} ${bCss} ${s.border_color || '#111827'}`;
+            const bCol = s.border_color || '#111827';
+            if (bCss === 'corner') {
+                box.style.border = '1px dashed rgba(148,163,184,0.28)';
+                box.style.background = `${buildCornerMarksBackground(bCol)}, ${bgCol}`;
+            } else {
+                box.style.border = `2px ${bCss} ${bCol}`;
+            }
         }
         const adj = Number(s.box_size_adjust_mm || 0);
         const padPx = Math.max(2, Math.min(18, 6 + adj * 1.5));
@@ -4872,11 +4904,18 @@ function updateStampStylePreview() {
     }
 
     if (inner) {
+        inner.style.background = 'transparent';
         if (s.inner_border_enabled) {
             const ibCss = mapPdfBorderStyleToCss(s.inner_border_style);
             const ibColor = s.inner_border_color || s.border_color || '#334155';
-            const ibW = ibCss === 'double' ? '3px' : '1.5px';
-            inner.style.border = ibCss === 'none' ? '0 solid transparent' : `${ibW} ${ibCss} ${ibColor}`;
+            if (ibCss === 'none') {
+                inner.style.border = '0 solid transparent';
+            } else if (ibCss === 'corner') {
+                inner.style.border = '0 solid transparent';
+                inner.style.background = buildCornerMarksBackground(ibColor);
+            } else {
+                inner.style.border = `1.5px ${ibCss} ${ibColor}`;
+            }
             const offPx = Math.max(2, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3));
             inner.style.padding = `${offPx.toFixed(1)}px`;
         } else {

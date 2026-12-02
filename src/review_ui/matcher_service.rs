@@ -1811,6 +1811,16 @@ pub(super) fn save_stamp_native_style(
             upgrade_required: true,
         };
     }
+    if let Err(err_msg) = req.style.validate() {
+        return SaveStampStyleResponse {
+            ok: false,
+            message: err_msg,
+            updated_count: 0,
+            native_style_json: String::new(),
+            affected_rowids: Vec::new(),
+            upgrade_required: false,
+        };
+    }
     let json_str = req.style.to_json_string();
     if req.apply_to_series {
         let lookup: Result<(String, i64), _> = conn.query_row(
