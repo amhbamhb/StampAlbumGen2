@@ -208,3 +208,19 @@ fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
     );
     assert!(html.contains("\"pdf_renderer\":\"native_pdf\""));
 }
+
+#[test]
+fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
+    let html = render_html(&minimal_payload());
+    assert!(!html.contains("{compare_stamp_style_modal_html}"));
+    assert!(html.contains("id='stampStyleBackdrop'"));
+    assert!(html.contains("id='stampStylePreviewStage'"));
+    assert!(html.contains("id='stampStyleOpenBtn'"));
+    assert!(html.contains("openStampStyleModal()"));
+    assert!(html.contains("saveStampStyle(false)"));
+    assert!(html.contains("saveStampStyle(true)"));
+    assert!(html.contains("fetch('/save-stamp-style'"));
+    assert!(html.contains("1. Frame &amp; Background"));
+    assert!(html.contains("2. Side &amp; Image Labels"));
+    assert!(html.contains("3. Image &amp; Text"));
+}

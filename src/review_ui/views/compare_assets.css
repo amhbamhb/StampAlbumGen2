@@ -1994,3 +1994,500 @@ button.compareScrollTopBtn {
   .compareCellRightBanner { order: 5; }
   .compareCellRightPanel { order: 6; }
 }
+
+/* === Per-Stamp Native PDF Style Modal & Override Pills (UI-07) === */
+.stampStyleBtnBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #4f46e5;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.stampStylePillsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #d5e2f5;
+  background: linear-gradient(180deg, #f8fbff 0%, #eff5ff 100%);
+  font-size: 12px;
+}
+.stampStylePillsLabel {
+  font-weight: 700;
+  color: #1e3a8a;
+  margin-right: 2px;
+}
+.stampStylePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.stampStylePillSwatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+}
+button.stampStylePillEditBtn {
+  margin-left: auto;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 6px;
+  background: #1d4ed8;
+  color: #ffffff;
+  border: none;
+  cursor: pointer;
+}
+button.stampStylePillEditBtn:hover {
+  background: #1e40af;
+}
+
+.stampStyleDialog {
+  width: min(1040px, 96vw);
+  max-width: 1040px;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.35);
+}
+.stampStyleHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #dbe4ec;
+  background: linear-gradient(180deg, #f8fbff 0%, #f1f5f9 100%);
+}
+.stampStyleTitleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.stampStyleTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.stampStyleTitle {
+  margin: 0;
+  font-size: 17px;
+  color: #0f2942;
+}
+.stampStyleCountBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #334155;
+}
+.stampStyleCountBadge.has-overrides {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+.stampStyleStampInfo {
+  font-size: 12.5px;
+  color: #475569;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.stampStyleCloseBtn {
+  font-size: 20px;
+  line-height: 1;
+  padding: 4px 10px;
+  min-width: auto;
+}
+
+.stampStyleBody {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 0;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+@media (max-width: 860px) {
+  .stampStyleBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stampStylePreviewCol {
+  padding: 16px;
+  background: #f8fafc;
+  border-right: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+@media (max-width: 860px) {
+  .stampStylePreviewCol {
+    border-right: none;
+    border-bottom: 1px solid #e2e8f0;
+  }
+}
+.stampStylePreviewHead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stampStylePreviewHead strong {
+  font-size: 13.5px;
+  color: #0f2942;
+}
+.stampStylePreviewHint {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.stampStylePreviewStage {
+  background: #fdfcf7;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 16px 10px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: inset 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+.stampStylePrevLabel {
+  font-size: 11.5px;
+  text-align: center;
+  min-height: 14px;
+  max-width: 240px;
+  word-break: break-word;
+  color: #0f172a;
+}
+.stampStylePrevMiddle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.stampStylePrevSideLabel {
+  font-size: 10.5px;
+  max-width: 68px;
+  word-break: break-word;
+  color: #0f172a;
+  line-height: 1.25;
+}
+.stampStylePrevLeft {
+  text-align: right;
+}
+.stampStylePrevRight {
+  text-align: left;
+}
+.stampStylePrevBox {
+  width: 132px;
+  height: 148px;
+  box-sizing: border-box;
+  border: 2px solid #111827;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  transition: all 0.12s ease;
+}
+.stampStylePrevInner {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 0 solid transparent;
+  overflow: hidden;
+}
+.stampStylePrevImg {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.stampStylePrevNoImg {
+  display: none;
+  font-size: 11px;
+  color: #64748b;
+  text-align: center;
+  padding: 6px;
+  font-style: italic;
+}
+.stampStyleModalSummaryPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 22px;
+}
+.stampStyleQuickActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stampStyleQuickActions button {
+  flex: 1 1 auto;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+.stampStyleStorageNote {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #64748b;
+}
+
+.stampStyleControlsCol {
+  padding: 14px 18px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.stampStyleTabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 2px solid #e2e8f0;
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+}
+button.stampStyleTabBtn {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 7px 13px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+button.stampStyleTabBtn:hover {
+  background: #e2e8f0;
+}
+button.stampStyleTabBtn.is-active {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+.stampStyleTabPane {
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+}
+.stampStyleTabPane.is-active {
+  display: flex;
+}
+
+.ssFieldGroup {
+  border: 1px solid #dbe4ec;
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: #fbfdff;
+}
+.ssGroupTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #173952;
+  margin-bottom: 8px;
+}
+.ssField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+.ssField input[type="text"],
+.ssField input[type="number"],
+.ssField select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  font-size: 12.5px;
+  color: #0f172a;
+}
+.ssColorControlRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ssColorControlRow input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ssColorControlRow input[type="color"] {
+  width: 34px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+button.ssClearBtn {
+  padding: 5px 9px;
+  font-size: 11.5px;
+  flex: 0 0 auto;
+}
+.stampStyleSwatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+button.ssSwatch {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid #94a3b8;
+  color: #1e293b;
+  cursor: pointer;
+}
+button.ssSwatch.ssSwatchDark {
+  color: #ffffff;
+  border-color: rgba(15, 23, 42, 0.35);
+}
+.ssCheckRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #1e293b;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+.ssGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ssGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .ssGrid2,
+  .ssGrid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ssSubFields {
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px dashed #cbd5e1;
+}
+.ssSubFields.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.ssInlineHelp {
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.35;
+  align-self: center;
+}
+
+.ssCrossLayout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ssCrossTop,
+.ssCrossBottom {
+  max-width: 340px;
+  width: 100%;
+  margin: 0 auto;
+}
+.ssCrossMiddle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.ssCrossCenterStamp {
+  height: 54px;
+  border: 2px dashed #94a3b8;
+  border-radius: 7px;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #64748b;
+  letter-spacing: 0.8px;
+}
+
+.stampStyleFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-top: 1px solid #dbe4ec;
+  background: #f8fafc;
+}
+.stampStyleModalStatus {
+  font-size: 12.5px;
+  color: #475569;
+  font-weight: 600;
+}
+.stampStyleModalStatus.is-error {
+  color: #b91c1c;
+}
+.stampStyleModalStatus.is-ok {
+  color: #15803d;
+}
+.stampStyleFooterBtns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

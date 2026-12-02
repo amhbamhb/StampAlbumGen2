@@ -215,6 +215,354 @@ pub(super) fn render_convert_stampalbum_modal_html() -> String {
 </div>"#.to_string()
 }
 
+pub(super) fn render_stamp_style_modal_html() -> String {
+    r#"<div id='stampStyleBackdrop' class='modal-backdrop' onclick='if (event.target === this) closeStampStyleModal()'>
+    <div id='stampStyleDialog' class='modal stampStyleDialog' role='dialog' aria-modal='true' aria-labelledby='stampStyleTitle'>
+        <div class='stampStyleHeader'>
+            <div class='stampStyleTitleWrap'>
+                <div class='stampStyleTitleRow'>
+                    <h3 id='stampStyleTitle' class='stampStyleTitle'>Stamp Style &#8212; Native PDF</h3>
+                    <span id='stampStyleOverrideCountBadge' class='stampStyleCountBadge'>Using Album Defaults</span>
+                </div>
+                <div id='stampStyleStampInfo' class='stampStyleStampInfo'>Select a stamp to customize</div>
+            </div>
+            <button type='button' class='btn-subtle stampStyleCloseBtn' onclick='closeStampStyleModal()' aria-label='Close'>&times;</button>
+        </div>
+
+        <div class='stampStyleBody'>
+            <div class='stampStylePreviewCol'>
+                <div class='stampStylePreviewHead'>
+                    <strong>Live Mini-Preview</strong>
+                    <span class='stampStylePreviewHint'>Approximate Native PDF appearance</span>
+                </div>
+                <div id='stampStylePreviewStage' class='stampStylePreviewStage'>
+                    <div id='stampStylePrevAbove' class='stampStylePrevLabel stampStylePrevAbove'></div>
+                    <div class='stampStylePrevMiddle'>
+                        <div id='stampStylePrevLeft' class='stampStylePrevSideLabel stampStylePrevLeft'></div>
+                        <div id='stampStylePrevBox' class='stampStylePrevBox'>
+                            <div id='stampStylePrevInner' class='stampStylePrevInner'>
+                                <img id='stampStylePrevImg' class='stampStylePrevImg' alt='Stamp preview' />
+                                <div id='stampStylePrevNoImg' class='stampStylePrevNoImg'>Blank Mount Box</div>
+                            </div>
+                        </div>
+                        <div id='stampStylePrevRight' class='stampStylePrevSideLabel stampStylePrevRight'></div>
+                    </div>
+                    <div id='stampStylePrevBelow' class='stampStylePrevLabel stampStylePrevBelow'></div>
+                </div>
+                <div id='stampStyleModalSummaryPills' class='stampStyleModalSummaryPills'></div>
+                <div class='stampStyleQuickActions'>
+                    <button type='button' class='btn-refresh' onclick='copyStampStyle()' title='Copy this stamp&apos;s style settings so you can paste onto another stamp'>Copy Style</button>
+                    <button type='button' id='stampStylePasteBtn' class='btn-refresh' onclick='pasteStampStyle()' disabled title='Paste the previously copied stamp style'>Paste Style</button>
+                    <button type='button' class='warn' onclick='resetStampStyleForm()' title='Clear all per-stamp overrides so this stamp inherits your album defaults'>Reset to Defaults</button>
+                </div>
+                <p class='stampStyleStorageNote'>
+                    Saved directly to this country&apos;s SQLite database (<code>stamps.native_style_json</code>) and emitted automatically when generating <code>.stampalbum</code> / Native PDF. Classic AlbumEasy <code>.txt</code> files remain 100% compatible.
+                </p>
+            </div>
+
+            <div class='stampStyleControlsCol'>
+                <div class='stampStyleTabs' role='tablist'>
+                    <button type='button' id='ssTabBtn_frame' class='stampStyleTabBtn is-active' role='tab' aria-selected='true' onclick='switchStampStyleTab("frame")'>1. Frame &amp; Background</button>
+                    <button type='button' id='ssTabBtn_labels' class='stampStyleTabBtn' role='tab' aria-selected='false' onclick='switchStampStyleTab("labels")'>2. Side &amp; Image Labels</button>
+                    <button type='button' id='ssTabBtn_image' class='stampStyleTabBtn' role='tab' aria-selected='false' onclick='switchStampStyleTab("image")'>3. Image &amp; Text</button>
+                </div>
+
+                <div id='stampStyleTab_frame' class='stampStyleTabPane is-active'>
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Stamp Box Background</div>
+                        <div class='ssColorControlRow'>
+                            <input id='ssBackgroundColor' type='text' placeholder='Inherit album default (e.g. ivory, white, #FAF6EA)' oninput='onStampStyleFieldInput()' />
+                            <input id='ssBackgroundColorPicker' type='color' value='#fffff0' title='Pick a custom background color' oninput='applyStampStyleColorPicker("ssBackgroundColor", this.value)' />
+                            <button type='button' class='btn-subtle ssClearBtn' onclick='setStampStyleColor("ssBackgroundColor", "")'>Inherit</button>
+                        </div>
+                        <div class='stampStyleSwatches' aria-label='Background color presets'>
+                            <button type='button' class='ssSwatch' style='background:#ffffff;' title='white' onclick='setStampStyleColor("ssBackgroundColor", "white")'>white</button>
+                            <button type='button' class='ssSwatch' style='background:#fffff0;' title='ivory' onclick='setStampStyleColor("ssBackgroundColor", "ivory")'>ivory</button>
+                            <button type='button' class='ssSwatch' style='background:#faf0e6;' title='linen' onclick='setStampStyleColor("ssBackgroundColor", "linen")'>linen</button>
+                            <button type='button' class='ssSwatch' style='background:#f5f5dc;' title='beige' onclick='setStampStyleColor("ssBackgroundColor", "beige")'>beige</button>
+                            <button type='button' class='ssSwatch' style='background:#f0f8ff;' title='aliceblue' onclick='setStampStyleColor("ssBackgroundColor", "aliceblue")'>aliceblue</button>
+                            <button type='button' class='ssSwatch' style='background:#fff8dc;' title='cornsilk' onclick='setStampStyleColor("ssBackgroundColor", "cornsilk")'>cornsilk</button>
+                            <button type='button' class='ssSwatch' style='background:#ffe4e1;' title='mistyrose' onclick='setStampStyleColor("ssBackgroundColor", "mistyrose")'>mistyrose</button>
+                        </div>
+                    </div>
+
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Outer Frame Border</div>
+                        <label class='ssCheckRow'>
+                            <input id='ssNoFrame' type='checkbox' onchange='onStampStyleFieldInput()' />
+                            <span><strong>No Frame (<code>NO_FRAME</code>)</strong> &#8212; hide outer frame around this stamp</span>
+                        </label>
+                        <div class='ssGrid2'>
+                            <label class='ssField'>
+                                <span>Border Style</span>
+                                <select id='ssBorderStyle' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>Inherit album default</option>
+                                    <option value='SOLID'>SOLID</option>
+                                    <option value='DASHED'>DASHED</option>
+                                    <option value='DOTTED'>DOTTED</option>
+                                    <option value='DOUBLE'>DOUBLE</option>
+                                    <option value='BLANK'>BLANK</option>
+                                </select>
+                            </label>
+                            <label class='ssField'>
+                                <span>Border Color</span>
+                                <div class='ssColorControlRow'>
+                                    <input id='ssBorderColor' type='text' placeholder='Inherit (e.g. black, navy, #1E4A7A)' oninput='onStampStyleFieldInput()' />
+                                    <input id='ssBorderColorPicker' type='color' value='#000000' title='Pick outer border color' oninput='applyStampStyleColorPicker("ssBorderColor", this.value)' />
+                                </div>
+                            </label>
+                        </div>
+                        <div class='stampStyleSwatches' aria-label='Border color presets'>
+                            <button type='button' class='ssSwatch ssSwatchDark' style='background:#000000;' onclick='setStampStyleColor("ssBorderColor", "black")'>black</button>
+                            <button type='button' class='ssSwatch ssSwatchDark' style='background:#000080;' onclick='setStampStyleColor("ssBorderColor", "navy")'>navy</button>
+                            <button type='button' class='ssSwatch ssSwatchDark' style='background:#8b0000;' onclick='setStampStyleColor("ssBorderColor", "darkred")'>darkred</button>
+                            <button type='button' class='ssSwatch ssSwatchDark' style='background:#006400;' onclick='setStampStyleColor("ssBorderColor", "darkgreen")'>darkgreen</button>
+                            <button type='button' class='ssSwatch ssSwatchDark' style='background:#696969;' onclick='setStampStyleColor("ssBorderColor", "dimgray")'>dimgray</button>
+                            <button type='button' class='ssSwatch ssSwatchDark' style='background:#b8860b;' onclick='setStampStyleColor("ssBorderColor", "darkgoldenrod")'>gold</button>
+                        </div>
+                    </div>
+
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Inner Decorative Border &amp; Box Sizing</div>
+                        <label class='ssCheckRow'>
+                            <input id='ssInnerBorderEnabled' type='checkbox' onchange='onStampStyleFieldInput()' />
+                            <span>Enable custom inner border (<code>STAMP_INNER_BORDER</code>)</span>
+                        </label>
+                        <div id='ssInnerBorderFields' class='ssGrid2 ssSubFields'>
+                            <label class='ssField'>
+                                <span>Inner Offset (mm)</span>
+                                <input id='ssInnerBorderOffset' type='number' step='0.1' min='0' placeholder='1.0' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <label class='ssField'>
+                                <span>Inner Line Width (mm)</span>
+                                <input id='ssInnerBorderWidth' type='number' step='0.05' min='0.05' placeholder='0.20' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <label class='ssField'>
+                                <span>Inner Border Style</span>
+                                <select id='ssInnerBorderStyle' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>Inherit</option>
+                                    <option value='SOLID'>SOLID</option>
+                                    <option value='DASHED'>DASHED</option>
+                                    <option value='DOTTED'>DOTTED</option>
+                                    <option value='DOUBLE'>DOUBLE</option>
+                                    <option value='BLANK'>BLANK</option>
+                                </select>
+                            </label>
+                            <label class='ssField'>
+                                <span>Inner Border Color</span>
+                                <div class='ssColorControlRow'>
+                                    <input id='ssInnerBorderColor' type='text' placeholder='e.g. navy, gray' oninput='onStampStyleFieldInput()' />
+                                    <input id='ssInnerBorderColorPicker' type='color' value='#334155' title='Pick inner border color' oninput='applyStampStyleColorPicker("ssInnerBorderColor", this.value)' />
+                                </div>
+                            </label>
+                        </div>
+                        <div class='ssGrid2' style='margin-top:8px;'>
+                            <label class='ssField'>
+                                <span>Box Size Adjust (mm)</span>
+                                <input id='ssBoxSizeAdjust' type='number' step='0.5' placeholder='Inherit (e.g. -2.0 or 2.0)' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <div class='ssInlineHelp'>Positive values enlarge the stamp mount box; negative values tighten it around this stamp.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id='stampStyleTab_labels' class='stampStyleTabPane'>
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Visual Label Positions Around This Stamp</div>
+                        <p class='ssInlineHelp' style='margin:0 0 8px 0;'>Type short collector notes such as die/plate varieties, watermarks, perforation gauges, or printings. Leave any box blank to omit that label.</p>
+                        <div class='ssCrossLayout'>
+                            <div class='ssCrossTop'>
+                                <label class='ssField'>
+                                    <span>Above Stamp (inside/top)</span>
+                                    <input id='ssLabelAboveText' type='text' placeholder='e.g. Die I - Plate 4' oninput='onStampStyleFieldInput()' />
+                                </label>
+                            </div>
+                            <div class='ssCrossMiddle'>
+                                <label class='ssField'>
+                                    <span>Left Side Label</span>
+                                    <input id='ssLabelLeftText' type='text' placeholder='e.g. Perf 14' oninput='onStampStyleFieldInput()' />
+                                </label>
+                                <div class='ssCrossCenterStamp'>STAMP</div>
+                                <label class='ssField'>
+                                    <span>Right Side Label</span>
+                                    <input id='ssLabelRightText' type='text' placeholder='e.g. Wmk Crown' oninput='onStampStyleFieldInput()' />
+                                </label>
+                            </div>
+                            <div class='ssCrossBottom'>
+                                <label class='ssField'>
+                                    <span>Below Stamp (inside/bottom)</span>
+                                    <input id='ssLabelBelowText' type='text' placeholder='e.g. Issued 1856' oninput='onStampStyleFieldInput()' />
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Above / Below Label Typography</div>
+                        <div class='ssGrid3'>
+                            <label class='ssField'>
+                                <span>Font</span>
+                                <select id='ssLabelTBFont' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>HN (Helvetica Regular)</option>
+                                    <option value='HB'>HB (Helvetica Bold)</option>
+                                    <option value='HI'>HI (Helvetica Italic)</option>
+                                    <option value='TN'>TN (Times Regular)</option>
+                                    <option value='TB'>TB (Times Bold)</option>
+                                    <option value='TI'>TI (Times Italic)</option>
+                                    <option value='CN'>CN (Courier Regular)</option>
+                                </select>
+                            </label>
+                            <label class='ssField'>
+                                <span>Size (pt)</span>
+                                <input id='ssLabelTBSize' type='number' step='0.5' min='3' max='24' placeholder='6.0' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <label class='ssField'>
+                                <span>Color</span>
+                                <div class='ssColorControlRow'>
+                                    <input id='ssLabelTBColor' type='text' placeholder='black' oninput='onStampStyleFieldInput()' />
+                                    <input id='ssLabelTBColorPicker' type='color' value='#000000' title='Pick Above/Below label color' oninput='applyStampStyleColorPicker("ssLabelTBColor", this.value)' />
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Left / Right Side Label Typography &amp; Wrapping</div>
+                        <div class='ssGrid3'>
+                            <label class='ssField'>
+                                <span>Font</span>
+                                <select id='ssLabelLRFont' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>HN (Helvetica Regular)</option>
+                                    <option value='HB'>HB (Helvetica Bold)</option>
+                                    <option value='HI'>HI (Helvetica Italic)</option>
+                                    <option value='TN'>TN (Times Regular)</option>
+                                    <option value='TB'>TB (Times Bold)</option>
+                                    <option value='TI'>TI (Times Italic)</option>
+                                    <option value='CN'>CN (Courier Regular)</option>
+                                </select>
+                            </label>
+                            <label class='ssField'>
+                                <span>Size (pt)</span>
+                                <input id='ssLabelLRSize' type='number' step='0.5' min='3' max='24' placeholder='5.0' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <label class='ssField'>
+                                <span>Color</span>
+                                <div class='ssColorControlRow'>
+                                    <input id='ssLabelLRColor' type='text' placeholder='black' oninput='onStampStyleFieldInput()' />
+                                    <input id='ssLabelLRColorPicker' type='color' value='#000000' title='Pick Left/Right label color' oninput='applyStampStyleColorPicker("ssLabelLRColor", this.value)' />
+                                </div>
+                            </label>
+                        </div>
+                        <div class='ssGrid2' style='margin-top:8px;'>
+                            <label class='ssField'>
+                                <span>Side Label Wrap Width (mm)</span>
+                                <input id='ssSideLabelWrapWidth' type='number' step='0.5' min='2' placeholder='Auto (e.g. 14.0)' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <label class='ssField'>
+                                <span>Side Label Max Lines</span>
+                                <input id='ssSideLabelMaxLines' type='number' step='1' min='1' max='12' placeholder='Auto (e.g. 3)' oninput='onStampStyleFieldInput()' />
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div id='stampStyleTab_image' class='stampStyleTabPane'>
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Stamp Image Appearance</div>
+                        <div class='ssGrid2'>
+                            <label class='ssField'>
+                                <span>Color Mode</span>
+                                <select id='ssGrayscale' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>Inherit album default</option>
+                                    <option value='true'>Force Grayscale (classic B&amp;W)</option>
+                                    <option value='false'>Force Full Color</option>
+                                </select>
+                            </label>
+                            <label class='ssCheckRow' style='align-self:end;padding-bottom:6px;'>
+                                <input id='ssHideImage' type='checkbox' onchange='onStampStyleFieldInput()' />
+                                <span><strong>Hide Image</strong> (blank mount box)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Image Fit &amp; Inside Padding</div>
+                        <div class='ssGrid3'>
+                            <label class='ssField'>
+                                <span>Padding Unit</span>
+                                <select id='ssPaddingUnit' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>Inherit (MM)</option>
+                                    <option value='MM'>MM</option>
+                                    <option value='PERCENT'>PERCENT</option>
+                                </select>
+                            </label>
+                            <label class='ssField'>
+                                <span>Horizontal Pad</span>
+                                <input id='ssPaddingH' type='number' step='0.2' min='0' placeholder='Inherit' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <label class='ssField'>
+                                <span>Vertical Pad</span>
+                                <input id='ssPaddingV' type='number' step='0.2' min='0' placeholder='Inherit' oninput='onStampStyleFieldInput()' />
+                            </label>
+                        </div>
+                        <div class='ssGrid2' style='margin-top:8px;'>
+                            <label class='ssField'>
+                                <span>Stretch Small Images</span>
+                                <select id='ssStretchSmall' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>Inherit album default</option>
+                                    <option value='true'>Yes (stretch to fill)</option>
+                                    <option value='false'>No (keep small)</option>
+                                </select>
+                            </label>
+                            <label class='ssField'>
+                                <span>Aspect Ratio</span>
+                                <select id='ssAspectRatio' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>Inherit album default</option>
+                                    <option value='PRESERVE'>PRESERVE (no distortion)</option>
+                                    <option value='FIT'>FIT (stretch to frame)</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Per-Stamp Heading &amp; Caption Spacing</div>
+                        <div class='ssGrid3'>
+                            <label class='ssField'>
+                                <span>Heading Padding (mm)</span>
+                                <input id='ssHeadingPadding' type='number' step='0.2' placeholder='Inherit' oninput='onStampStyleFieldInput()' />
+                            </label>
+                            <label class='ssField'>
+                                <span>Caption Alignment</span>
+                                <select id='ssFooterTextAlign' onchange='onStampStyleFieldInput()'>
+                                    <option value=''>Inherit album default</option>
+                                    <option value='LEFT'>LEFT</option>
+                                    <option value='CENTER'>CENTER</option>
+                                    <option value='RIGHT'>RIGHT</option>
+                                </select>
+                            </label>
+                            <label class='ssField'>
+                                <span>Caption Pad (mm)</span>
+                                <input id='ssFooterTextPad' type='number' step='0.2' placeholder='Inherit' oninput='onStampStyleFieldInput()' />
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class='stampStyleFooter'>
+            <div id='stampStyleModalStatus' class='stampStyleModalStatus'>Ready</div>
+            <div class='stampStyleFooterBtns'>
+                <button type='button' class='btn-subtle' onclick='closeStampStyleModal()'>Cancel</button>
+                <button type='button' id='stampStyleApplySeriesBtn' class='btn-info' onclick='saveStampStyle(true)' title='Save these style settings to every stamp in the same series'>Apply to Entire Series</button>
+                <button type='button' id='stampStyleSaveBtn' class='primary' onclick='saveStampStyle(false)'>Save Stamp Style</button>
+            </div>
+        </div>
+    </div>
+</div>"#.to_string()
+}
+
 pub(super) fn compare_head_css() -> String {
     format!(
         "<style>{}{}{}</style>",

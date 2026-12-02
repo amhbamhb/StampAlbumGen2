@@ -11,7 +11,7 @@ const LATEST_SCHEMA_VERSION: i64 = 4;
 // Type alias for a migration entry: (version, name, function)
 type MigrationEntry = (i64, &'static str, fn(&Connection) -> Result<()>);
 
-const CANONICAL_STAMPS_COLUMNS: [(&str, &str); 65] = [
+const CANONICAL_STAMPS_COLUMNS: [(&str, &str); 66] = [
     ("id", "INTEGER PRIMARY KEY"),
     ("country", "TEXT"),
     ("series", "TEXT"),
@@ -77,6 +77,7 @@ const CANONICAL_STAMPS_COLUMNS: [(&str, &str); 65] = [
     ("uniq_key", "TEXT DEFAULT ''"),
     ("issue_location", "TEXT DEFAULT ''"),
     ("quantity_printed", "TEXT DEFAULT ''"),
+    ("native_style_json", "TEXT DEFAULT ''"),
 ];
 
 const COLNECT_STAMPS_MIGRATION_COLUMNS: [(&str, &str); 41] = [

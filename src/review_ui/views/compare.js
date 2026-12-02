@@ -2277,6 +2277,8 @@ function render(options) {
         ? `${leftCatalogLabel} (${String(leftCatalogCode).toUpperCase()})`
         : leftCatalogLabel;
   const leftImg = b(l.image_abs) ? `/image?path=${encodeURIComponent(l.image_abs)}` : l.stampworld_image_url;
+  const leftStyleObj = parseStampNativeStyle(l.native_style_json);
+  const leftStylePills = summarizeStampStylePills(leftStyleObj);
   document.getElementById('leftPos').innerText = `Left ${leftIdx + 1}/${left.length} (rowid=${l.rowid})`;
   document.getElementById('leftActionBanner').innerHTML = `
         <div class='leftActionTop'>
@@ -2289,6 +2291,7 @@ function render(options) {
         <p class='leftActionText'>Use these when the StampWorld base row is wrong, when a watermark/reference image should live on the left, or when a Colnect import landed on the wrong base row.${showImagelessLeftRowsDefault ? ' Image-less rows are visible in this session.' : ' New left items need an image to remain visible here.'}</p>
         <div class='leftActionBtns'>
             <button class='btn-info EditCurrentBaseStamp' onclick='openLeftEditor("edit")'>Edit Current</button>
+            <button id='stampStyleOpenBtn' class='btn-config' onclick='openStampStyleModal()' title='Customize per-stamp Native PDF frame, background, side/image labels, and image display (saved in SQLite)'>&#x1F3A8; Stamp Style&#8230;${leftStylePills.length ? `<span class='stampStyleBtnBadge'>${leftStylePills.length}</span>` : ''}</button>
             <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
             <button class='warn' onclick='clearCurrentLeftColnectLink()' ${b(l.colnect_id) ? '' : 'disabled'}>Clear Colnect Link</button>
             <button class='danger DeleteCurrentCandidateButton' onclick='deleteCurrentLeft()'>Delete Current</button>
@@ -2320,6 +2323,7 @@ function render(options) {
             </div>
             <div class='panelBody'>
                 ${imageBox(leftImg, 'StampWorld image')}
+                ${renderStampStylePillsHtml(leftStylePills)}
                 <table class='kv'>
                     ${row('Colnect ID', l.colnect_id)}
                     ${row('Catalog Type', leftCatalogTypeLabel)}
@@ -4530,6 +4534,555 @@ document.getElementById('reviewSwStartYear')?.addEventListener('change', updateR
 document.getElementById('reviewSwEndYear')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwPreset')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwExtraFlags')?.addEventListener('input', updateReviewStampWorldCommand);
+
+// === Per-Stamp Native PDF Style Modal (UI-07) ===
+let copiedStampStyle = null;
+let stampStyleCurrentRowid = null;
+let stampStyleActiveTab = 'frame';
+let stampStyleCurrentImageSrc = '';
+
+function defaultStampLabelStyle() {
+    return { text: '', font: '', size_pt: null, color: '' };
+}
+
+function defaultStampNativeStyle() {
+    return {
+        background_color: '',
+        border_color: '',
+        border_style: '',
+        no_frame: false,
+        inner_border_enabled: false,
+        inner_border_offset_mm: null,
+        inner_border_width_mm: null,
+        inner_border_style: '',
+        inner_border_color: '',
+        box_size_adjust_mm: null,
+        label_above: defaultStampLabelStyle(),
+        label_below: defaultStampLabelStyle(),
+        label_left: defaultStampLabelStyle(),
+        label_right: defaultStampLabelStyle(),
+        side_label_wrap_width_mm: null,
+        side_label_max_lines: null,
+        grayscale: null,
+        hide_image: false,
+        padding_unit: '',
+        padding_h: null,
+        padding_v: null,
+        stretch_small: null,
+        aspect_ratio: '',
+        heading_padding_mm: null,
+        footer_text_align: '',
+        footer_text_pad_mm: null,
+    };
+}
+
+function parseStampNativeStyle(raw) {
+    const base = defaultStampNativeStyle();
+    const txt = String(raw || '').trim();
+    if (!txt) return base;
+    try {
+        const obj = JSON.parse(txt);
+        if (!obj || typeof obj !== 'object') return base;
+        return {
+            ...base,
+            ...obj,
+            label_above: { ...defaultStampLabelStyle(), ...(obj.label_above || {}) },
+            label_below: { ...defaultStampLabelStyle(), ...(obj.label_below || {}) },
+            label_left: { ...defaultStampLabelStyle(), ...(obj.label_left || {}) },
+            label_right: { ...defaultStampLabelStyle(), ...(obj.label_right || {}) },
+        };
+    } catch (_) {
+        return base;
+    }
+}
+
+function summarizeStampStylePills(style) {
+    const s = style || defaultStampNativeStyle();
+    const pills = [];
+    if (String(s.background_color || '').trim()) {
+        pills.push({ text: `BG: ${s.background_color}`, swatch: s.background_color });
+    }
+    if (s.no_frame) {
+        pills.push({ text: 'No Frame' });
+    } else {
+        const bParts = [String(s.border_style || '').trim(), String(s.border_color || '').trim()].filter(Boolean);
+        if (bParts.length) {
+            pills.push({ text: `Border: ${bParts.join(' ')}`, swatch: String(s.border_color || '').trim() || '' });
+        }
+    }
+    if (s.inner_border_enabled) {
+        const ibColor = String(s.inner_border_color || '').trim();
+        pills.push({ text: `Inner Border${ibColor ? ` (${ibColor})` : ''}`, swatch: ibColor });
+    }
+    if (s.box_size_adjust_mm !== null && s.box_size_adjust_mm !== undefined && s.box_size_adjust_mm !== '') {
+        pills.push({ text: `Box: ${s.box_size_adjust_mm > 0 ? '+' : ''}${s.box_size_adjust_mm}mm` });
+    }
+    if (String(s.label_above?.text || '').trim()) pills.push({ text: `Above: "${s.label_above.text}"` });
+    if (String(s.label_below?.text || '').trim()) pills.push({ text: `Below: "${s.label_below.text}"` });
+    if (String(s.label_left?.text || '').trim()) pills.push({ text: `Left: "${s.label_left.text}"` });
+    if (String(s.label_right?.text || '').trim()) pills.push({ text: `Right: "${s.label_right.text}"` });
+    if (s.grayscale === true) pills.push({ text: 'Grayscale' });
+    else if (s.grayscale === false) pills.push({ text: 'Full Color' });
+    if (s.hide_image) pills.push({ text: 'Blank Mount' });
+    if (s.padding_h !== null || s.padding_v !== null) {
+        const u = s.padding_unit === 'PERCENT' ? '%' : 'mm';
+        pills.push({ text: `Img Pad: ${s.padding_h ?? 0}/${s.padding_v ?? s.padding_h ?? 0}${u}` });
+    }
+    if (s.stretch_small === true) pills.push({ text: 'Stretch Small' });
+    else if (s.stretch_small === false) pills.push({ text: 'No Stretch' });
+    if (String(s.aspect_ratio || '').trim()) pills.push({ text: `Aspect: ${s.aspect_ratio}` });
+    if (s.heading_padding_mm !== null && s.heading_padding_mm !== undefined && s.heading_padding_mm !== '') {
+        pills.push({ text: `Head Pad: ${s.heading_padding_mm}mm` });
+    }
+    if (String(s.footer_text_align || '').trim()) pills.push({ text: `Caption: ${s.footer_text_align}` });
+    if (s.footer_text_pad_mm !== null && s.footer_text_pad_mm !== undefined && s.footer_text_pad_mm !== '') {
+        pills.push({ text: `Caption Pad: ${s.footer_text_pad_mm}mm` });
+    }
+    return pills;
+}
+
+function renderStampStylePillsHtml(pills) {
+    if (!pills || !pills.length) return '';
+    const chips = pills.map(p => {
+        const sw = p.swatch
+            ? `<span class='stampStylePillSwatch' style='background:${html(p.swatch)};'></span>`
+            : '';
+        return `<span class='stampStylePill'>${sw}${html(p.text)}</span>`;
+    }).join('');
+    return `<div class='stampStylePillsRow'>
+        <span class='stampStylePillsLabel'>Native PDF Style:</span>
+        ${chips}
+        <button type='button' class='stampStylePillEditBtn' onclick='openStampStyleModal()'>Edit&#8230;</button>
+    </div>`;
+}
+
+function parseOptNumInput(id) {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const raw = String(el.value || '').trim();
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+}
+
+function parseOptIntInput(id) {
+    const n = parseOptNumInput(id);
+    if (n === null) return null;
+    const i = Math.round(n);
+    return i >= 1 ? i : null;
+}
+
+function parseOptBoolSelect(id) {
+    const val = String(document.getElementById(id)?.value || '').trim().toLowerCase();
+    if (val === 'true') return true;
+    if (val === 'false') return false;
+    return null;
+}
+
+function setStampStyleStatus(msg, kind) {
+    const el = document.getElementById('stampStyleModalStatus');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.classList.remove('is-error', 'is-ok');
+    if (kind === 'error') el.classList.add('is-error');
+    else if (kind === 'ok') el.classList.add('is-ok');
+}
+
+function syncColorPickerFromText(textId, pickerId) {
+    const txt = String(document.getElementById(textId)?.value || '').trim();
+    const picker = document.getElementById(pickerId);
+    if (!picker) return;
+    if (/^#[0-9a-fA-F]{6}$/.test(txt)) {
+        picker.value = txt.toLowerCase();
+    }
+}
+
+function setStampStyleColor(inputId, value) {
+    const el = document.getElementById(inputId);
+    if (el) el.value = value || '';
+    onStampStyleFieldInput();
+}
+
+function applyStampStyleColorPicker(inputId, hexValue) {
+    const el = document.getElementById(inputId);
+    if (el) el.value = hexValue || '';
+    onStampStyleFieldInput();
+}
+
+function switchStampStyleTab(tabName) {
+    stampStyleActiveTab = tabName || 'frame';
+    ['frame', 'labels', 'image'].forEach(name => {
+        const btn = document.getElementById(`ssTabBtn_${name}`);
+        const pane = document.getElementById(`stampStyleTab_${name}`);
+        const active = name === stampStyleActiveTab;
+        if (btn) {
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+        if (pane) pane.classList.toggle('is-active', active);
+    });
+}
+
+function readStampStyleForm() {
+    const val = id => String(document.getElementById(id)?.value || '').trim();
+    const checked = id => !!document.getElementById(id)?.checked;
+
+    const tbFont = val('ssLabelTBFont');
+    const tbSize = parseOptNumInput('ssLabelTBSize');
+    const tbColor = val('ssLabelTBColor');
+    const lrFont = val('ssLabelLRFont');
+    const lrSize = parseOptNumInput('ssLabelLRSize');
+    const lrColor = val('ssLabelLRColor');
+
+    const aboveText = val('ssLabelAboveText');
+    const belowText = val('ssLabelBelowText');
+    const leftText = val('ssLabelLeftText');
+    const rightText = val('ssLabelRightText');
+
+    const innerEnabled = checked('ssInnerBorderEnabled');
+    return {
+        background_color: val('ssBackgroundColor'),
+        border_color: val('ssBorderColor'),
+        border_style: val('ssBorderStyle'),
+        no_frame: checked('ssNoFrame'),
+        inner_border_enabled: innerEnabled,
+        inner_border_offset_mm: innerEnabled ? parseOptNumInput('ssInnerBorderOffset') : null,
+        inner_border_width_mm: innerEnabled ? parseOptNumInput('ssInnerBorderWidth') : null,
+        inner_border_style: innerEnabled ? val('ssInnerBorderStyle') : '',
+        inner_border_color: innerEnabled ? val('ssInnerBorderColor') : '',
+        box_size_adjust_mm: parseOptNumInput('ssBoxSizeAdjust'),
+        label_above: aboveText ? { text: aboveText, font: tbFont, size_pt: tbSize, color: tbColor } : defaultStampLabelStyle(),
+        label_below: belowText ? { text: belowText, font: tbFont, size_pt: tbSize, color: tbColor } : defaultStampLabelStyle(),
+        label_left: leftText ? { text: leftText, font: lrFont, size_pt: lrSize, color: lrColor } : defaultStampLabelStyle(),
+        label_right: rightText ? { text: rightText, font: lrFont, size_pt: lrSize, color: lrColor } : defaultStampLabelStyle(),
+        side_label_wrap_width_mm: parseOptNumInput('ssSideLabelWrapWidth'),
+        side_label_max_lines: parseOptIntInput('ssSideLabelMaxLines'),
+        grayscale: parseOptBoolSelect('ssGrayscale'),
+        hide_image: checked('ssHideImage'),
+        padding_unit: val('ssPaddingUnit'),
+        padding_h: parseOptNumInput('ssPaddingH'),
+        padding_v: parseOptNumInput('ssPaddingV'),
+        stretch_small: parseOptBoolSelect('ssStretchSmall'),
+        aspect_ratio: val('ssAspectRatio'),
+        heading_padding_mm: parseOptNumInput('ssHeadingPadding'),
+        footer_text_align: val('ssFooterTextAlign'),
+        footer_text_pad_mm: parseOptNumInput('ssFooterTextPad'),
+    };
+}
+
+function populateStampStyleForm(style) {
+    const s = style || defaultStampNativeStyle();
+    const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = (v === null || v === undefined) ? '' : String(v);
+    };
+    const setChk = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = !!v;
+    };
+
+    setVal('ssBackgroundColor', s.background_color || '');
+    setVal('ssBorderColor', s.border_color || '');
+    setVal('ssBorderStyle', s.border_style || '');
+    setChk('ssNoFrame', s.no_frame);
+    setChk('ssInnerBorderEnabled', s.inner_border_enabled);
+    setVal('ssInnerBorderOffset', s.inner_border_offset_mm);
+    setVal('ssInnerBorderWidth', s.inner_border_width_mm);
+    setVal('ssInnerBorderStyle', s.inner_border_style || '');
+    setVal('ssInnerBorderColor', s.inner_border_color || '');
+    setVal('ssBoxSizeAdjust', s.box_size_adjust_mm);
+
+    const primaryTB = (s.label_above && s.label_above.text) ? s.label_above : (s.label_below || defaultStampLabelStyle());
+    const primaryLR = (s.label_left && s.label_left.text) ? s.label_left : (s.label_right || defaultStampLabelStyle());
+    setVal('ssLabelAboveText', s.label_above?.text || '');
+    setVal('ssLabelBelowText', s.label_below?.text || '');
+    setVal('ssLabelTBFont', primaryTB.font || '');
+    setVal('ssLabelTBSize', primaryTB.size_pt);
+    setVal('ssLabelTBColor', primaryTB.color || '');
+    setVal('ssLabelLeftText', s.label_left?.text || '');
+    setVal('ssLabelRightText', s.label_right?.text || '');
+    setVal('ssLabelLRFont', primaryLR.font || '');
+    setVal('ssLabelLRSize', primaryLR.size_pt);
+    setVal('ssLabelLRColor', primaryLR.color || '');
+    setVal('ssSideLabelWrapWidth', s.side_label_wrap_width_mm);
+    setVal('ssSideLabelMaxLines', s.side_label_max_lines);
+
+    setVal('ssGrayscale', s.grayscale === true ? 'true' : (s.grayscale === false ? 'false' : ''));
+    setChk('ssHideImage', s.hide_image);
+    setVal('ssPaddingUnit', s.padding_unit || '');
+    setVal('ssPaddingH', s.padding_h);
+    setVal('ssPaddingV', s.padding_v);
+    setVal('ssStretchSmall', s.stretch_small === true ? 'true' : (s.stretch_small === false ? 'false' : ''));
+    setVal('ssAspectRatio', s.aspect_ratio || '');
+    setVal('ssHeadingPadding', s.heading_padding_mm);
+    setVal('ssFooterTextAlign', s.footer_text_align || '');
+    setVal('ssFooterTextPad', s.footer_text_pad_mm);
+
+    syncColorPickerFromText('ssBackgroundColor', 'ssBackgroundColorPicker');
+    syncColorPickerFromText('ssBorderColor', 'ssBorderColorPicker');
+    syncColorPickerFromText('ssInnerBorderColor', 'ssInnerBorderColorPicker');
+    syncColorPickerFromText('ssLabelTBColor', 'ssLabelTBColorPicker');
+    syncColorPickerFromText('ssLabelLRColor', 'ssLabelLRColorPicker');
+}
+
+function mapPdfBorderStyleToCss(styleToken) {
+    const t = String(styleToken || '').toUpperCase();
+    if (t === 'DASHED') return 'dashed';
+    if (t === 'DOTTED') return 'dotted';
+    if (t === 'DOUBLE') return 'double';
+    if (t === 'BLANK') return 'none';
+    return 'solid';
+}
+
+function applyLabelFontToPreviewEl(el, fontCode, sizePt, color) {
+    if (!el) return;
+    const fc = String(fontCode || 'HN').toUpperCase();
+    if (fc.startsWith('T')) el.style.fontFamily = 'Georgia, "Times New Roman", serif';
+    else if (fc.startsWith('C')) el.style.fontFamily = '"Courier New", monospace';
+    else el.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+    el.style.fontWeight = (fc.endsWith('B') || fc === 'BI') ? '700' : '400';
+    el.style.fontStyle = (fc.endsWith('I')) ? 'italic' : 'normal';
+    const px = sizePt && Number.isFinite(sizePt) ? Math.max(9, Math.min(20, sizePt * 1.6)) : 11;
+    el.style.fontSize = `${px.toFixed(1)}px`;
+    el.style.color = color || '#0f172a';
+}
+
+function updateStampStylePreview() {
+    const s = readStampStyleForm();
+    const innerWrap = document.getElementById('ssInnerBorderFields');
+    if (innerWrap) innerWrap.classList.toggle('is-disabled', !s.inner_border_enabled);
+
+    const box = document.getElementById('stampStylePrevBox');
+    const inner = document.getElementById('stampStylePrevInner');
+    const img = document.getElementById('stampStylePrevImg');
+    const noImg = document.getElementById('stampStylePrevNoImg');
+
+    if (box) {
+        box.style.background = s.background_color || '#ffffff';
+        if (s.no_frame || s.border_style === 'BLANK') {
+            box.style.border = '1px dashed rgba(148,163,184,0.45)';
+        } else {
+            const bCss = mapPdfBorderStyleToCss(s.border_style);
+            const bW = bCss === 'double' ? '4px' : '2px';
+            box.style.border = `${bW} ${bCss} ${s.border_color || '#111827'}`;
+        }
+        const adj = Number(s.box_size_adjust_mm || 0);
+        const padPx = Math.max(2, Math.min(18, 6 + adj * 1.5));
+        box.style.padding = `${padPx.toFixed(1)}px`;
+    }
+
+    if (inner) {
+        if (s.inner_border_enabled) {
+            const ibCss = mapPdfBorderStyleToCss(s.inner_border_style);
+            const ibColor = s.inner_border_color || s.border_color || '#334155';
+            const ibW = ibCss === 'double' ? '3px' : '1.5px';
+            inner.style.border = ibCss === 'none' ? '0 solid transparent' : `${ibW} ${ibCss} ${ibColor}`;
+            const offPx = Math.max(2, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3));
+            inner.style.padding = `${offPx.toFixed(1)}px`;
+        } else {
+            inner.style.border = '0 solid transparent';
+            inner.style.padding = '2px';
+        }
+    }
+
+    const showImage = !s.hide_image && b(stampStyleCurrentImageSrc);
+    if (img && noImg) {
+        if (showImage) {
+            img.src = stampStyleCurrentImageSrc;
+            img.style.display = 'block';
+            img.style.filter = s.grayscale === true ? 'grayscale(100%)' : 'none';
+            img.style.objectFit = s.aspect_ratio === 'FIT' ? 'fill' : 'contain';
+            noImg.style.display = 'none';
+        } else {
+            img.style.display = 'none';
+            noImg.style.display = 'block';
+            noImg.textContent = s.hide_image ? 'Hidden (Blank Mount Box)' : 'No Image Available';
+        }
+    }
+
+    const aboveEl = document.getElementById('stampStylePrevAbove');
+    const belowEl = document.getElementById('stampStylePrevBelow');
+    const leftEl = document.getElementById('stampStylePrevLeft');
+    const rightEl = document.getElementById('stampStylePrevRight');
+
+    if (aboveEl) {
+        aboveEl.textContent = s.label_above.text || '';
+        applyLabelFontToPreviewEl(aboveEl, s.label_above.font, s.label_above.size_pt, s.label_above.color);
+    }
+    if (belowEl) {
+        belowEl.textContent = s.label_below.text || '';
+        applyLabelFontToPreviewEl(belowEl, s.label_below.font, s.label_below.size_pt, s.label_below.color);
+    }
+    if (leftEl) {
+        leftEl.textContent = s.label_left.text || '';
+        applyLabelFontToPreviewEl(leftEl, s.label_left.font, s.label_left.size_pt, s.label_left.color);
+    }
+    if (rightEl) {
+        rightEl.textContent = s.label_right.text || '';
+        applyLabelFontToPreviewEl(rightEl, s.label_right.font, s.label_right.size_pt, s.label_right.color);
+    }
+
+    const pills = summarizeStampStylePills(s);
+    const badge = document.getElementById('stampStyleOverrideCountBadge');
+    if (badge) {
+        badge.textContent = pills.length
+            ? `${pills.length} Override${pills.length === 1 ? '' : 's'} Active`
+            : 'Using Album Defaults';
+        badge.classList.toggle('has-overrides', pills.length > 0);
+    }
+    const pillsWrap = document.getElementById('stampStyleModalSummaryPills');
+    if (pillsWrap) {
+        pillsWrap.innerHTML = pills.length
+            ? pills.map(p => {
+                const sw = p.swatch
+                    ? `<span class='stampStylePillSwatch' style='background:${html(p.swatch)};'></span>`
+                    : '';
+                return `<span class='stampStylePill'>${sw}${html(p.text)}</span>`;
+            }).join('')
+            : `<span style='font-size:11.5px;color:#64748b;'>Inherits all defaults from your album config.</span>`;
+    }
+}
+
+function onStampStyleFieldInput() {
+    updateStampStylePreview();
+}
+
+function openStampStyleModal() {
+    const l = left[leftIdx];
+    if (!l) {
+        alert('No base stamp is currently selected on the left.');
+        return;
+    }
+    stampStyleCurrentRowid = l.rowid;
+    stampStyleCurrentImageSrc = b(l.image_abs)
+        ? `/image?path=${encodeURIComponent(l.image_abs)}`
+        : (l.stampworld_image_url || '');
+
+    const infoEl = document.getElementById('stampStyleStampInfo');
+    if (infoEl) {
+        const cat = fmt(l.sg_number);
+        const yr = fmt(l.year);
+        const ser = fmt(l.series);
+        infoEl.textContent = `Row #${l.rowid} | Catalog #${cat} | Year: ${yr} | Series: ${ser}`;
+    }
+
+    const applySeriesBtn = document.getElementById('stampStyleApplySeriesBtn');
+    const hasSeries = !!String(l.series || '').trim();
+    if (applySeriesBtn) {
+        applySeriesBtn.disabled = !hasSeries;
+        applySeriesBtn.title = hasSeries
+            ? `Apply this style to every stamp in series "${l.series}"`
+            : 'This stamp does not have a series name';
+    }
+
+    const pasteBtn = document.getElementById('stampStylePasteBtn');
+    if (pasteBtn) pasteBtn.disabled = !copiedStampStyle;
+
+    populateStampStyleForm(parseStampNativeStyle(l.native_style_json));
+    switchStampStyleTab('frame');
+    updateStampStylePreview();
+    setStampStyleStatus('Ready — changes are previewed live and saved to SQLite.', '');
+
+    const backdrop = document.getElementById('stampStyleBackdrop');
+    if (backdrop) backdrop.style.display = 'flex';
+}
+
+function closeStampStyleModal() {
+    const backdrop = document.getElementById('stampStyleBackdrop');
+    if (backdrop) backdrop.style.display = 'none';
+}
+
+function resetStampStyleForm() {
+    populateStampStyleForm(defaultStampNativeStyle());
+    updateStampStylePreview();
+    setStampStyleStatus('Reset to album defaults — click Save Stamp Style to apply.', '');
+}
+
+function copyStampStyle() {
+    copiedStampStyle = JSON.parse(JSON.stringify(readStampStyleForm()));
+    const pasteBtn = document.getElementById('stampStylePasteBtn');
+    if (pasteBtn) pasteBtn.disabled = false;
+    setStampStyleStatus('Copied current style — navigate to another stamp and click Paste Style.', 'ok');
+}
+
+function pasteStampStyle() {
+    if (!copiedStampStyle) return;
+    populateStampStyleForm(copiedStampStyle);
+    updateStampStylePreview();
+    setStampStyleStatus('Pasted copied style — click Save Stamp Style to store.', 'ok');
+}
+
+async function saveStampStyle(applyToSeries) {
+    const l = left.find(item => String(item.rowid) === String(stampStyleCurrentRowid)) || left[leftIdx];
+    if (!l) {
+        setStampStyleStatus('No stamp selected.', 'error');
+        return;
+    }
+    const stylePayload = readStampStyleForm();
+    if (applyToSeries) {
+        const seriesName = String(l.series || '').trim();
+        if (!seriesName) {
+            setStampStyleStatus('Cannot apply to series: this stamp has no series name.', 'error');
+            return;
+        }
+        const seriesCount = left.filter(item => String(item.series || '').trim() === seriesName && Number(item.year || 0) === Number(l.year || 0)).length;
+        const ok = confirm(
+            `Apply these Native PDF style settings to ALL stamps in series "${seriesName}"` +
+            (seriesCount > 0 ? ` (${seriesCount} loaded stamps)` : '') +
+            '?\n\nThis overwrites per-stamp Native PDF style overrides for every stamp in that series in SQLite.'
+        );
+        if (!ok) return;
+    }
+
+    const saveBtn = document.getElementById('stampStyleSaveBtn');
+    const seriesBtn = document.getElementById('stampStyleApplySeriesBtn');
+    if (saveBtn) saveBtn.disabled = true;
+    if (seriesBtn) seriesBtn.disabled = true;
+    setStampStyleStatus('Saving style to SQLite...', '');
+
+    try {
+        const res = await fetch('/save-stamp-style', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                rowid: Number(l.rowid),
+                style: stylePayload,
+                apply_to_series: !!applyToSeries,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            setStampStyleStatus(data.message || 'Failed to save stamp style.', 'error');
+            return;
+        }
+        const affected = new Set((data.affected_rowids || [l.rowid]).map(id => String(id)));
+        const nextJson = String(data.native_style_json || '');
+        for (const item of left) {
+            if (affected.has(String(item.rowid))) {
+                item.native_style_json = nextJson;
+            }
+        }
+        const statusEl = document.getElementById('status');
+        if (statusEl) statusEl.innerText = data.message || 'Saved stamp style.';
+        render();
+        closeStampStyleModal();
+    } catch (err) {
+        setStampStyleStatus(`Save failed: ${err}`, 'error');
+    } finally {
+        if (saveBtn) saveBtn.disabled = false;
+        if (seriesBtn) seriesBtn.disabled = !String(l.series || '').trim();
+    }
+}
+
+document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+        const backdrop = document.getElementById('stampStyleBackdrop');
+        if (backdrop && backdrop.style.display === 'flex') {
+            closeStampStyleModal();
+        }
+    }
+});
+
 initCollapsibleSections();
 initCompareScrollSync();
 render();

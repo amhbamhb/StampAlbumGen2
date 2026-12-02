@@ -38,12 +38,36 @@ pub(super) fn mark_colnect_candidate_processed(
     )
 }
 
+pub(super) fn ensure_native_style_column(conn: &Connection) {
+    let has_col = conn
+        .prepare("PRAGMA table_info(stamps)")
+        .and_then(|mut stmt| {
+            let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            let mut found = false;
+            for r in rows.flatten() {
+                if r.eq_ignore_ascii_case("native_style_json") {
+                    found = true;
+                    break;
+                }
+            }
+            Ok(found)
+        })
+        .unwrap_or(false);
+    if !has_col {
+        let _ = conn.execute(
+            "ALTER TABLE stamps ADD COLUMN native_style_json TEXT DEFAULT ''",
+            [],
+        );
+    }
+}
+
 pub(super) fn load_left_stamps(
     conn: &Connection,
     db_path: &str,
     album_name: &str,
     include_imageless: bool,
 ) -> Result<Vec<LeftStamp>, Box<dyn std::error::Error>> {
+    ensure_native_style_column(conn);
     let query = if include_imageless {
         "SELECT rowid,
                 COALESCE(sg_number, ''),
@@ -91,7 +115,8 @@ pub(super) fn load_left_stamps(
             COALESCE(colnect_quantity, ''),
             COALESCE(colnect_condition, ''),
             COALESCE(colnect_public_note, ''),
-            COALESCE(colnect_private_note, '')
+            COALESCE(colnect_private_note, ''),
+            COALESCE(native_style_json, '')
          FROM stamps
          ORDER BY year, sg_number"
     } else {
@@ -141,7 +166,8 @@ pub(super) fn load_left_stamps(
             COALESCE(colnect_quantity, ''),
             COALESCE(colnect_condition, ''),
             COALESCE(colnect_public_note, ''),
-            COALESCE(colnect_private_note, '')
+            COALESCE(colnect_private_note, ''),
+            COALESCE(native_style_json, '')
          FROM stamps
          WHERE TRIM(COALESCE(image_path, '')) != ''
            AND LOWER(COALESCE(image_path, '')) NOT LIKE 'images/no_image%'
@@ -208,6 +234,7 @@ pub(super) fn load_left_stamps(
             colnect_condition: row.get(44)?,
             colnect_public_note: row.get(45)?,
             colnect_private_note: row.get(46)?,
+            native_style_json: row.get(47)?,
             all_db_fields: Vec::new(),
         })
     })?;
@@ -585,6 +612,7 @@ pub(super) fn load_left_stamp_by_rowid(
     album_name: &str,
     rowid: i64,
 ) -> Result<Option<LeftStamp>, Box<dyn std::error::Error>> {
+    ensure_native_style_column(conn);
     let mut stmt = conn.prepare(
         "SELECT rowid,
                 COALESCE(sg_number, ''),
@@ -632,7 +660,8 @@ pub(super) fn load_left_stamp_by_rowid(
                   COALESCE(colnect_quantity, ''),
                   COALESCE(colnect_condition, ''),
                 COALESCE(colnect_public_note, ''),
-                COALESCE(colnect_private_note, '')
+                COALESCE(colnect_private_note, ''),
+            COALESCE(native_style_json, '')
          FROM stamps
          WHERE rowid = ?1
          LIMIT 1",
@@ -694,6 +723,7 @@ pub(super) fn load_left_stamp_by_rowid(
         colnect_condition: row.get(44)?,
         colnect_public_note: row.get(45)?,
         colnect_private_note: row.get(46)?,
+        native_style_json: row.get(47)?,
         all_db_fields: load_stamp_all_fields(conn, resolved_rowid).unwrap_or_default(),
     }))
 }
@@ -1775,5 +1805,200 @@ pub(super) fn undo_colnect_delete(
             req.colnect_id, restored_rows
         ),
         restored_rows,
+    }
+}
+
+pub(super) fn save_stamp_native_style(
+    conn: &Connection,
+    req: SaveStampStyleRequest,
+) -> SaveStampStyleResponse {
+    ensure_native_style_column(conn);
+    let json_str = req.style.to_json_string();
+    if req.apply_to_series {
+        let lookup: Result<(String, i64), _> = conn.query_row(
+            "SELECT COALESCE(series, ''), COALESCE(year, 0) FROM stamps WHERE rowid = ?1 LIMIT 1",
+            params![req.rowid],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        );
+        let (series, year) = match lookup {
+            Ok(v) => v,
+            Err(e) => {
+                return SaveStampStyleResponse {
+                    ok: false,
+                    message: format!("Stamp rowid={} not found: {}", req.rowid, e),
+                    updated_count: 0,
+                    native_style_json: String::new(),
+                    affected_rowids: Vec::new(),
+                };
+            }
+        };
+        let affected_rowids: Vec<i64> = conn
+            .prepare("SELECT rowid FROM stamps WHERE COALESCE(series, '') = ?1 AND COALESCE(year, 0) = ?2")
+            .and_then(|mut stmt| {
+                let rows = stmt.query_map(params![series, year], |r| r.get::<_, i64>(0))?;
+                Ok(rows.flatten().collect())
+            })
+            .unwrap_or_else(|_| vec![req.rowid]);
+        match conn.execute(
+            "UPDATE stamps SET native_style_json = ?1 WHERE COALESCE(series, '') = ?2 AND COALESCE(year, 0) = ?3",
+            params![json_str, series, year],
+        ) {
+            Ok(updated) => SaveStampStyleResponse {
+                ok: true,
+                message: if json_str.is_empty() {
+                    format!("Cleared custom Native PDF style for {} stamp(s) in series.", updated)
+                } else {
+                    format!("Saved Native PDF style for {} stamp(s) in series.", updated)
+                },
+                updated_count: updated,
+                native_style_json: json_str,
+                affected_rowids,
+            },
+            Err(e) => SaveStampStyleResponse {
+                ok: false,
+                message: format!("Failed to save series style to SQLite DB: {}", e),
+                updated_count: 0,
+                native_style_json: String::new(),
+                affected_rowids: Vec::new(),
+            },
+        }
+    } else {
+        match conn.execute(
+            "UPDATE stamps SET native_style_json = ?1 WHERE rowid = ?2",
+            params![json_str, req.rowid],
+        ) {
+            Ok(updated) => SaveStampStyleResponse {
+                ok: true,
+                message: if json_str.is_empty() {
+                    format!(
+                        "Reset Native PDF style to album defaults for rowid={}.",
+                        req.rowid
+                    )
+                } else {
+                    format!(
+                        "Saved Native PDF style to SQLite DB for rowid={}.",
+                        req.rowid
+                    )
+                },
+                updated_count: updated,
+                native_style_json: json_str,
+                affected_rowids: vec![req.rowid],
+            },
+            Err(e) => SaveStampStyleResponse {
+                ok: false,
+                message: format!("Failed to save stamp style to SQLite DB: {}", e),
+                updated_count: 0,
+                native_style_json: String::new(),
+                affected_rowids: Vec::new(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod stamp_style_tests {
+    use super::*;
+    use crate::native_pdf::stamp_style::{StampLabelStyle, StampNativeStyle};
+
+    #[test]
+    fn save_stamp_native_style_auto_migrates_and_updates_single_and_series() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        // Simulate a legacy DB that does NOT have native_style_json yet
+        conn.execute_batch(
+            "CREATE TABLE stamps (
+                sg_number TEXT,
+                year INTEGER,
+                series TEXT
+            );
+            INSERT INTO stamps (sg_number, year, series) VALUES ('1', 1856, 'Queen Victoria');
+            INSERT INTO stamps (sg_number, year, series) VALUES ('2', 1856, 'Queen Victoria');
+            INSERT INTO stamps (sg_number, year, series) VALUES ('3', 1860, 'Later Issue');",
+        )
+        .expect("seed legacy stamps");
+
+        let style = StampNativeStyle {
+            background_color: "ivory".to_string(),
+            label_left: StampLabelStyle {
+                text: "Perf 14".to_string(),
+                font: "HN".to_string(),
+                size_pt: Some(5.0),
+                color: "navy".to_string(),
+            },
+            grayscale: Some(true),
+            ..Default::default()
+        };
+
+        // 1. Single stamp update auto-migrates column and updates only rowid=1
+        let single_res = save_stamp_native_style(
+            &conn,
+            SaveStampStyleRequest {
+                rowid: 1,
+                style: style.clone(),
+                apply_to_series: false,
+            },
+        );
+        assert!(single_res.ok, "single save ok: {}", single_res.message);
+        assert_eq!(single_res.updated_count, 1);
+        assert_eq!(single_res.affected_rowids, vec![1]);
+        assert!(!single_res.native_style_json.is_empty());
+
+        let row2_before: String = conn
+            .query_row(
+                "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = 2",
+                [],
+                |r| r.get(0),
+            )
+            .expect("row2");
+        assert!(row2_before.is_empty());
+
+        // 2. Apply to entire series updates rowid 1 & 2, leaving rowid 3 untouched
+        let series_res = save_stamp_native_style(
+            &conn,
+            SaveStampStyleRequest {
+                rowid: 1,
+                style: style.clone(),
+                apply_to_series: true,
+            },
+        );
+        assert!(series_res.ok, "series save ok: {}", series_res.message);
+        assert_eq!(series_res.updated_count, 2);
+        assert_eq!(series_res.affected_rowids, vec![1, 2]);
+
+        let row2_after: String = conn
+            .query_row(
+                "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = 2",
+                [],
+                |r| r.get(0),
+            )
+            .expect("row2 after");
+        let row3_after: String = conn
+            .query_row(
+                "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = 3",
+                [],
+                |r| r.get(0),
+            )
+            .expect("row3 after");
+        assert_eq!(row2_after, series_res.native_style_json);
+        assert!(row3_after.is_empty());
+
+        // 3. Resetting to default style clears the JSON column cleanly
+        let reset_res = save_stamp_native_style(
+            &conn,
+            SaveStampStyleRequest {
+                rowid: 1,
+                style: StampNativeStyle::default(),
+                apply_to_series: false,
+            },
+        );
+        assert!(reset_res.ok);
+        assert!(reset_res.native_style_json.is_empty());
+        let row1_cleared: String = conn
+            .query_row(
+                "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = 1",
+                [],
+                |r| r.get(0),
+            )
+            .expect("row1 cleared");
+        assert!(row1_cleared.is_empty());
     }
 }

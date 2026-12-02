@@ -2783,6 +2783,9 @@ where
                             perforation: heading_perforation,
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
+                        if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
+                        }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
                     }
                 } else {
@@ -2949,6 +2952,9 @@ where
                             perforation: heading_perforation,
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
+                        if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
+                        }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
                     } else {
                         // Could not create a placeholder; fall back to the textual box
@@ -2978,6 +2984,9 @@ where
                             perforation: heading_perforation,
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
+                        if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
+                        }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, false, &ctx);
                         let _ = writeln!(output, "# PAGE_FIT_STATE step=\"stamp_emitted\" series=\"{}\" img=\"{}\" emit_h=\"{:.2}\" current=\"{:.2}\"",
                                 clean_text(series).replace('\n', " ").replace('"', "'"), image_path, emit_height, current_height + total_row_height);

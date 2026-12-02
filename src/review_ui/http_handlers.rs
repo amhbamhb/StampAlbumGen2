@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
+use crate::review_ui::matcher_service::save_stamp_native_style;
 use crate::review_ui::pdf_generation::review_pdf_error;
 use crate::review_ui::ui_state::{BootstrapHandlersState, ReviewHandlersState};
 
@@ -2379,6 +2380,39 @@ pub(super) fn serve_review_requests(
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"added_left\":null}".to_string()
+                }),
+            };
+
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/save-stamp-style" {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                let _ = request.respond(Response::empty(StatusCode(400)));
+                continue;
+            }
+
+            let parsed: Result<SaveStampStyleRequest, _> = serde_json::from_str(&body);
+            let resp_json = match parsed {
+                Ok(req) => serde_json::to_string(&save_stamp_native_style(&input.conn, req))
+                    .unwrap_or_else(|_| {
+                        "{\"ok\":false,\"message\":\"serialization failed\",\"updated_count\":0,\"native_style_json\":\"\",\"affected_rowids\":[]}".to_string()
+                    }),
+                Err(e) => serde_json::to_string(&SaveStampStyleResponse {
+                    ok: false,
+                    message: format!("invalid request: {}", e),
+                    updated_count: 0,
+                    native_style_json: String::new(),
+                    affected_rowids: Vec::new(),
+                })
+                .unwrap_or_else(|_| {
+                    "{\"ok\":false,\"message\":\"invalid request\",\"updated_count\":0,\"native_style_json\":\"\",\"affected_rowids\":[]}".to_string()
                 }),
             };
 

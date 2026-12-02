@@ -30,9 +30,13 @@ use super::{
     document::{Bounds, PageSettings},
     renderer::{ImportedPdfPage, write_imported_album_pdf},
     stamp_heading::{self, HeadingMode, HeadingRowItem, StampHeading, VerticalAlignment},
-    stamp_image::{ImageAspectRatio, ImagePaddingUnit, StampImageOptions, StampImageSettings},
+    stamp_image::{
+        ImageAspectRatio, ImagePaddingUnit, StampImageLabels, StampImageOptions,
+        StampImageSettings, StampSideLabelSettings, StampTextSettings,
+    },
     stamp_inner_border::{BorderStyleState, InnerBorderStyle, StampInnerBorder},
     stamp_rows::RowAlignment,
+    stamp_style::{NATIVE_STAMP_STYLE_MARKER, StampNativeStyle},
     stamp_text::{
         FooterTextAlignment, FooterTextSide, PositionedStampText, StampTextPolicy,
         position_footer_caption,
@@ -642,6 +646,34 @@ pub fn convert_txt_to_stampalbum(
     let total_lines = raw_lines.len();
     let mut first_statement_seen = false;
     let mut legacy_block: Vec<(usize, String)> = Vec::new();
+    let mut pending_stamp_style: Option<StampNativeStyle> = None;
+    let mut post_stamp_style: Option<StampNativeStyle> = None;
+
+    fn flush_post_stamp_style(
+        post_style: &mut Option<StampNativeStyle>,
+        out_lines: &mut Vec<String>,
+    ) {
+        if let Some(style) = post_style.take() {
+            out_lines.extend(style.emit_post_commands());
+        }
+    }
+
+    fn append_no_frame_if_needed(cmd_line: &str) -> String {
+        let trimmed = cmd_line.trim_end();
+        if trimmed.to_ascii_uppercase().contains("NO_FRAME") {
+            return trimmed.to_string();
+        }
+        if let Some(close_idx) = trimmed.rfind(')') {
+            let mut out = String::with_capacity(trimmed.len() + 9);
+            out.push_str(trimmed[..close_idx].trim_end());
+            out.push_str(" NO_FRAME)");
+            out.push_str(&trimmed[close_idx + 1..]);
+            out
+        } else {
+            trimmed.to_string()
+        }
+    }
+
     for (index, &raw) in raw_lines.iter().enumerate() {
         let trimmed_upper = strip_comment(raw).trim().trim_end_matches(';').trim();
         if in_paragraph {
@@ -654,6 +686,15 @@ pub fn convert_txt_to_stampalbum(
             continue;
         }
         if trimmed_upper.is_empty() {
+            let trimmed_raw = raw.trim();
+            if let Some(json_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_STYLE_MARKER) {
+                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                if let Some(parsed_style) = StampNativeStyle::from_json_str(json_part) {
+                    pending_stamp_style = Some(parsed_style);
+                }
+                continue;
+            }
             if is_legacy_comment_line(raw, auto_banner_lines[index]) {
                 legacy_block.push((index + 1, raw.trim_end().to_string()));
             } else {
@@ -688,8 +729,32 @@ pub fn convert_txt_to_stampalbum(
             lines.push(raw.trim_end().to_string());
             continue;
         }
+        if !matches!(cmd_name.as_str(), "STAMP_HEADING" | "STAMP_HEADING_VA") {
+            flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+        }
         if supported(&cmd_name) {
             supported_commands += 1;
+            let is_stamp_cmd = matches!(cmd_name.as_str(), "STAMP_ADD_IMG" | "STAMP_ADD");
+            let active_style = if is_stamp_cmd {
+                pending_stamp_style.take()
+            } else {
+                None
+            };
+            if let Some(ref style) = active_style {
+                let pre = style.emit_pre_commands();
+                let post_count = style.emit_post_commands().len();
+                let cmd_total = pre.len() + post_count + usize::from(style.wants_no_frame());
+                if !pre.is_empty() {
+                    lines.extend(pre);
+                }
+                changes.push(ConversionChange {
+                    line: index + 1,
+                    kind: "expanded_stamp_style".to_string(),
+                    before: None,
+                    after: format!("Applied {cmd_total} per-stamp Native PDF style command(s)"),
+                    note: "Expanded per-stamp Native PDF style overrides from SQLite".to_string(),
+                });
+            }
             if let Some((native_name, upgraded)) =
                 upgrade_command_to_native(&cmd_name, trimmed_upper, raw)
             {
@@ -702,8 +767,18 @@ pub fn convert_txt_to_stampalbum(
                     note: format!("Upgraded {cmd_name} -> {native_name}"),
                 });
                 lines.push(upgraded);
+            } else if active_style
+                .as_ref()
+                .is_some_and(StampNativeStyle::wants_no_frame)
+            {
+                lines.push(append_no_frame_if_needed(raw));
             } else {
                 lines.push(raw.trim_end().to_string());
+            }
+            if let Some(style) = active_style {
+                post_stamp_style = Some(style);
+            } else if matches!(cmd_name.as_str(), "STAMP_HEADING" | "STAMP_HEADING_VA") {
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
             }
         } else {
             let line_no = index + 1;
@@ -728,6 +803,7 @@ pub fn convert_txt_to_stampalbum(
             lines.push(commented);
         }
     }
+    flush_post_stamp_style(&mut post_stamp_style, &mut lines);
     flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
     regenerate_stampalbum_page_banners(&mut lines);
     let content = format!("{}\n", lines.join("\n"));
@@ -897,6 +973,9 @@ fn supported(name: &str) -> bool {
             | "NATIVE_STAMP_FOOTER_TEXT_ALIGN"
             | "STAMP_FOOTER_TXT_PAD"
             | "NATIVE_STAMP_FOOTER_TEXT_PAD"
+            | "NATIVE_STAMP_IMAGE_POLICY"
+            | "NATIVE_STAMP_IMAGE_LABEL"
+            | "NATIVE_STAMP_IMAGE_SIDE_LABEL"
             | "TEXT_LINE_LEADING"
     )
 }
@@ -1253,6 +1332,7 @@ struct Item {
     image_vertical_offset_mm: f64,
     text_horizontal_offset_mm: f64,
     text_vertical_offset_mm: f64,
+    labels: Option<StampImageLabels>,
 }
 
 fn height(t: &MeasuredText) -> f64 {
@@ -1529,7 +1609,7 @@ fn flush_with_gap(
                 text_gap_mm: 0.0,
                 heading: None,
                 caption: None,
-                labels: None,
+                labels: item.labels,
             });
         }
         if item.frame && row.border > 0.0 {
@@ -2583,6 +2663,7 @@ fn build_or_render_with_config(
                         image_vertical_offset_mm: 0.0,
                         text_horizontal_offset_mm: 0.0,
                         text_vertical_offset_mm: 0.0,
+                        labels: None,
                     });
                 }
                 "STAMP_ADD_IMG" => {
@@ -2651,6 +2732,7 @@ fn build_or_render_with_config(
                         image_vertical_offset_mm: overload.image_vertical_offset_mm,
                         text_horizontal_offset_mm: overload.text_horizontal_offset_mm,
                         text_vertical_offset_mm: overload.text_vertical_offset_mm,
+                        labels: None,
                     });
                 }
                 "STAMP_HEADING_PADDING" | "NATIVE_STAMP_HEADING_PADDING" => {
@@ -2667,6 +2749,151 @@ fn build_or_render_with_config(
                 "STAMP_FOOTER_TXT_PAD" | "NATIVE_STAMP_FOOTER_TEXT_PAD" => {
                     count(c, 1, 1)?;
                     footer_padding_mm = stamp_heading::signed_mm(n(c, 0)?, &c.name)?;
+                }
+                "NATIVE_STAMP_IMAGE_POLICY" => {
+                    count(c, 7, 7)?;
+                    let padding_unit = match c.args[0].value.to_ascii_uppercase().as_str() {
+                        "MM" => ImagePaddingUnit::Millimetres,
+                        "PERCENT" => ImagePaddingUnit::Percent,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY unit must be MM or PERCENT".into()
+                            );
+                        }
+                    };
+                    let padding_horizontal = n(c, 1)?;
+                    let padding_vertical = n(c, 2)?;
+                    let stretch_small = match c.args[3].value.to_ascii_uppercase().as_str() {
+                        "STRETCH_SMALL" => true,
+                        "NO_STRETCH" => false,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY stretch must be STRETCH_SMALL or NO_STRETCH"
+                                    .into(),
+                            );
+                        }
+                    };
+                    let aspect_ratio = match c.args[4].value.to_ascii_uppercase().as_str() {
+                        "PRESERVE" => ImageAspectRatio::Preserve,
+                        "FIT" => ImageAspectRatio::Fit,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY aspect must be PRESERVE or FIT".into()
+                            );
+                        }
+                    };
+                    let grayscale = match c.args[5].value.to_ascii_uppercase().as_str() {
+                        "GRAYSCALE" => true,
+                        "COLOUR" | "COLOR" => false,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY colour mode must be COLOUR or GRAYSCALE"
+                                    .into(),
+                            );
+                        }
+                    };
+                    let visible = match c.args[6].value.to_ascii_uppercase().as_str() {
+                        "VISIBLE" => true,
+                        "HIDDEN" => false,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY visibility must be VISIBLE or HIDDEN"
+                                    .into(),
+                            );
+                        }
+                    };
+                    options = StampImageOptions {
+                        padding_unit,
+                        padding_horizontal,
+                        padding_vertical,
+                        stretch_small,
+                        aspect_ratio,
+                        grayscale,
+                        visible,
+                    };
+                }
+                "NATIVE_STAMP_IMAGE_LABEL" => {
+                    count(c, 5, 5)?;
+                    let row = row
+                        .as_mut()
+                        .ok_or("NATIVE_STAMP_IMAGE_LABEL requires a preceding stamp in a row")?;
+                    let item = row
+                        .items
+                        .last_mut()
+                        .ok_or("NATIVE_STAMP_IMAGE_LABEL requires a preceding stamp")?;
+                    let font = c.args[0].value.clone();
+                    let size = n(c, 1)?;
+                    let colour = NamedColour::parse(&c.args[2].value)?;
+                    let above_txt = text(c, 3)?;
+                    let below_txt = text(c, 4)?;
+                    let above = if above_txt.trim().is_empty() {
+                        None
+                    } else {
+                        MeasuredText::new(&font, size, above_txt)?;
+                        Some(StampTextSettings::new(above_txt, &font, size, colour))
+                    };
+                    let below = if below_txt.trim().is_empty() {
+                        None
+                    } else {
+                        MeasuredText::new(&font, size, below_txt)?;
+                        Some(StampTextSettings::new(below_txt, &font, size, colour))
+                    };
+                    if above.is_some() || below.is_some() {
+                        let labels = item.labels.get_or_insert_with(StampImageLabels::default);
+                        labels.above = above;
+                        labels.below = below;
+                    }
+                }
+                "NATIVE_STAMP_IMAGE_SIDE_LABEL" => {
+                    count(c, 4, 7)?;
+                    let row = row.as_mut().ok_or(
+                        "NATIVE_STAMP_IMAGE_SIDE_LABEL requires a preceding stamp in a row",
+                    )?;
+                    let item = row
+                        .items
+                        .last_mut()
+                        .ok_or("NATIVE_STAMP_IMAGE_SIDE_LABEL requires a preceding stamp")?;
+                    let has_size = matches!(c.args.len(), 5 | 7);
+                    let has_wrap = matches!(c.args.len(), 6 | 7);
+                    let colour_idx = if has_size { 2 } else { 1 };
+                    let font = c.args[0].value.clone();
+                    let size = if has_size { Some(n(c, 1)?) } else { Some(3.5) };
+                    let colour = NamedColour::parse(&c.args[colour_idx].value)?;
+                    let (wrap_width_mm, max_lines, left_idx, right_idx) = if has_wrap {
+                        let w = n(c, colour_idx + 1)?;
+                        let ml = n(c, colour_idx + 2)? as usize;
+                        (
+                            Some(w.max(1.0)),
+                            Some(ml.max(1)),
+                            colour_idx + 3,
+                            colour_idx + 4,
+                        )
+                    } else {
+                        (None, None, colour_idx + 1, colour_idx + 2)
+                    };
+                    let left_txt = text(c, left_idx)?;
+                    let right_txt = text(c, right_idx)?;
+                    let left = if left_txt.trim().is_empty() {
+                        None
+                    } else {
+                        Some(StampSideLabelSettings::new(left_txt, &font, size, colour))
+                    };
+                    let right = if right_txt.trim().is_empty() {
+                        None
+                    } else {
+                        Some(StampSideLabelSettings::new(right_txt, &font, size, colour))
+                    };
+                    if left.is_some() || right.is_some() {
+                        let labels = item.labels.get_or_insert_with(StampImageLabels::default);
+                        labels.left = left;
+                        labels.right = right;
+                        if wrap_width_mm.is_some() {
+                            labels.wrap_width_mm = wrap_width_mm;
+                        }
+                        if max_lines.is_some() {
+                            labels.max_lines = max_lines;
+                        }
+                    }
                 }
                 "TEXT_LINE_LEADING" => {
                     count(c, 1, 1)?;
@@ -3315,6 +3542,86 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
         let converted2 = fs::read_to_string(&output2).map_err(|e| e.to_string())?;
         assert_eq!(converted2, converted);
         assert!(report2.changes.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn convert_txt_expands_native_stamp_style_marker_and_renders_pdf() -> Result<()> {
+        use super::super::stamp_style::{
+            NATIVE_STAMP_STYLE_MARKER, StampLabelStyle, StampNativeStyle,
+        };
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let input = dir.path().join("styled.txt");
+        let output = dir.path().join("styled.stampalbum");
+        let pdf_out = dir.path().join("styled.pdf");
+
+        let style = StampNativeStyle {
+            background_color: "ivory".to_string(),
+            border_color: "#1E4A7A".to_string(),
+            border_style: "DASHED".to_string(),
+            inner_border_enabled: true,
+            inner_border_offset_mm: Some(1.0),
+            inner_border_width_mm: Some(0.2),
+            inner_border_style: "SOLID".to_string(),
+            inner_border_color: "navy".to_string(),
+            label_above: StampLabelStyle {
+                text: "Die I".to_string(),
+                font: "HB".to_string(),
+                size_pt: Some(5.5),
+                color: "darkblue".to_string(),
+            },
+            label_left: StampLabelStyle {
+                text: "Perf 14".to_string(),
+                font: "HN".to_string(),
+                size_pt: Some(4.5),
+                color: "black".to_string(),
+            },
+            side_label_wrap_width_mm: Some(14.0),
+            side_label_max_lines: Some(3),
+            grayscale: Some(true),
+            ..Default::default()
+        };
+        let marker_line = format!("{NATIVE_STAMP_STYLE_MARKER}{}", style.to_json_string());
+
+        let original = format!(
+            "ALBUM_PAGES_SIZE (215.9 279.4)\n\
+             ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n\
+             ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n\
+             ALBUM_PAGES_SPACING (4.0 4.0)\n\
+             PAGE_START\n\
+             ROW_START_JS (HN 7 0.1)\n\
+             {marker_line}\n\
+             STAMP_ADD (25 30 \"1d\" \"Queen Victoria\" \"1856\" \"SG 15\")\n\
+             STAMP_ADD (25 30 \"2d\" \"Next Stamp\" \"1856\" \"SG 16\")\n"
+        );
+        fs::write(&input, original).map_err(|e| e.to_string())?;
+
+        let report = convert_txt_to_stampalbum(&input, &output)?;
+        let converted = fs::read_to_string(&output).map_err(|e| e.to_string())?;
+        assert!(converted.contains("NATIVE_STAMP_SETTINGS_SAVE"));
+        assert!(converted.contains("NATIVE_STAMP_BACKGROUND (ivory)"));
+        assert!(converted.contains("COLOR_STAMP_BORDER (#1E4A7A)"));
+        assert!(converted.contains("NATIVE_STAMP_BORDER_STYLE (DASHED)"));
+        assert!(converted.contains("STAMP_INNER_BORDER (1.00 0.20)"));
+        assert!(converted.contains("NATIVE_STAMP_IMAGE_POLICY ("));
+        assert!(converted.contains("NATIVE_STAMP_IMAGE_LABEL (HB 5.5 darkblue \"Die I\" \"\")"));
+        assert!(
+            converted
+                .contains("NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 4.5 black 14.0 3 \"Perf 14\" \"\")")
+        );
+        assert!(converted.contains("NATIVE_STAMP_SETTINGS_RESTORE"));
+        assert!(!converted.contains(NATIVE_STAMP_STYLE_MARKER));
+        assert!(
+            report
+                .changes
+                .iter()
+                .any(|c| c.kind == "expanded_stamp_style")
+        );
+
+        let pages = render_file_with_config(&output, &pdf_out, None)?;
+        assert_eq!(pages, 1);
+        let pdf_bytes = fs::read(&pdf_out).map_err(|e| e.to_string())?;
+        assert!(pdf_bytes.starts_with(b"%PDF-"));
         Ok(())
     }
 }

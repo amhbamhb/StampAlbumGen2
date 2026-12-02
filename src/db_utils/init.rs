@@ -108,7 +108,8 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
             context TEXT,
             uniq_key TEXT DEFAULT '',
             issue_location TEXT DEFAULT '',
-            quantity_printed TEXT DEFAULT ''
+            quantity_printed TEXT DEFAULT '' ,
+            native_style_json TEXT DEFAULT ''
         )",
         [],
     )?;

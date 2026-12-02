@@ -265,7 +265,27 @@ struct LeftStamp {
     colnect_condition: String,
     colnect_public_note: String,
     colnect_private_note: String,
+    #[serde(default)]
+    native_style_json: String,
     all_db_fields: Vec<DbField>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct SaveStampStyleRequest {
+    rowid: i64,
+    #[serde(default)]
+    style: crate::native_pdf::stamp_style::StampNativeStyle,
+    #[serde(default)]
+    apply_to_series: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct SaveStampStyleResponse {
+    ok: bool,
+    message: String,
+    updated_count: usize,
+    native_style_json: String,
+    affected_rowids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
