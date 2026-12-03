@@ -895,6 +895,7 @@ fn supported(name: &str) -> bool {
             | "ALBUM_PAGES_HEADER_PAD"
             | "ALBUM_PAGES_FOOTER_PAD"
             | "ALBUM_PAGES_FOOTER_NUMBER"
+            | "ALBUM_PAGES_NUMBER"
             | "COLOR_ALBUM_FOOTER"
             | "COLOUR_ALBUM_FOOTER"
             | "ALBUM_PAGES_MARGIN_TXT"
@@ -930,6 +931,7 @@ fn supported(name: &str) -> bool {
             | "NATIVE_STAMP_INNER_BORDER_STYLE"
             | "COLOR_STAMP_INNER_BORDER"
             | "COLOUR_STAMP_INNER_BORDER"
+            | "ALBUM_STAMP_IMG_SETTING"
             | "ALBUM_STAMP_IMG_NEW_SETTING"
             | "ALBUM_STAMP_IMG_NEW_SETTING_PCNT"
             | "ALBUM_STAMP_IMG_ASPECT_RATIO"
@@ -965,6 +967,8 @@ fn supported(name: &str) -> bool {
             | "ROW_ALIGN_BOTTOM"
             | "STAMP_ADD"
             | "STAMP_ADD_IMG"
+            | "STAMP_ADD_BLANK"
+            | "STAMP_ADD_BLANK_IMG"
             | "STAMP_HEADING_VA"
             | "STAMP_HEADING"
             | "STAMP_HEADING_PADDING"
@@ -2015,16 +2019,26 @@ fn build_or_render_with_config(
                     count(c, 1, 1)?;
                     footer_pad = n(c, 0)?;
                 }
-                "ALBUM_PAGES_FOOTER_NUMBER" => {
+                "ALBUM_PAGES_FOOTER_NUMBER" | "ALBUM_PAGES_NUMBER" => {
                     count(c, 3, 6)?;
                     if c.args[0].quoted || c.args[2].quoted {
-                        return Err("Footer font and position must be unquoted".into());
+                        return Err("Page number font and position must be unquoted".into());
                     }
-                    footer_number = Some((
+                    let pos_upper = c.args[2].value.to_ascii_uppercase();
+                    let (is_header, pos_token) = match pos_upper.as_str() {
+                        "TL" => (true, "L"),
+                        "TR" => (true, "R"),
+                        "TC" => (true, "C"),
+                        "BL" => (false, "L"),
+                        "BR" => (false, "R"),
+                        "BC" => (false, "C"),
+                        other => (false, other),
+                    };
+                    let parsed = (
                         c.line,
                         c.args[0].value.clone(),
                         n(c, 1)?,
-                        HeaderPosition::parse(&c.args[2].value)?,
+                        HeaderPosition::parse(pos_token)?,
                         if c.args.len() > 3 {
                             integer(&c.args[3], &c.name, 4)?
                         } else {
@@ -2040,7 +2054,12 @@ fn build_or_render_with_config(
                         } else {
                             String::new()
                         },
-                    ));
+                    );
+                    if is_header {
+                        header_number = Some(parsed);
+                    } else {
+                        footer_number = Some(parsed);
+                    }
                 }
                 "ALBUM_PAGES_TITLE" => {
                     count(c, 3, 4)?;
@@ -2481,7 +2500,9 @@ fn build_or_render_with_config(
                     }
                     inner_colour = NamedColour::parse(&c.args[0].value)?;
                 }
-                "ALBUM_STAMP_IMG_NEW_SETTING" | "ALBUM_STAMP_IMG_NEW_SETTING_PCNT" => {
+                "ALBUM_STAMP_IMG_SETTING"
+                | "ALBUM_STAMP_IMG_NEW_SETTING"
+                | "ALBUM_STAMP_IMG_NEW_SETTING_PCNT" => {
                     count(c, 1, 3)?;
                     options.padding_unit = if c.name.ends_with("PCNT") {
                         ImagePaddingUnit::Percent
@@ -2563,6 +2584,41 @@ fn build_or_render_with_config(
                         alignment: page_settings.row_alignment(),
                         items: Vec::new(),
                         vertical,
+                    });
+                }
+                "STAMP_ADD_BLANK" | "STAMP_ADD_BLANK_IMG" => {
+                    count(c, 2, 7)?;
+                    let row = row
+                        .as_mut()
+                        .ok_or_else(|| format!("{} requires ROW_START", c.name))?;
+                    let width = n(c, 0)? + adjust;
+                    let height = n(c, 1)? + adjust;
+                    if width <= 0.0 || height <= 0.0 {
+                        return Err("Adjusted stamp dimensions must be positive".into());
+                    }
+                    row.items.push(Item {
+                        width,
+                        height,
+                        image: None,
+                        options,
+                        captions: vec![None, None, None],
+                        footer_alignment,
+                        footer_padding_mm,
+                        heading: None,
+                        frame: false,
+                        outer_style,
+                        background: None,
+                        border_colour: stamp_colour,
+                        text_colour,
+                        inner_border: None,
+                        inside_text: None,
+                        inside_text_colour: None,
+                        center_inside_text_vertically: true,
+                        image_horizontal_offset_mm: 0.0,
+                        image_vertical_offset_mm: 0.0,
+                        text_horizontal_offset_mm: 0.0,
+                        text_vertical_offset_mm: 0.0,
+                        labels: None,
                     });
                 }
                 "STAMP_ADD" => {
@@ -3065,12 +3121,16 @@ fn build_or_render_with_config(
                         top -= n(c, 0)?;
                     } else {
                         count(c, 3, 4)?;
-                        let measured = MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
+                        let raw_measured =
+                            MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
                         let width =
                             page.layout.content_bounds.right - page.layout.content_bounds.left;
-                        if measured.lines.iter().any(|line| line.width_mm > width) {
-                            return Err(format!("{} exceeds content width", c.name));
-                        }
+                        let measured =
+                            if raw_measured.lines.iter().any(|line| line.width_mm > width) {
+                                raw_measured.wrapped_to_width(width)?
+                            } else {
+                                raw_measured
+                            };
                         let align = match c.name.to_uppercase().as_str() {
                             "PAGE_TEXT" => 0,
                             "PAGE_TEXT_RIGHT" => 2,
@@ -3622,6 +3682,49 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
         assert_eq!(pages, 1);
         let pdf_bytes = fs::read(&pdf_out).map_err(|e| e.to_string())?;
         assert!(pdf_bytes.starts_with(b"%PDF-"));
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_external_commands_and_long_page_text_wrap_render_cleanly() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let pdf_bottom = dir.path().join("legacy_bottom.pdf");
+        let source_bottom = r#"ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
+ALBUM_PAGES_NUMBER (HN 9 BL 1 "Page " "")
+ALBUM_STAMP_IMG_SETTING (2.0 2.0 false)
+PAGE_START
+PAGE_TEXT_CENTRE (HB 12 "This is an intentionally very long centered album heading that exceeds a single US Letter content line and should wrap smoothly onto multiple lines without failing PDF rendering")
+PAGE_TEXT (HN 10 "This left-aligned description line is also long enough to exceed the content width so we verify automatic line wrapping for PAGE_TEXT as well.")
+PAGE_TEXT_RIGHT (HN 10 "Right-aligned long explanatory line that also exceeds the printable width and wraps cleanly inside the page margins.")
+ROW_START_ES (HN 7 0.1)
+STAMP_ADD (25 30 "1c" "First" "1900" "SG 1")
+STAMP_ADD_BLANK (25 30)
+STAMP_ADD_BLANK_IMG (25 30)
+STAMP_ADD (25 30 "2c" "Last" "1900" "SG 2")
+"#;
+        let pages = render(source_bottom, dir.path(), &pdf_bottom)?;
+        assert_eq!(pages, 1);
+        assert!(
+            fs::read(&pdf_bottom)
+                .map_err(|e| e.to_string())?
+                .starts_with(b"%PDF-")
+        );
+
+        // Also verify top-aligned legacy ALBUM_PAGES_NUMBER (TL/TC/TR) routes to header numbering.
+        let pdf_top = dir.path().join("legacy_top.pdf");
+        let source_top = source_bottom.replace(
+            "ALBUM_PAGES_NUMBER (HN 9 BL 1",
+            "ALBUM_PAGES_NUMBER (HN 9 TR 5",
+        );
+        let pages_top = render(&source_top, dir.path(), &pdf_top)?;
+        assert_eq!(pages_top, 1);
+        assert!(
+            fs::read(&pdf_top)
+                .map_err(|e| e.to_string())?
+                .starts_with(b"%PDF-")
+        );
         Ok(())
     }
 }
