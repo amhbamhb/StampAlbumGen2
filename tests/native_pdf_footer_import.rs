@@ -167,8 +167,17 @@ fn native_footer_rejects_invalid_settings_duplicates_and_overflow() -> Result<()
     let source =
         fs::read_to_string(fixture().join("normal.stampalbum")).map_err(|e| e.to_string())?;
     let original = "HN 9 C 1 \"Page \" \" of $PAGES$\" 0 0 darkblue";
+    // 8-argument form omits optional colour and defaults cleanly to black.
+    assert!(
+        NativeAlbum::parse(
+            &source.replace(original, "HN 9 C 1 \"Page \" \" of $PAGES$\" 0 0"),
+            &fixture(),
+        )
+        .is_ok()
+    );
     for arguments in [
-        "HN 9 C 1 \"Page \" \" of $PAGES$\" 0 0",
+        "HN 9 C 1 \"Page \" \" of $PAGES$\" 0",
+        "HN 9 C 1 \"Page \" \" of $PAGES$\" 0 0 darkblue extra",
         "HN 9 C 1.5 \"Page \" \" of $PAGES$\" 0 0 darkblue",
         "HN 9 C \"1\" \"Page \" \" of $PAGES$\" 0 0 darkblue",
         "HN 9 X 1 \"Page \" \" of $PAGES$\" 0 0 darkblue",
