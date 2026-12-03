@@ -1251,10 +1251,14 @@ async function ensureRightImageUrl(r) {
     }
 }
 
+function scrollToComparePanels() {
+    const target = document.querySelector('.compareToolbarTop') || document.getElementById('comparePanels');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function dismissStartGuide() {
-    guideDismissed = true;
-    const guide = document.getElementById('startGuide');
-    if (guide) guide.style.display = 'none';
+    // Keep the top Country Review Session bar visible and jump straight to the Left/Right review panels.
+    scrollToComparePanels();
 }
 
 const compareScrollSyncStorageKey = 'reviewui.compare.syncScroll';
@@ -1373,8 +1377,13 @@ function scrollToFilters() {
     document.getElementById('filtersCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+function scrollToSessionSetup() {
+    setCollapsibleSectionState('sessionSetupCard', true, true);
+    document.getElementById('sessionSetupCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function scrollToPanels() {
-    document.getElementById('comparePanels')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollToComparePanels();
 }
 
 async function openCountryFolder() {
@@ -1763,17 +1772,12 @@ function updateGuide() {
     const leftBadge = document.getElementById('statLeftCount');
     const rightBadge = document.getElementById('statRightCount');
     const assignedBadge = document.getElementById('statAssignedCount');
-    if (leftBadge) leftBadge.innerText = `Left: ${leftCount}`;
-    if (rightBadge) rightBadge.innerText = `Candidates: ${rightCount}`;
-    if (assignedBadge) assignedBadge.innerText = `Assigned: ${assignedCount}`;
+    if (leftBadge) leftBadge.innerText = `Album Stamps (for PDF): ${leftCount}`;
+    if (rightBadge) rightBadge.innerText = `Importable Candidates: ${rightCount}`;
+    if (assignedBadge) assignedBadge.innerText = `Pending Matches: ${assignedCount}`;
 
     const guide = document.getElementById('startGuide');
-    if (!guide) return;
-    if (guideDismissed) {
-        guide.style.display = 'none';
-        return;
-    }
-    guide.style.display = '';
+    if (guide) guide.style.display = '';
 }
 
 async function importReviewStampworldFile() {
@@ -3515,16 +3519,23 @@ async function closeReviewUi() {
             'border-radius:10px',
             'font-family:sans-serif',
             'border:1px solid #bbb',
-            'min-width:320px',
+            'min-width:360px',
+            'max-width:520px',
             'text-align:center',
             'box-shadow:0 4px 24px rgba(0,0,0,.25)',
         ].join(';');
         dlg.innerHTML =
-            '<p style="margin:0 0 1.2em;font-size:1.05em;font-weight:500">Close Review UI?</p>' +
+            '<h3 style="margin:0 0 0.45em;font-size:1.15em;color:#1b365d">Close Review UI &amp; Exit Program?</h3>' +
+            '<p style="margin:0 0 1.0em;font-size:0.92em;color:#475467;line-height:1.45">Choose how you would like to finish your session. Any matches already applied to your database are safely saved.</p>' +
             pdfOptionHtml +
+            '<ul style="margin:0 0 1.2em;padding:0.7em 0.9em 0.7em 1.8em;text-align:left;font-size:0.86em;line-height:1.5;color:#344054;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px">' +
+            '<li><strong>Generate &amp; Close:</strong> Builds your updated album files (and creates/opens the PDF if checked above), then exits the program.</li>' +
+            '<li><strong>Close Without Generating:</strong> Exits the program immediately without generating new album files.</li>' +
+            '<li><strong>Cancel:</strong> Closes this window and returns to your review session.</li>' +
+            '</ul>' +
             '<div style="display:flex;gap:0.6em;justify-content:center;flex-wrap:wrap">' +
             '<button id="_dlg_gen" class="btn-pdf">Generate &amp; Close</button>' +
-            '<button id="_dlg_cls" class="danger">Close / End</button>' +
+            '<button id="_dlg_cls" class="danger">Close Without Generating</button>' +
             '<button id="_dlg_cxl" class="btn-subtle">Cancel</button>' +
             '</div>';
         document.body.appendChild(dlg);

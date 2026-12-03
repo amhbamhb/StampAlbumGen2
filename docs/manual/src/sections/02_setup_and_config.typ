@@ -267,7 +267,38 @@ If you prefer not to use the automated in-app updater, or if your computer is on
 
 == 2.3 The Two-Panel Review Screen: Matching Stamps Easily
 
-Once you click *Open Review* on your chosen country, you enter the convenient side-by-side workspace:
+Once you click *Open Review* on your chosen country, you enter the convenient side-by-side workspace.
+
+=== Country Review Session Header & Quick-Jump Controls
+
+At the very top of the Review Screen, a clear navigation bar and session summary card keep your bearings and give you one-click access to every area of the workspace:
+
+#ui_box(
+  "Figure 2.7b: Country Review Session Header & Quick-Jump Toolbar",
+  "Figure 2.7b: The top navigation bar, country status counts, and quick-jump buttons for reviewing stamps, display options, and session setup.",
+)
+
+- *Top Navigation Bar:* Click *Back To Country Selection* on the top left at any time to return to the main screen and pick a different country without closing the app. Live status updates appear in the blue badge beside it, with *Help Manual* (opens this PDF guide) and *Close & Exit* on the top right.
+- *Current Country & Status Counts:* Displays the country you are actively editing (for example, *Canada*) along with live counts:
+  - *Album Stamps (for PDF):* The number of stamps recorded in this country's database and ready for PDF album printing.
+  - *Importable Candidates:* The number of catalog items not yet in your database that can be matched or imported right from this page.
+  - *Pending Matches:* Matches assigned in this session that are waiting to be saved with *Apply Matches To DB*.
+- *Start Reviewing:* Jumps straight down to the Left / Right stamp comparison panels while keeping the top session header intact.
+- *Stamp Display & Filter Options:* Expands and jumps directly to the display toggles, filters, and sort order controls that govern which details and stamps appear on the left side.
+- *Jump To Session Setup:* Expands and jumps directly to *Session Setup & Data Sources* (Configuration, Colnect Import, and Stamp Page Import).
+- *Open Country Folder:* Opens this country's album folder directly in your computer's file explorer (Windows File Explorer or Linux File Manager) so you can inspect saved PDFs, `.stampalbum` files, images, and database backups.
+- *Help Manual:* Opens the complete Stamp Album Generator 2 Help Manual PDF in a new browser tab.
+- *Close & Exit Program:* Opens a clear confirmation dialog with three plain-English choices:
+  - *Generate & Close:* Saves your updated album files (and builds/opens the PDF if the *Generate PDF* checkbox is selected), then closes the program.
+  - *Close Without Generating:* Exits immediately without generating new album files (any matches already applied to your database stay safely saved).
+  - *Cancel:* Closes the dialog and returns to your review session.
+
+#ui_box(
+  "Figure 2.7c: Close Review UI & Exit Confirmation Dialog",
+  "Figure 2.7c: Confirmation dialog letting you choose Generate & Close, Close Without Generating, or Cancel.",
+)
+
+=== Side-by-Side Stamp Matching
 
 #ui_box(
   "Figure 2.8: Side-by-Side Stamp Review & Candidate Matching",

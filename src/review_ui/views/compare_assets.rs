@@ -4,33 +4,33 @@ pub(super) fn render_compare_top_html(reconnect_banner_compare_html: &str) -> St
 <div class='wrap'>
     {reconnect_banner_compare_html}
     <div class='top'>
-        <button class='btn-refresh' onclick='returnToStartReviewPage()'>Back To Country Selection</button>
-        <span class='badge'>Switch country without closing Review UI</span>
+        <button class='btn-refresh' onclick='returnToStartReviewPage()' title='Return to the main screen to select a different country'>Back To Country Selection</button>
+        <span class='badge'>Return to main screen to pick another country</span>
         <span id='status' class='badge statusPillTop' role='status' aria-live='polite'>Ready</span>
         <div class='topActionsRight'>
-            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualTop' class='btn-help' title='Open Help Manual (PDF)'>❓ Help Manual</a>
+            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualTop' class='btn-help' title='Open the Stamp Album Generator 2 Help Manual (PDF)'>❓ Help Manual</a>
             <button id='btnConfigStaleBadge' class='btn-config-stale' style='display:none;' onclick='openConfigStalenessDialog()'>⚙️ New Settings Available</button>
             <button id='btnDbUpgradeBadge' class='btn-config-stale' style='display:none;' onclick='openDbUpgradeDialog()' title='Optional database update available (includes automatic backup &amp; restore)'>🗄️ Optional DB Update</button>
             <button id='btnUpdateBadge' class='btn-update' style='display:none;' onclick='openUpdateDialog()'>✨ Update Available</button>
-            <button class='danger' onclick='closeReviewUi()' title='Close Review UI and exit the program'>Close Review UI</button>
+            <button class='danger' onclick='closeReviewUi()' title='Close Review UI and exit Stamp Album Generator 2'>Close &amp; Exit</button>
         </div>
     </div>
     <div id='startGuide' class='startGuide'>
-        <h2>Start Country Review Session</h2>
+        <h2>Country Review Session</h2>
         <h2><strong>Current country:</strong> <span class='currentReviewCountry' style='color:#b45309;'>Unknown</span></h2>
-        <p>Use the grouped controls to navigate candidates, assign matches, and apply updates safely without losing CLI/config capabilities.</p>
+        <p>Review your saved album stamps alongside catalog candidates, link matches safely to your database, and generate ready-to-print Native PDF album pages.</p>
         <div class='guideStats'>
-            <span id='statLeftCount' class='badge'>Main Collection: 0</span>
-            <span id='statRightCount' class='badge'>Potential Candidates: 0</span>
-            <span id='statAssignedCount' class='badge'>Assigned: 0</span>
+            <span id='statLeftCount' class='badge' title='Number of stamps recorded in this country database and included for PDF album printing'>Album Stamps (for PDF): 0</span>
+            <span id='statRightCount' class='badge' title='Number of catalog items not yet in your database that can be matched or imported from this page'>Importable Candidates: 0</span>
+            <span id='statAssignedCount' class='badge' title='Matches assigned in this session waiting to be saved with Apply Matches To DB'>Pending Matches: 0</span>
         </div>
         <div class='guideActions'>
-            <button class='primary guideStartReviewButton' onclick='dismissStartGuide()'>Start Reviewing</button>
-            <button class='btn-info guideFieldOptionsButton' onclick='scrollToFilters()'>Review Field Options</button>
-            <button class='btn-info guideComparePanelsButton' onclick='scrollToPanels()'>Jump To Compare Panels</button>
-            <button class='btn-create-theme guideOpenCountryFolderButton' onclick='openCountryFolder()'>Open Country Folder</button>
-            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualGuide' class='btn-help guideHelpManualButton' title='Open Help Manual (PDF)'>❓ Help Manual</a>
-            <button class='danger reviewNavigationExitButton' onclick='closeReviewUi()'>Close Review UI and exit the program</button>
+            <button class='primary guideStartReviewButton' onclick='scrollToComparePanels()' title='Jump directly to the Left / Right stamp comparison panels below'>Start Reviewing</button>
+            <button class='btn-info guideFieldOptionsButton' onclick='scrollToFilters()' title='Expand and jump to the display, filter, and sort order options for stamps shown on the left side'>Stamp Display &amp; Filter Options</button>
+            <button class='btn-info guideSessionSetupButton' onclick='scrollToSessionSetup()' title='Expand and jump to Session Setup &amp; Data Sources (Configuration, Colnect Import, and Stamp Page Import)'>Jump To Session Setup</button>
+            <button class='btn-create-theme guideOpenCountryFolderButton' onclick='openCountryFolder()' title='Open this country folder in your computer file explorer (Windows Explorer / Linux File Manager)'>Open Country Folder</button>
+            <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualGuide' class='btn-help guideHelpManualButton' title='Open the Stamp Album Generator 2 Help Manual (PDF)'>❓ Help Manual</a>
+            <button class='danger reviewNavigationExitButton' onclick='closeReviewUi()' title='Close the Review UI and exit the program (opens a confirmation dialog)'>Close &amp; Exit Program</button>
         </div>
         <div style='margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:8px;'>
             <img src='/app-icon.ico' alt='SAG2' style='width:24px;height:24px;vertical-align:middle;object-fit:contain;' />
