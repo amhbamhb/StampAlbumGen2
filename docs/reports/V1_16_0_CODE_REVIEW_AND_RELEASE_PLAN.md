@@ -180,3 +180,20 @@ Current website `APP_VERSION` is `1.15.12` (clean repo aside from 2 untracked sc
 1. **Scope of P2 `.stampalbum` gaps for `v1.16.0`:** Should we include any of `CR-06` (External Album `.stampalbum` import/edit), `CR-07` (`STAMP_ADD_BLANK` / `STAMP_ADD_BLANK_IMG` / `ALBUM_PAGES_NUMBER` in `native_pdf`), or `CR-08` (auto-wrap long `PAGE_TEXT*` lines instead of hard-erroring) in **`v1.16.0`**, or fix only **P1 (`CR-01`–`CR-05`)** now and schedule P2 for **`v1.16.1`**?
 2. **Manual Screenshots:** Would you like us to update the Typst manual text & rebuild `StampAlbumGenerator2HelpManual.pdf` right away using existing screenshots (plus any new screenshots you capture), or also capture fresh headless screenshots of the modernized Review UI & Stamp Style modal?
 3. **Website Release Timing:** Should we prepare the `../StampAlbumGen2-website` updates on a local branch right alongside the app PR so both go live together the moment `v1.16.0` is published?
+
+---
+
+## 7. Resolution Log (Local Branch `feature/native-pdf-integration`)
+
+| Item | Status | Commit / Verification |
+| --- | --- | --- |
+| `CR-01` | **RESOLVED** | `54e561f6` — Wrapped `/convert-to-stampalbum` dry-run validation in `with_album_config_override`. |
+| `CR-02` | **RESOLVED** | `54e561f6` — `find_latest_album_txt_for_conversion` picks newest `.txt` by mtime + unit test. |
+| `CR-03` | **RESOLVED** | `54e561f6` — `use_stampalbum` flag prevents stale `.stampalbum` fallback + conversion failure logging + unit test. |
+| `CR-04` | **RESOLVED** | `65d661fa` — Updated 2 obsolete negative test assertions (`native_pdf_explicit_settings`, `native_pdf_footer_import`); both suites pass 100%. |
+| `CR-05` | **RESOLVED** | `54e561f6` — Updated stale AlbumEasy strings in `compare.js`, `external_album.html`, and added Native PDF default callout in `bootstrap.html`. |
+| `CR-06` | **RESOLVED** | `f3d2a3ab` — External Album importer/parser/reflow/API/UI now supports `.stampalbum`, `STAMPALBUM 1`, `NATIVE_*`, and per-album `config.toml` override (`24/24` `external_album_backend` tests passing). |
+| `CR-07` | **RESOLVED** | `5ba5807f` — Added `STAMP_ADD_BLANK`, `STAMP_ADD_BLANK_IMG`, `ALBUM_PAGES_NUMBER` (`TL`/`TR`/`TC` + `BL`/`BR`/`BC` + `L`/`C`/`R`/`LR`/`RL`), and `ALBUM_STAMP_IMG_SETTING` in `src/native_pdf/albumeasy.rs` + unit test. |
+| `CR-08` | **RESOLVED** | `5ba5807f` — Auto-wrap long `PAGE_TEXT`, `PAGE_TEXT_CENTRE`, and `PAGE_TEXT_RIGHT` lines gracefully using `wrapped_to_width` + unit test. |
+| `CR-09` | **DEFERRED** | Optional headless CLI override flags (`--pdf-renderer` / `--convert-to-stampalbum`) deferred as non-blocking (CLI already defaults to `native_pdf`). |
+| `CR-10` | **RESOLVED** | `c68eecc5` — Synced `docs/guides/CONFIG_PARAMETERS_INVENTORY.md`, updated `README.md`, `RELEASE_NOTES.md` (`## Unreleased`), and rebuilt Typst Help Manual (`StampAlbumGenerator2HelpManual.pdf`). |
