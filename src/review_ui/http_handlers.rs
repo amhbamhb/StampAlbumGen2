@@ -1826,6 +1826,51 @@ pub(super) struct ReviewHandlersStateRequests {
 //     albumeasy_cli_configured: bool,
 //     catalog_family_options: Vec<String>,
 // }
+fn find_latest_album_txt_for_conversion(album_dir: &Path, album_name: &str) -> Option<PathBuf> {
+    let primary_names = [
+        format!("{album_name}.txt").to_ascii_lowercase(),
+        format!("{}.txt", album_name.replace(' ', "_")).to_ascii_lowercase(),
+    ];
+    if let Ok(entries) = std::fs::read_dir(album_dir) {
+        let mut txt_files: Vec<(std::time::SystemTime, bool, PathBuf)> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+            })
+            .map(|p| {
+                let mtime = std::fs::metadata(&p)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                let is_primary = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| primary_names.contains(&n.to_ascii_lowercase()));
+                (mtime, is_primary, p)
+            })
+            .collect();
+        // Prefer the most recently generated .txt (e.g. Canada-1967-1967.txt over stale Canada.txt),
+        // breaking equal timestamps in favor of the primary <AlbumName>.txt file.
+        txt_files.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        if let Some((_, _, newest)) = txt_files.into_iter().next() {
+            return Some(newest);
+        }
+    }
+    [
+        album_dir.join(format!("{album_name}.txt")),
+        album_dir.join(format!("{}.txt", album_name.replace(' ', "_"))),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
 pub(super) fn serve_review_requests(
     server: &Server,
     mut input: ReviewHandlersStateRequests,
@@ -3172,33 +3217,7 @@ pub(super) fn serve_review_requests(
                 "[Convert] Looking for album .txt file in '{}'",
                 album_dir.display()
             ));
-            let candidates = [
-                album_dir.join(format!("{}.txt", input.album_name)),
-                album_dir.join(format!("{}.txt", input.album_name.replace(' ', "_"))),
-            ];
-            let mut source_path = candidates.into_iter().find(|p| p.is_file());
-            if source_path.is_none()
-                && let Ok(entries) = std::fs::read_dir(&album_dir)
-            {
-                let mut txt_files: Vec<(std::time::SystemTime, PathBuf)> = entries
-                    .filter_map(|e| e.ok())
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        p.is_file()
-                            && p.extension()
-                                .and_then(|ext| ext.to_str())
-                                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
-                    })
-                    .map(|p| {
-                        let mtime = std::fs::metadata(&p)
-                            .and_then(|m| m.modified())
-                            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                        (mtime, p)
-                    })
-                    .collect();
-                txt_files.sort_by_key(|a| std::cmp::Reverse(a.0));
-                source_path = txt_files.into_iter().next().map(|(_, p)| p);
-            }
+            let source_path = find_latest_album_txt_for_conversion(&album_dir, &input.album_name);
 
             let response = match source_path {
                 Some(src) => {
@@ -3211,7 +3230,11 @@ pub(super) fn serve_review_requests(
                             let mut issues = report.issues;
                             let mut validated_pages = None;
                             log_runtime_event("[Convert] Running dry-run Native PDF validation...");
-                            match crate::config::load_effective_native_pdf_config("config.toml") {
+                            let native_cfg_res =
+                                crate::config::with_album_config_override(&album_dir, || {
+                                    crate::config::load_effective_native_pdf_config("config.toml")
+                                });
+                            match native_cfg_res {
                                 Ok(native_cfg) => {
                                     match crate::native_pdf::albumeasy::validate_file_with_config(
                                         &output_path,
@@ -3771,3 +3794,25 @@ pub(super) fn serve_review_requests(
 //         }
 //     }
 // }
+
+#[cfg(test)]
+mod convert_selection_tests {
+    use super::find_latest_album_txt_for_conversion;
+    use std::fs;
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn find_latest_album_txt_prefers_newer_year_range_over_stale_country_txt() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let stale = dir.path().join("Canada.txt");
+        fs::write(&stale, "PAGE_START\n").expect("write stale");
+        thread::sleep(Duration::from_millis(25));
+        let newer = dir.path().join("Canada-1967-1967.txt");
+        fs::write(&newer, "PAGE_START\n").expect("write newer");
+
+        let chosen = find_latest_album_txt_for_conversion(dir.path(), "Canada")
+            .expect("should select a txt file");
+        assert_eq!(chosen, newer);
+    }
+}

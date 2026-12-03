@@ -1471,8 +1471,23 @@ pub(crate) fn generate_artifacts(
         pdf_failure_reason: None,
     };
     let stampalbum_path = output.with_extension("stampalbum");
-    let converted_ok =
-        crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&output, &stampalbum_path).is_ok();
+    let converted_ok = match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(
+        &output,
+        &stampalbum_path,
+    ) {
+        Ok(_) => true,
+        Err(err) => {
+            log::warn!(
+                "External album .stampalbum conversion failed for '{}': {err}. Falling back to rendering the fresh layout source directly.",
+                output.display()
+            );
+            crate::review_ui::log_runtime_event(&format!(
+                "[PDF] Warning: external album .stampalbum conversion failed ({}); falling back to rendering the fresh layout source directly.",
+                err
+            ));
+            false
+        }
+    };
     if generate_pdf {
         let timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
         match cfg.effective_pdf_renderer() {

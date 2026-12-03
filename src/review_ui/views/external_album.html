@@ -17,8 +17,9 @@
       <p>Unsupported commands, missing images, unsafe paths and incompatible files block conversion.
         A compatibility report records source lines and legacy commands for future support. Commands are not silently discarded.
         Initial command coverage is the Brazil example; this is not yet a complete AlbumEasy editor.</p>
-      <p>Configure AlbumEasy using the existing setup controls before importing. The app renders both the original command
-        document and the database reconstruction in the copied folder. Compare the two fresh PDFs and approve fidelity
+      <p>By default, the built-in <strong>Native PDF</strong> engine renders both the original command
+        document and the database reconstruction in the copied folder (or your configured AlbumEasy CLI if you switch
+        <code>runtime.pdf_renderer</code> to <code>albumeasy</code>). Compare the two fresh PDFs and approve fidelity
         before the album becomes ready. Successful rendering alone does not prove visual equivalence.</p>
       <p>After approval, edit or insert stamps and text on a selected page. Saving reflows only that page;
         other pages keep their saved layout. If content does not fit, reduce it or adjust that page rather than

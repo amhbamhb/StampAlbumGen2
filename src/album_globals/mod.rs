@@ -109,6 +109,7 @@ fn maybe_generate_album_pdf_with_settings(
     cli_path: Option<&str>,
     pdf_timeout: Duration,
     native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+    use_stampalbum: bool,
 ) -> (Option<PathBuf>, Option<String>) {
     if !generate_pdf {
         return (None, None);
@@ -118,7 +119,7 @@ fn maybe_generate_album_pdf_with_settings(
 
     if pdf_renderer == crate::config::PdfRenderer::NativePdf {
         let stampalbum_path = output_txt_path.with_extension("stampalbum");
-        let render_input = if stampalbum_path.exists() {
+        let render_input = if use_stampalbum && stampalbum_path.exists() {
             stampalbum_path.as_path()
         } else {
             output_txt_path
@@ -366,9 +367,31 @@ fn generated_artifacts_from_path(
     let generate_pdf = generate_pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
     let pdf_timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
     let stampalbum_path = output_txt_path.with_extension("stampalbum");
-    let conversion_report =
-        crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&output_txt_path, &stampalbum_path)
-            .ok();
+    let (conversion_report, use_stampalbum) =
+        match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(
+            &output_txt_path,
+            &stampalbum_path,
+        ) {
+            Ok(rep) => (Some(rep), true),
+            Err(err) => {
+                log::warn!(
+                    "Failed to convert '{}' to '{}': {err}. Falling back to rendering the fresh .txt directly.",
+                    output_txt_path.display(),
+                    stampalbum_path.display()
+                );
+                if generate_pdf {
+                    crate::review_ui::log_runtime_event(&format!(
+                        "[PDF] Warning: could not convert '{}' to .stampalbum ({}); falling back to rendering the fresh .txt directly.",
+                        output_txt_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| output_txt_path.display().to_string()),
+                        err
+                    ));
+                }
+                (None, false)
+            }
+        };
     if generate_pdf {
         crate::review_ui::log_runtime_event(&format!(
             "[PDF] Active renderer: {} (source: {})",
@@ -437,6 +460,7 @@ fn generated_artifacts_from_path(
         cli_path.as_deref(),
         pdf_timeout,
         native_cfg.as_ref(),
+        use_stampalbum,
     );
 
     GeneratedAlbumArtifacts {
@@ -666,6 +690,7 @@ mod tests {
             launcher.to_str(),
             Duration::from_secs(30),
             None,
+            false,
         );
         assert!(pdf.is_none());
         let reason = failure.expect("render error");
@@ -697,6 +722,7 @@ mod tests {
             launcher.to_str(),
             Duration::from_secs(1),
             None,
+            false,
         );
         assert_eq!(pdf, Some(txt.with_extension("pdf")));
         assert_eq!(failure, None);
@@ -718,9 +744,42 @@ mod tests {
             None,
             Duration::from_secs(10),
             None,
+            true,
         );
         assert_eq!(failure, None);
         let pdf_path = pdf.expect("expected generated native pdf");
+        assert!(pdf_path.exists());
+        let bytes = fs::read(&pdf_path).expect("read generated pdf");
+        assert!(bytes.starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn native_pdf_ignores_stale_stampalbum_when_conversion_did_not_succeed() {
+        let dir = tempfile::tempdir().expect("stale stampalbum test directory");
+        let txt = dir.path().join("fresh.txt");
+        let stale_stampalbum = dir.path().join("fresh.stampalbum");
+        fs::write(
+            &txt,
+            "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (6.0 6.0)\nPAGE_START\nPAGE_TEXT_CENTRE (HB 14 \"Fresh TXT Content\")\n",
+        )
+        .expect("write fresh txt");
+        fs::write(
+            &stale_stampalbum,
+            "STAMPALBUM 1\nNATIVE_UNKNOWN_BROKEN_COMMAND (invalid)\n",
+        )
+        .expect("write broken stale stampalbum");
+
+        let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
+            &txt,
+            true,
+            crate::config::PdfRenderer::NativePdf,
+            None,
+            Duration::from_secs(10),
+            None,
+            false,
+        );
+        assert_eq!(failure, None);
+        let pdf_path = pdf.expect("expected generated native pdf from fresh txt");
         assert!(pdf_path.exists());
         let bytes = fs::read(&pdf_path).expect("read generated pdf");
         assert!(bytes.starts_with(b"%PDF-"));
@@ -738,6 +797,7 @@ mod tests {
             None,
             Duration::from_secs(1),
             None,
+            false,
         );
         assert!(pdf.is_none());
         let reason = failure.expect("expected missing cli error");

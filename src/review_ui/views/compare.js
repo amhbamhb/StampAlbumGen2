@@ -1861,7 +1861,7 @@ function initReviewPdfYearInputs() {
     const currentCountry = String(reviewCountryName || currentReviewCountryEls[0]?.textContent || '').trim();
     const reviewPdfBtn = document.getElementById('reviewPdfBtn');
     if (reviewPdfBtn && currentCountry && currentCountry !== 'Unknown') {
-        reviewPdfBtn.title = `Generate the AlbumEasy PDF for ${currentCountry}.`;
+        reviewPdfBtn.title = `Generate the album PDF for ${currentCountry}.`;
     }
     const startYearInput = document.getElementById('reviewPdfStartYear');
     const endYearInput = document.getElementById('reviewPdfEndYear');
