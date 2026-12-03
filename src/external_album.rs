@@ -275,9 +275,9 @@ fn entry_relative(source: &Path, entry: &Path) -> Result<PathBuf> {
     relative(&portable_path(&candidate)?)?;
     if !candidate
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("txt") || e.eq_ignore_ascii_case("stampalbum"))
     {
-        return Err("Entry must be an AlbumEasy TXT file".into());
+        return Err("Entry must be an AlbumEasy .txt or Native .stampalbum file".into());
     }
     Ok(candidate)
 }
@@ -1470,22 +1470,26 @@ pub(crate) fn generate_artifacts(
         generated_pdf_path: None,
         pdf_failure_reason: None,
     };
+    let already_stampalbum = output
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("stampalbum"));
     let stampalbum_path = output.with_extension("stampalbum");
-    let converted_ok = match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(
-        &output,
-        &stampalbum_path,
-    ) {
-        Ok(_) => true,
-        Err(err) => {
-            log::warn!(
-                "External album .stampalbum conversion failed for '{}': {err}. Falling back to rendering the fresh layout source directly.",
-                output.display()
-            );
-            crate::review_ui::log_runtime_event(&format!(
-                "[PDF] Warning: external album .stampalbum conversion failed ({}); falling back to rendering the fresh layout source directly.",
-                err
-            ));
-            false
+    let converted_ok = if already_stampalbum {
+        true
+    } else {
+        match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&output, &stampalbum_path) {
+            Ok(_) => true,
+            Err(err) => {
+                log::warn!(
+                    "External album .stampalbum conversion failed for '{}': {err}. Falling back to rendering the fresh layout source directly.",
+                    output.display()
+                );
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Warning: external album .stampalbum conversion failed ({}); falling back to rendering the fresh layout source directly.",
+                    err
+                ));
+                false
+            }
         }
     };
     if generate_pdf {

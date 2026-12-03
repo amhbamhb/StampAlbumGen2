@@ -113,7 +113,7 @@ fn compatibility_and_missing_images_are_explicit() {
     let fixture = Fixture::new();
     fs::write(
         fixture.source.join("album.txt"),
-        format!("{SOURCE}\nPAGE_VSPACE (5)\n"),
+        format!("{SOURCE}\nSTAMP_ADD_TRIANGLE (30 30 \"1c\" \"\" \"\" \"\")\n"),
     )
     .expect("unsupported entry");
     let inspection =
@@ -122,7 +122,7 @@ fn compatibility_and_missing_images_are_explicit() {
         inspection
             .errors
             .iter()
-            .any(|e| e.contains("Unsupported command PAGE_VSPACE") && e.contains("Line"))
+            .any(|e| e.contains("Unsupported command STAMP_ADD_TRIANGLE") && e.contains("Line"))
     );
     assert!(
         import_album(
@@ -1680,4 +1680,77 @@ fn selected_source_and_root_allow_symlinked_ancestors_but_internal_links_are_rej
             .expect_err("Source entry rejection")
             .contains("Symlinks")
     );
+}
+
+#[test]
+fn native_stampalbum_import_edit_and_export_succeeds_with_native_pdf() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let source = dir.path().join("native-src");
+    let root = dir.path().join("albums");
+    fs::create_dir_all(&source).expect("create source dir");
+    fs::create_dir_all(&root).expect("create root dir");
+
+    let entry_path = source.join("sample.stampalbum");
+    let content = r#"STAMPALBUM 1
+NATIVE_PAGES_SIZE (215.9 279.4)
+NATIVE_PAGES_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGES_SPACING (6.0 6.0)
+NATIVE_PAGE_START
+PAGE_TEXT_CENTRE (HB 12 "Native External Album Test")
+ROW_START_JS (HN 7 0.1)
+NATIVE_STAMP_SETTINGS_SAVE
+NATIVE_STAMP_BACKGROUND (ivory)
+STAMP_ADD (25 30 "1c" "First Stamp" "1900" "SG 1")
+NATIVE_STAMP_SETTINGS_RESTORE
+"#;
+    fs::write(&entry_path, content).expect("write .stampalbum");
+
+    let inspection = inspect(&source, Path::new("sample.stampalbum")).expect("inspect .stampalbum");
+    assert!(
+        inspection.errors.is_empty(),
+        "unexpected inspection errors: {:?}",
+        inspection.errors
+    );
+    assert_eq!(inspection.pages, 1);
+
+    let imported = import_album(
+        &root,
+        "Native Imported",
+        &source,
+        Path::new("sample.stampalbum"),
+        "native_pdf",
+        Duration::from_secs(10),
+    )
+    .expect("import .stampalbum");
+    assert_eq!(imported.status, "validated", "{}", imported.message);
+
+    let approved =
+        approve_album(&root, "native-imported", imported.revision).expect("approve .stampalbum");
+    assert_eq!(approved.status, "ready");
+
+    let mut page_cmds = approved.pages[0].commands.clone();
+    if let Some(title_cmd) = page_cmds.iter_mut().find(|c| c.name == "PAGE_TEXT_CENTRE") {
+        title_cmd.args[2].value = "Edited Native External Album Title".into();
+    }
+    let edited = edit_page(
+        &root,
+        "native-imported",
+        1,
+        page_cmds,
+        approved.revision,
+        "native_pdf",
+        Duration::from_secs(10),
+    )
+    .expect("edit .stampalbum page");
+    assert_eq!(edited.status, "ready", "{}", edited.message);
+
+    let db = Connection::open(root.join("native-imported/native-imported.db")).expect("open db");
+    let exported = export_layout(&db).expect("export .stampalbum");
+    assert!(exported.is_file());
+    let exported_text = fs::read_to_string(&exported).expect("read exported .stampalbum");
+    assert!(exported_text.starts_with(
+        "STAMPALBUM 1
+"
+    ));
+    assert!(exported_text.contains("Edited Native External Album Title"));
 }

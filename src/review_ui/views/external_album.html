@@ -1,9 +1,9 @@
 <details id="externalAlbumPanel" class="panel collapsibleSection" open>
-  <summary><span class="introArrow">&#9660;</span> Import &amp; edit external AlbumEasy albums <span class="introDimTag">click to expand / collapse</span></summary>
+  <summary><span class="introArrow">&#9660;</span> Import &amp; edit external albums (.txt / .stampalbum) <span class="introDimTag">click to expand / collapse</span></summary>
   <div class="collapsibleSectionBody">
-  <p><strong>Note: VERY EXPERIMENTAL at this point.</strong> Bring an existing AlbumEasy album into an editable database. Its original folder is never changed.</p>
+  <p><strong>Note: EXPERIMENTAL.</strong> Bring an existing AlbumEasy (<code>.txt</code>) or Native (<code>.stampalbum</code>) album into an editable database. Its original folder is never changed.</p>
     <div class="row">
-      <button class="primary" type="button" onclick="externalAlbums.openImport()">Import AlbumEasy Album...</button>
+      <button class="primary" type="button" onclick="externalAlbums.openImport()">Import External Album...</button>
       <button type="button" onclick="externalAlbums.refresh()">Refresh imported albums</button>
     </div>
     <details>
@@ -32,7 +32,7 @@
 </details>
 <dialog id="externalImportDialog" class="externalAlbumDialog">
   <div style="display:flex; justify-content:space-between; align-items:center;">
-    <h2>Import AlbumEasy Album</h2>
+    <h2>Import External Album (.txt / .stampalbum)</h2>
     <button type="button" onclick="externalAlbums.closeImport()">Close</button>
   </div>
   <p><strong>Step 1:</strong> Select source and new album name. <strong>Step 2:</strong> Inspect.
@@ -40,7 +40,7 @@
   <fieldset id="externalImportInputs">
     <label>External album folder <input id="externalSource" type="text" placeholder="Full path to the album folder"></label>
     <button type="button" onclick="externalAlbums.pick()">Browse folder...</button>
-    <label>Entry text filename <input id="externalEntry" type="text" list="externalEntryChoices" placeholder="Brazil.txt"></label>
+    <label>Entry album filename <input id="externalEntry" type="text" list="externalEntryChoices" placeholder="Brazil.txt or album.stampalbum"></label>
     <datalist id="externalEntryChoices"></datalist>
     <label>New album name <input id="externalName" type="text" placeholder="Brazil Imported"></label>
     <button type="button" class="primary" onclick="externalAlbums.inspect()">Inspect source</button>

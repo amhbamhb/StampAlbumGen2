@@ -213,10 +213,10 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
                     {
                         let item = item.map_err(|e| format!("Cannot read folder entry: {e}"))?;
                         if item.file_type().map_err(|e| e.to_string())?.is_file()
-                            && item
-                                .path()
-                                .extension()
-                                .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+                            && item.path().extension().is_some_and(|e| {
+                                e.eq_ignore_ascii_case("txt")
+                                    || e.eq_ignore_ascii_case("stampalbum")
+                            })
                         {
                             entries.push(item.file_name().to_string_lossy().into_owned());
                         }
@@ -238,22 +238,30 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
             let input: ImportRequest = body(request)?;
             let root = root()?;
             let (cli, timeout) = renderer()?;
+            let album_dir = root.join(&input.name);
             start_job(move || {
-                external_album::import_album(
-                    &root,
-                    &input.name,
-                    Path::new(&input.source),
-                    Path::new(&input.entry),
-                    &cli,
-                    timeout,
-                )
+                crate::config::with_album_config_override(&album_dir, || {
+                    external_album::import_album(
+                        &root,
+                        &input.name,
+                        Path::new(&input.source),
+                        Path::new(&input.entry),
+                        &cli,
+                        timeout,
+                    )
+                })
             })
         }
         (&Method::Post, "retry") => {
             let input: AlbumRequest = body(request)?;
             let root = root()?;
             let (cli, timeout) = renderer()?;
-            start_job(move || external_album::retry_album(&root, &input.name, &cli, timeout))
+            let album_dir = root.join(&input.name);
+            start_job(move || {
+                crate::config::with_album_config_override(&album_dir, || {
+                    external_album::retry_album(&root, &input.name, &cli, timeout)
+                })
+            })
         }
         (&Method::Post, "approve") => {
             let input: AlbumRequest = body(request)?;
@@ -266,16 +274,19 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
             let input: EditRequest = body(request)?;
             let root = root()?;
             let (cli, timeout) = renderer()?;
+            let album_dir = root.join(&input.name);
             start_job(move || {
-                external_album::edit_page(
-                    &root,
-                    &input.name,
-                    input.page,
-                    input.commands,
-                    input.revision,
-                    &cli,
-                    timeout,
-                )
+                crate::config::with_album_config_override(&album_dir, || {
+                    external_album::edit_page(
+                        &root,
+                        &input.name,
+                        input.page,
+                        input.commands,
+                        input.revision,
+                        &cli,
+                        timeout,
+                    )
+                })
             })
         }
         (&Method::Post, "image") => {
