@@ -5,13 +5,19 @@
 
 ![Stamp Album Generator 2 Logo](assets/new/Mainone1.jpg)
 
-This application generates AlbumEasy source pages (*.txt files) from stamp data sources and has a built in SQLite database for each country/theme.  The application can update the database with new stamp information as it becomes available.
+This application generates ready-to-print vector PDF stamp album pages (`.stampalbum` and AlbumEasy-compatible `.txt` files) from stamp data sources and maintains a local SQLite database for each country or theme.
 
-
-# Please note this is a beta version and does not have the native PDF support yet.  
+> [!IMPORTANT]
+> ### 🎉 Major Release — v1.16.0: Built-In Native PDF Engine Is Now Default!
+> **Stamp Album Generator 2** now generates publication-grade vector PDF stamp albums directly out of the box—**no separate AlbumEasy installation is required!**
+> - **Built-In Native PDF (Default):** Click **Generate PDF Now** in the Review UI (or run from the CLI) and your crisp, millimeter-accurate vector PDF is rendered directly by the built-in Rust engine using the modern **`.stampalbum`** format (while continuing to save `.txt` backups for full backwards compatibility).
+> - **Per-Stamp Visual Styling & Live Mini-Preview:** Customize individual stamps—or an entire series—with custom frame colors, border styles (solid, dashed, dotted, corner accents), inner borders, background tints, image padding, grayscale, and top/bottom/side labels directly from the Review UI's **Stamp Style…** modal, safely persisted in SQLite with automatic timestamped backups and opt-in database upgrades.
+> - **One-Click `.stampalbum` Conversion & Validation:** Upgrade existing `.txt` album files to `STAMPALBUM 1` format with lossless comment tagging and dry-run validation.
+> - **Streamlined Review Workspace:** Collapsible session panels (remembered across sessions), 1-to-1 aligned Left/Right stamp comparison tables with full metadata (including Themes, Issued On, and catalog codes), optional synchronized scrolling, and support for importing both external `.txt` and `.stampalbum` albums.
+> - **Optional Legacy AlbumEasy CLI:** Collectors who prefer the classic AlbumEasy renderer can switch `runtime.pdf_renderer = "albumeasy"` anytime in **Edit Config**.
 
 > [!TIP]
-> ### 🚀 New in v1.15.0+: One-Click In-App Auto-Updates!
+> ### 🚀 In-App Auto-Updates & Always-Current Help Manual!
 > Updating **Stamp Album Generator 2** is now effortless with built-in automatic updates:
 > - **In the Review Web UI:** Whenever a new release is published on GitHub, an update notification badge (`✨ Update to vX.Y.Z Available`) automatically appears in the top header. Click it to read the release notes and click **"Update & Restart Now"**. The application downloads the update, verifies its SHA256 checksum, self-replaces, refreshes your local Help Manual PDF (`StampAlbumGenerator2HelpManual.pdf`), and restarts automatically with your session intact!
 > - **From the Command Line:** Check for updates at any time with `stamp_album_gen2 --check-update`, or install the latest release automatically with `stamp_album_gen2 --update` (which also downloads and installs the updated Help Manual PDF).
@@ -24,7 +30,7 @@ The application is designed to simplify the process of generating stamp album pa
 
 Our website: [Stamp Album Generator 2](https://stampalbumgenerator2.com/)
 
-We are continuously updating our progress for the upcoming native PDF engine on the [examples page on our website](https://stampalbumgenerator2.com/).
+Explore interactive Native PDF showcases, visual examples, and side-by-side `.stampalbum` templates on the [examples gallery on our website](https://stampalbumgenerator2.com/).
 
 Our app will always be free to individual collectors, including source code.  Any corporate or commercial, educational use is subject to licensing fees, including any source code usage and any derivative works.  So no, you can not fork, make changes and call it your own for commercial, corporate, educational purposes.
 

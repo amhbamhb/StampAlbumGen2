@@ -65,7 +65,7 @@ When you first open `http://127.0.0.1:7878` in your web browser, you arrive at t
 - *Open Review:* Opens the interactive, side-by-side stamp matching and mount sizing workspace for the chosen country.
 - *Refresh:* Re-scans your local database and album directories, instantly refreshing counts and candidate lists without needing to restart the application.
 - *Edit Config:* Opens the global baseline configuration editor. Changes made here establish the default baseline settings (such as page margins, font selections, and mount clearances) used whenever a new country or album is created. Setting your personal preferences here ensures every new collection follows your standards without having to reconfigure each country individually.
-- *Generate PDF Now:* Builds a complete, publication-grade vector PDF album containing all stamp items currently in that country's database with a single click.
+- *Generate PDF Now:* Builds a complete, publication-grade vector PDF album directly with the built-in *Native PDF* engine (default) and saves both `.stampalbum` and `.txt` layout files with a single click.
 - *Import Colnect - User Created Files:* Runs an in-place import of your custom or downloaded Colnect CSV spreadsheets from the active country's Colnect folder (e.g. your *Norway* folder) directly into the database, instantly making those stamps available for review, matching, and sizing.
 - *Help Manual:* Opens this comprehensive, illustrated guide directly in your computer's default PDF viewer.
 - *Update Notification Badge:* StampAlbumGen2 automatically checks for new releases on startup, and once every 6 hours if kept running continuously. When a newer version is available, a friendly badge appears (e.g. *✨ Update to v1.15.11 Available*). Clicking it displays release highlights and enables a one-click automatic download, verification, and restart.
@@ -274,9 +274,11 @@ Once you click *Open Review* on your chosen country, you enter the convenient si
   "Figure 2.8: The left panel shows your album stamps in order; the right panel shows online candidate matches.",
 )
 
-- *The Left Panel (Your Album Page):* Shows each stamp in chronological order, with its face value, color, issue date, and current mount box size (e.g. $26 times 29 "mm"$).
-- *The Right Panel (Available Catalog Matches):* Shows stamps found in online catalogs that might match your stamp. If a match is found, you will see its photo, physical measurements, and catalog numbers.
-- *Confirming a Match:* Simply click the match you want! The program instantly updates the stamp's picture and mount box to match.
+- *Collapsible Top Panels:* The *Session Setup & Data Sources* panel (including *Stamp Page Import*), *Album & PDF Generation*, and *Current Review Session Options* all collapse cleanly so you can maximize screen space for comparing stamps. Your open/closed preferences are remembered automatically between sessions.
+- *The Left Panel (Your Base Album Stamp):* Shows each stamp in chronological order with matching height and a 1-to-1 aligned detail table—displaying catalog numbers, year, country, series, themes, issued-on date, stamp type, denomination, color, and current mount box size (e.g. $26 times 29 "mm"$).
+- *The Right Panel (Colnect Candidate Matches):* Shows matching candidate records with photo, physical measurements, themes, and cross-catalog codes aligned row-for-row with the Left panel.
+- *Independent or Synchronized Scrolling:* Moving between stamps keeps your scroll position steady so you never lose your place; enable the *Sync scroll* checkbox whenever you want both tables to scroll together.
+- *Confirming a Match:* Select your preferred catalog code and click *Assign Candidate* followed by *Apply Matches To DB* to link the candidate safely to your base stamp.
 
 == 2.4 Checking Details with the High-Resolution Artwork Zoom
 
@@ -301,6 +303,20 @@ Every stamp collector knows that stamps need comfortable mounts. If you use *Sho
 - You can freely type exact measurements in millimetres (like `26.5` wide by `31.0` high).
 - You can customize the caption printed underneath the stamp (such as `\"Scott #1040\\nMint Never Hinged\\nPerf 11\"`).
 
+=== Per-Stamp Native PDF Styling ("Stamp Style…")
+
+When using the built-in *Native PDF* engine, you can go beyond global album defaults and customize the look of any individual stamp—or apply your custom style to every stamp in the same series with one click!
+
+#ui_box(
+  "Figure 2.10b: Per-Stamp Style Editor & Live Mini-Preview",
+  "Figure 2.10b: The 'Stamp Style…' modal showing outer/inner border styles, background tint, side labels, and live mini-preview.",
+)
+
+- *Frame & Border Styling:* Pick outer and inner border styles (`SOLID`, `DASHED`, `DOTTED`, `DOT_DASH`, `CORNER`, or `BLANK` / borderless), custom hex or named border colors, and optional recessed inner frames.
+- *Background & Image Controls:* Add a subtle tinted background inside the stamp box (e.g. `ivory` or `#F8F5EA`), switch specimen images to grayscale, adjust horizontal/vertical image padding, or toggle image visibility.
+- *Top, Bottom & Side Specimen Labels:* Add crisp annotations (such as `"Die I"`, `"Perf 14"`, or `"Watermark Crown"`) above, below, or alongside any individual stamp box.
+- *Safe, Opt-In Database Backup & Upgrade:* Per-stamp styles are stored inside your country's SQLite database (`native_style_json`). The first time you save a custom stamp style in an older country database, StampAlbumGen2 displays a friendly *Optional Database Upgrade* notice explaining what is being added, creates an automatic timestamped backup of your `.db` file before modifying anything, and restores automatically if an error ever occurs.
+
 == 2.6 Adding a Missing Stamp ("Add Colnect As Stamp")
 
 What if you have a souvenir sheet, miniature sheet, or local variety that wasn't included in the default country listing?
@@ -323,11 +339,13 @@ At the bottom of the Review screen, you have full control over generating your a
 
 - *Filter by Issue Type:* Want to make an album page containing *only Commemoratives* or *only Air Mails*? Just pick from the *Emission* dropdown.
 - *Filter by Format:* Want a separate page for *Souvenir Sheets* or *Blocks of Four*? Use the *Format* filter.
-- *Click \"Generate PDF Now\":* Your vector PDF is built in seconds and opens automatically on your screen, ready to admire or print!
+- *Click \"Generate PDF Now\":* Your vector PDF is rendered directly by the built-in *Native PDF* engine in milliseconds—producing both `.stampalbum` and `.pdf` files—and opens automatically on your screen, ready to admire or print!
+- *Convert to `.stampalbum` (One-Click Upgrade):* Have an existing AlbumEasy `.txt` layout? Click *Convert to .stampalbum* to upgrade it to `STAMPALBUM 1` format with lossless `# [LEGACY_INFO]` comment preservation and instant dry-run validation.
+- *Import External `.txt` or `.stampalbum` Albums:* From the startup dashboard, the *Import & edit external albums* panel accepts both legacy AlbumEasy `.txt` files and modern `.stampalbum` files, allowing you to inspect, edit individual pages, and render fresh PDFs without altering your original folder.
 
 == 2.8 Changing Application Settings Right in the Browser
 
-You never need to edit configuration text files by hand unless you want to. The Review UI includes a friendly settings page where you can change the album title, adjust default mount spacing, or change page colors with simple sliders and switches.
+You never need to edit configuration text files by hand unless you want to. The Review UI includes a friendly settings editor (`Edit Config` for global defaults, or *Album Config* inside a country review session for country-specific overrides) with plain-English descriptions for every option—including all `[native_pdf.*]` header, footer, date, border-color, row-alignment, and stamp-text controls. By default, Native PDF headers and footers are configured so left-aligned dates, centered titles/footers, and right-aligned page numbers share a single line cleanly without overlapping.
 
 #ui_box(
   "Figure 2.13: In-Browser Settings Editor",

@@ -1,3 +1,33 @@
+## Unreleased
+
+## 🌟 What's New for Stamp Collectors
+
+### Built-In Native PDF Engine Is Now the Default Renderer (`.stampalbum`)
+
+Stamp Album Generator 2 now renders ready-to-print vector PDF album pages directly out of the box—**no external AlbumEasy installation is required**:
+
+- **Zero-Setup PDF Generation:** Native PDF (`runtime.pdf_renderer = "native_pdf"`) is now the default renderer for new and existing collections. Every album generation produces both a modern `.stampalbum` (`STAMPALBUM 1`) layout file and a crisp vector PDF, while continuing to back up your `.txt` files.
+- **Per-Stamp Styling with Live Mini-Preview (`Stamp Style…`):** Customize any individual stamp—or apply your styling to an entire series in one click—directly from the Review UI. Adjust outer and inner frame styles (solid, dashed, dotted, dot-dash, corner accents, or borderless), hex or named colors, background tints, image fit/grayscale/padding, and top/bottom/left/right specimen labels with an instant live preview.
+- **Safe, Opt-In Database Upgrades with Automatic Backup:** Per-stamp styles are stored safely inside your country's SQLite database (`native_style_json`). Before adding the column to an existing database, the app explains the optional change in plain English, creates a timestamped backup automatically, and rolls back safely if anything goes wrong.
+- **One-Click `.stampalbum` Converter & Validator:** Convert existing `.txt` albums to `.stampalbum` directly from the Review UI with lossless comment preservation (`# [LEGACY_INFO]`), per-album `config.toml` awareness, and dry-run validation.
+- **Header & Footer Coexistence on One Line:** Default Native PDF header and footer positions (`L` date, `C` title/text, `R` page number) work cleanly together on a single line without overlapping.
+- **Cleaner, Faster Review Workspace:**
+  - Collapsible top panels (**Session Setup & Data Sources**, **Album & PDF Generation**, and **Current Review Session Options**) remember your open/closed state across sessions.
+  - Renamed *StampWorld Pull* to **Stamp Page Import** and cleaned up redundant URL clutter.
+  - Rebuilt the Left (Base Stamp) and Right (Colnect Candidate) panels with matching heights, 1-to-1 aligned detail tables (now including **Themes**, **Issued On**, **Ord Current Catalog**, **Country**, **Stamp Type**, **Denomination**, **StampWorld Color**, **Stamps Issued**, and **Currency**), and an optional **Sync scroll** toggle so scrolling stays right where you put it.
+  - Fixed a `UNIQUE constraint failed: stamps.uniq_key` error when linking Colnect candidates to base rows by using collision-free UUID keys.
+- **External Album Importer Supports `.stampalbum`:** Import, inspect, edit, reflow, and export both legacy AlbumEasy `.txt` and modern Native `.stampalbum` external albums, now including support for `STAMP_ADD_BLANK`, `STAMP_ADD_BLANK_IMG`, `ALBUM_PAGES_NUMBER`, `ALBUM_STAMP_IMG_SETTING`, and automatic wrapping of long `PAGE_TEXT*` lines.
+- **Legacy AlbumEasy CLI Still Supported:** If you ever want to render with an external AlbumEasy binary, simply set `runtime.pdf_renderer = "albumeasy"` in **Edit Config**.
+
+### Technical Highlights
+
+- Promoted `PdfRenderer::NativePdf` to the default renderer across CLI, Review UI, External Album importer, and config templates (`config_template.toml` / `config_full_example.toml`) with collector-friendly inline comments for every `[native_pdf.*]` setting.
+- Added full `.stampalbum` (`STAMPALBUM 1` + `NATIVE_*`) parsing, validation, reflow, per-album `config.toml` override, and round-trip export in `external_album`.
+- Added Native PDF parity for `STAMP_ADD_BLANK`, `STAMP_ADD_BLANK_IMG`, `ALBUM_PAGES_NUMBER` (including `TL`/`TR`/`TC` header routing and `BL`/`BR`/`BC` footer routing), `ALBUM_STAMP_IMG_SETTING`, and automatic multi-line wrapping for long `PAGE_TEXT` / `PAGE_TEXT_CENTRE` / `PAGE_TEXT_RIGHT` lines.
+- Hardened `.stampalbum` conversion fallback so a failed conversion logs clearly and renders the fresh `.txt` instead of any stale `.stampalbum` on disk.
+
+---
+
 # Stamp Album Generator v1.15.13 Release Notes
 
 ## 🌟 What's New for Stamp Collectors

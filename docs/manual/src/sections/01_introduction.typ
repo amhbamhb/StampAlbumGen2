@@ -36,9 +36,9 @@ Welcome to *Stamp Album Generator 2*! Whether you are organizing a lifelong worl
     radius: 4pt,
     width: 95%,
     [
-      #text(weight: "bold", size: 12pt, fill: rgb("#1B365D"))[What Makes Stamp Album Generator Special?] \
+      #text(weight: "bold", size: 12pt, fill: rgb("#1B365D"))[Built-In Native PDF Engine — Ready Out of the Box!] \
       #v(4pt)
-      Instead of spending hours manually measuring boxes or typing complicated layout codes into a word processor, Stamp Album Generator automatically looks up stamp dimensions, issue dates, catalog numbers, and full-color specimen photos. It lays them out neatly into ready-to-print vector PDF album pages tailored specifically to the stamps you own.
+      Starting in *version 1.16*, Stamp Album Generator 2 includes a complete, built-in *Native PDF* vector engine as the default renderer—*no external AlbumEasy installation is required!* Instead of spending hours measuring boxes or typing layout codes, the program looks up stamp dimensions, issue dates, catalog numbers, and specimen photos, saves your layout in the modern `.stampalbum` format (plus an AlbumEasy-compatible `.txt` backup), and renders publication-grade vector PDF pages in milliseconds.
     ],
   )
 ]
