@@ -135,10 +135,9 @@ button.success:hover:not(:disabled) {
   box-shadow: 0 3px 10px rgba(30, 133, 87, 0.26);
 }
 
-/* Help / Preview / Edit / Inspect / Jump (Sky Blue) */
+/* Help Manual (Sky Blue — reserved exclusively for Help across the app) */
 button.btn-help,
-a.btn-help,
-button.btn-info {
+a.btn-help {
   background: #0284c7;
   color: #ffffff;
   border-color: #0369a1;
@@ -160,13 +159,51 @@ button.btn-info {
     border-color 120ms ease;
 }
 button.btn-help:hover:not(:disabled),
-a.btn-help:hover,
-button.btn-info:hover:not(:disabled) {
+a.btn-help:hover {
   background: #0369a1;
   border-color: #025380;
   color: #ffffff;
   transform: translateY(-1px);
   box-shadow: 0 3px 10px rgba(2, 132, 199, 0.26);
+}
+
+/* Preview / Edit / Inspect / Secondary Actions (Deep Philatelic Indigo — distinct from Help blue) */
+button.btn-info {
+  background: #475577;
+  color: #ffffff;
+  border-color: #36415c;
+}
+button.btn-info:hover:not(:disabled) {
+  background: #384461;
+  border-color: #293247;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(71, 85, 119, 0.26);
+}
+
+/* Session Setup Quick-Jump (Warm Ochre / Antique Amber) */
+button.btn-setup {
+  background: #b86b11;
+  color: #ffffff;
+  border-color: #96550b;
+}
+button.btn-setup:hover:not(:disabled) {
+  background: #9a580c;
+  border-color: #7c4608;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(184, 107, 17, 0.26);
+}
+
+/* Open Country Folder (Archival Chestnut Bronze) */
+button.btn-folder {
+  background: #7c5338;
+  color: #ffffff;
+  border-color: #613f29;
+}
+button.btn-folder:hover:not(:disabled) {
+  background: #65422b;
+  border-color: #4d311f;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(124, 83, 56, 0.26);
 }
 
 /* Create / Convert / Add New (Teal) */

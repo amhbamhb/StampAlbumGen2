@@ -25,10 +25,10 @@ pub(super) fn render_compare_top_html(reconnect_banner_compare_html: &str) -> St
             <span id='statAssignedCount' class='badge' title='Matches assigned in this session waiting to be saved with Apply Matches To DB'>Pending Matches: 0</span>
         </div>
         <div class='guideActions'>
-            <button class='primary guideStartReviewButton' onclick='scrollToComparePanels()' title='Jump directly to the Left / Right stamp comparison panels below'>Start Reviewing</button>
-            <button class='btn-info guideFieldOptionsButton' onclick='scrollToFilters()' title='Expand and jump to the display, filter, and sort order options for stamps shown on the left side'>Stamp Display &amp; Filter Options</button>
-            <button class='btn-info guideSessionSetupButton' onclick='scrollToSessionSetup()' title='Expand and jump to Session Setup &amp; Data Sources (Configuration, Colnect Import, and Stamp Page Import)'>Jump To Session Setup</button>
-            <button class='btn-create-theme guideOpenCountryFolderButton' onclick='openCountryFolder()' title='Open this country folder in your computer file explorer (Windows Explorer / Linux File Manager)'>Open Country Folder</button>
+            <button class='success guideStartReviewButton' onclick='scrollToComparePanels()' title='Jump directly to the Left / Right stamp comparison panels below'>Start Reviewing</button>
+            <button class='btn-config guideFieldOptionsButton' onclick='scrollToFilters()' title='Expand and jump to the display, filter, and sort order options for stamps shown on the left side'>Stamp Display &amp; Filter Options</button>
+            <button class='btn-setup guideSessionSetupButton' onclick='scrollToSessionSetup()' title='Expand and jump to Session Setup &amp; Data Sources (Configuration, Colnect Import, and Stamp Page Import)'>Jump To Session Setup</button>
+            <button class='btn-folder guideOpenCountryFolderButton' onclick='openCountryFolder()' title='Open this country folder in your computer file explorer (Windows Explorer / Linux File Manager)'>Open Country Folder</button>
             <a href='/help-manual.pdf' target='_blank' rel='noopener noreferrer' id='btnHelpManualGuide' class='btn-help guideHelpManualButton' title='Open the Stamp Album Generator 2 Help Manual (PDF)'>❓ Help Manual</a>
             <button class='danger reviewNavigationExitButton' onclick='closeReviewUi()' title='Close the Review UI and exit the program (opens a confirmation dialog)'>Close &amp; Exit Program</button>
         </div>
