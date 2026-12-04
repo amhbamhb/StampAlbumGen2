@@ -376,7 +376,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                         </div>
                         <label class='ssCheckRow ssFeatureExpandRow' style='margin-top:10px;'>
                             <input id='ssFeatureBoxAutoExpand' type='checkbox' onchange='onStampStyleFieldInput()' />
-                            <span><strong>Dedicated Feature / Auto-Expand Box (up to full page margins)</strong> &#8212; automatically widens and deepens this stamp&apos;s frame on its own row to fit long Above/Below collector notes or articles, while keeping the stamp photo at its true physical size.</span>
+                            <span><strong>Dedicated Showcase Row (always center on its own row)</strong> &#8212; long Above/Below labels automatically expand this stamp as a single self-contained unit up to page margins on PDF generation (keeping the stamp photo at its true physical size). Check this box to always give this stamp its own dedicated centered showcase row even with short notes.</span>
                         </label>
                     </div>
                 </div>
@@ -384,7 +384,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                 <div id='stampStyleTab_labels' class='stampStyleTabPane'>
                     <div class='ssFieldGroup'>
                         <div class='ssGroupTitle'>Visual Label Positions Around This Stamp</div>
-                        <p class='ssInlineHelp' style='margin:0 0 8px 0;'>Add collector notes or longer feature text (die/plate varieties, watermarks, perforations, or history). Inside Above/Below notes word-wrap automatically inside the box (enable <strong>Dedicated Feature / Auto-Expand Box</strong> in Tab 1 for long articles up to full page width), and Left/Right side notes automatically wrap within the remaining page margin so they never overflow the page border.</p>
+                        <p class='ssInlineHelp' style='margin:0 0 8px 0;'>Add collector notes or longer feature text (die/plate varieties, watermarks, perforations, or history). If Above/Below or Left/Right notes need more room than a normal stamp box, Native PDF automatically treats this stamp as a single self-contained unit — expanding up to page margins on its own row while keeping the stamp photo at its true physical size and never overflowing the page border.</p>
                         <div class='ssCrossLayout'>
                             <div class='ssCrossTop'>
                                 <label class='ssField'>

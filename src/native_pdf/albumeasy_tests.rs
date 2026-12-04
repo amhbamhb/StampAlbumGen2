@@ -779,3 +779,81 @@ fn auto_expand_moves_to_fresh_page_when_remaining_space_is_insufficient() -> Res
     assert_eq!(prepared.labels.len(), 2);
     Ok(())
 }
+
+#[test]
+fn oversized_labels_auto_assemble_without_explicit_flag_and_split_row_cleanly() -> Result<()> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let img_path = dir.path().join("stamp_auto.png");
+    image::RgbImage::from_pixel(360, 250, image::Rgb([70, 110, 180]))
+        .save(&img_path)
+        .map_err(|e| e.to_string())?;
+
+    let long_above = "Professor E. M. Meijers (1880-1954), author of the Dutch New Civil Code, commemorated in 1970 with photogravure multicolor printing by Joh. Enschede.";
+    let long_below = "Issued 13 January 1970, 25c face value, phosphorescent paper, perforation 14, total print run 30,334,500 stamps designed by Jurriaan Schrofer.";
+    let long_left = "Catalog references: Mi NL 934, Sn NL 480, Sg NL 1104, Yt NL 906, AFA NL 934.";
+    let long_right = "Themes: Law, Famous People, Dutch History, Commemorative Emission.";
+
+    let input = dir.path().join("auto_assemble.stampalbum");
+    let source = format!(
+        concat!(
+            "STAMPALBUM 1\n",
+            "ALBUM_PAGES_SIZE (215.9 279.4)\n",
+            "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n",
+            "ALBUM_PAGES_SPACING (4.0 6.0)\n",
+            "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n",
+            "PAGE_START\n",
+            "ROW_START_FS (HN 6 0.2 4.0)\n",
+            "STAMP_ADD (30 30 \"Before\" \"\" \"\" \"\")\n",
+            "NATIVE_STAMP_SETTINGS_SAVE\n",
+            "STAMP_ADD_IMG (40 30 \"{img}\" \"25c\" \"\" \"SG 1104\")\n",
+            "NATIVE_STAMP_IMAGE_LABEL (HB 9 black \"{above}\" \"{below}\")\n",
+            "NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 8 black 30 6 \"{left}\" \"{right}\")\n",
+            "NATIVE_STAMP_SETTINGS_RESTORE\n",
+            "STAMP_ADD (30 30 \"After\" \"\" \"\" \"\")\n",
+        ),
+        above = long_above,
+        below = long_below,
+        left = long_left,
+        right = long_right,
+        img = img_path.display(),
+    );
+    std::fs::write(&input, &source).map_err(|e| e.to_string())?;
+
+    let (_, pages) = build_pages_with_config(&source, dir.path(), None)?;
+    assert_eq!(pages.len(), 1);
+    let page = &pages[0];
+    assert_eq!(page.frames.len(), 3, "all 3 stamps must be rendered");
+    // The middle customized stamp is placed on its own row between Before and After
+    let before_frame = page.frames[0].0;
+    let featured_frame = page.frames[1].0;
+    let after_frame = page.frames[2].0;
+    assert!(
+        featured_frame.top < before_frame.bottom,
+        "auto-assembled stamp should be placed cleanly on its own row below preceding neighbor"
+    );
+    assert!(
+        after_frame.top < featured_frame.bottom,
+        "following neighbor should be placed cleanly on its own row below auto-assembled stamp"
+    );
+    let feat_w = featured_frame.right - featured_frame.left;
+    let feat_h = featured_frame.top - featured_frame.bottom;
+    assert!(
+        feat_w > 40.0,
+        "expected frame width to auto-expand beyond 40 mm, got {feat_w:.1}"
+    );
+    assert!(
+        feat_h > 30.0,
+        "expected frame height to auto-expand beyond 30 mm, got {feat_h:.1}"
+    );
+    assert!(featured_frame.left >= page.layout.content_bounds.left - 0.01);
+    assert!(featured_frame.right <= page.layout.content_bounds.right + 0.01);
+
+    let prepared_img = page.images[0].prepare(&page.layout)?;
+    let img_w = prepared_img.image_bounds.right - prepared_img.image_bounds.left;
+    let img_h = prepared_img.image_bounds.top - prepared_img.image_bounds.bottom;
+    assert!(
+        img_w <= 40.0 + 0.1 && img_h <= 30.0 + 0.1,
+        "image must stay capped at physical size, got {img_w:.1}x{img_h:.1}"
+    );
+    Ok(())
+}

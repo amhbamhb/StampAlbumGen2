@@ -1483,14 +1483,44 @@ struct Row {
     vertical: VerticalAlignment,
 }
 
-fn apply_auto_expand_to_row(row: &mut Row, page_layout: &super::document::PageLayout) {
+fn estimate_side_label_reserve_mm(
+    opt: Option<&StampSideLabelSettings>,
+    wrap_width_mm: Option<f64>,
+    page_w: f64,
+) -> f64 {
+    let Some(side) = opt else {
+        return 0.0;
+    };
+    let side_gap = super::stamp_image::STAMP_IMAGE_LABEL_GAP_MM;
+    let cap_w = wrap_width_mm.unwrap_or(28.0).min(page_w * 0.28).max(4.0);
+    let measured_w = MeasuredText::new(&side.font, side.size_pt.unwrap_or(6.0), &side.text)
+        .map(|m| m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max))
+        .unwrap_or(cap_w);
+    measured_w.min(cap_w) + side_gap + 1.0
+}
+
+/// Evaluates each stamp in `row` as a self-contained assembled unit (physical stamp
+/// image + inside Above/Below labels + inner border/padding + outside Left/Right side
+/// labels + heading + caption). Whenever a stamp's inside labels exceed its standard
+/// box OR `item.auto_expand` is explicitly enabled, the box automatically expands up
+/// to the usable page frame while keeping the stamp image at its true physical size.
+///
+/// Returns a per-item boolean vector indicating which items were assembled/expanded.
+fn assemble_row_items(row: &mut Row, page_layout: &super::document::PageLayout) -> Vec<bool> {
     let page_w = page_layout.content_bounds.right - page_layout.content_bounds.left;
     let page_h = page_layout.content_bounds.top - page_layout.content_bounds.bottom;
     let side_gap = super::stamp_image::STAMP_IMAGE_LABEL_GAP_MM;
-    for item in &mut row.items {
-        if !item.auto_expand {
+    let mut expanded = vec![false; row.items.len()];
+
+    for (idx, item) in row.items.iter_mut().enumerate() {
+        let has_inside_labels = item
+            .labels
+            .as_ref()
+            .is_some_and(|l| l.above.is_some() || l.below.is_some());
+        if !item.auto_expand && !has_inside_labels {
             continue;
         }
+
         let orig_w = item.width;
         let orig_h = item.height;
         let inner_edge_inset = item
@@ -1510,23 +1540,6 @@ fn apply_auto_expand_to_row(row: &mut Row, page_layout: &super::document::PageLa
         let cap_w = (orig_w - 2.0 * opt_pad_h).max(5.0);
         let cap_h = (orig_h - 2.0 * opt_pad_v).max(5.0);
 
-        let has_left = item.labels.as_ref().is_some_and(|l| l.left.is_some());
-        let has_right = item.labels.as_ref().is_some_and(|l| l.right.is_some());
-        let requested_side_w = item
-            .labels
-            .as_ref()
-            .and_then(|l| l.wrap_width_mm)
-            .unwrap_or(28.0);
-        let side_reserve = if has_left || has_right {
-            (requested_side_w.min(page_w * 0.28) + side_gap + 1.0)
-                .min((page_w - orig_w).max(0.0) / 2.0)
-        } else {
-            0.0
-        };
-        let max_box_w = (page_w - 2.0 * side_reserve)
-            .max(orig_w.min(page_w))
-            .min(page_w);
-
         let inner_inset = if inner_edge_inset > 0.0 {
             inner_edge_inset + 0.4
         } else {
@@ -1534,6 +1547,55 @@ fn apply_auto_expand_to_row(row: &mut Row, page_layout: &super::document::PageLa
         };
         let label_inset_h = inner_inset.max(opt_pad_h.min(0.7));
         let label_inset_v = inner_inset.max(opt_pad_v.min(0.7));
+
+        let orig_slot_w = (orig_w - 2.0 * label_inset_h).max(2.0);
+        let mut orig_above_reserve = 0.0_f64;
+        let mut orig_below_reserve = 0.0_f64;
+        if let Some(labels) = item.labels.as_ref() {
+            if let Some(above) = labels.above.as_ref()
+                && let Ok(m) = super::stamp_image::measure_wrapped_label(above, orig_slot_w)
+            {
+                orig_above_reserve = super::stamp_image::measured_text_height_mm(&m) + side_gap;
+            }
+            if let Some(below) = labels.below.as_ref()
+                && let Ok(m) = super::stamp_image::measure_wrapped_label(below, orig_slot_w)
+            {
+                orig_below_reserve = super::stamp_image::measured_text_height_mm(&m) + side_gap;
+            }
+        }
+
+        let inner_avail_h = (orig_h - 2.0 * label_inset_v).max(0.0);
+        let min_preserved_img_h = if item.image.is_some() {
+            (cap_h * 0.65).max(6.0).min(inner_avail_h)
+        } else {
+            0.0
+        };
+        let total_orig_reserve = orig_above_reserve + orig_below_reserve;
+        let inside_labels_need_expand = total_orig_reserve > 0.0
+            && total_orig_reserve > (inner_avail_h - min_preserved_img_h).max(0.0) + 1e-6;
+
+        if !item.auto_expand && !inside_labels_need_expand {
+            continue;
+        }
+
+        let (left_reserve, right_reserve) = if let Some(labels) = item.labels.as_ref() {
+            let l =
+                estimate_side_label_reserve_mm(labels.left.as_ref(), labels.wrap_width_mm, page_w);
+            let r =
+                estimate_side_label_reserve_mm(labels.right.as_ref(), labels.wrap_width_mm, page_w);
+            let max_sides = (page_w - orig_w.min(page_w)).max(0.0);
+            if l + r > max_sides && (l + r) > 1e-6 {
+                let s = max_sides / (l + r);
+                (l * s, r * s)
+            } else {
+                (l, r)
+            }
+        } else {
+            (0.0, 0.0)
+        };
+        let max_box_w = (page_w - left_reserve - right_reserve)
+            .max(orig_w.min(page_w))
+            .min(page_w);
 
         let mut natural_label_w = 0.0_f64;
         if let Some(labels) = item.labels.as_ref() {
@@ -1598,8 +1660,59 @@ fn apply_auto_expand_to_row(row: &mut Row, page_layout: &super::document::PageLa
         item.height = target_h;
         if let Some(labels) = item.labels.as_mut() {
             labels.max_image_size_mm = Some((cap_w, cap_h));
+            labels.clamp_to_page_bounds = true;
+        }
+        expanded[idx] = true;
+    }
+
+    // Also isolate any stamp in a multi-stamp row whose Left/Right side labels would
+    // collide with a neighboring stamp in the row's spacing mode.
+    let count = row.items.len();
+    if count > 1 {
+        let sum_w: f64 = row.items.iter().map(|i| i.width).sum();
+        let est_gap = match row.mode {
+            RowMode::EqualSpace => ((page_w - sum_w) / (count + 1) as f64).max(0.0),
+            RowMode::FixedSpace(g) => g.max(0.0),
+            RowMode::Justified => ((page_w - sum_w) / (count - 1) as f64).max(0.0),
+        };
+        let side_reserves: Vec<(f64, f64)> = row
+            .items
+            .iter()
+            .map(|item| {
+                item.labels
+                    .as_ref()
+                    .map(|l| {
+                        (
+                            estimate_side_label_reserve_mm(
+                                l.left.as_ref(),
+                                l.wrap_width_mm,
+                                page_w,
+                            ),
+                            estimate_side_label_reserve_mm(
+                                l.right.as_ref(),
+                                l.wrap_width_mm,
+                                page_w,
+                            ),
+                        )
+                    })
+                    .unwrap_or((0.0, 0.0))
+            })
+            .collect();
+        for idx in 0..count {
+            let (l_need, r_need) = side_reserves[idx];
+            if l_need <= 0.0 && r_need <= 0.0 {
+                continue;
+            }
+            let collides_left = idx > 0 && (l_need + side_reserves[idx - 1].1) > est_gap + 0.5;
+            let collides_right =
+                idx + 1 < count && (r_need + side_reserves[idx + 1].0) > est_gap + 0.5;
+            if collides_left || collides_right {
+                expanded[idx] = true;
+            }
         }
     }
+
+    expanded
 }
 
 fn estimate_row_vertical_span(row: &Row) -> f64 {
@@ -1641,41 +1754,116 @@ fn flush_onto_pages(
     if active_row.items.is_empty() {
         return Ok(());
     }
-    let has_auto_expand = active_row.items.iter().any(|i| i.auto_expand);
-    if has_auto_expand && let Some(current_page) = pages.last() {
-        apply_auto_expand_to_row(&mut active_row, &current_page.layout);
-        let needed_h = estimate_row_vertical_span(&active_row);
-        let remaining_h = *top - current_page.layout.content_bounds.bottom;
-        let at_page_top = *top >= current_page.layout.content_bounds.top - 1.0;
-        if needed_h > remaining_h - 0.5 && !at_page_top {
-            let new_page_num = pages.len() + 1;
-            let layout = page_settings.resolve_with_context(
-                new_page_num,
-                total.max(new_page_num),
-                generation_date,
-            )?;
-            *top = layout.content_bounds.top;
-            pages.push(ImportedPdfPage {
-                layout,
-                images: Vec::new(),
-                text: Vec::new(),
-                frames: Vec::new(),
-                backgrounds: Vec::new(),
-                inner_borders: Vec::new(),
-                rules: Vec::new(),
-            });
-        }
-    }
-    let Some(page) = pages.last_mut() else {
-        return Err("Row requires PAGE_START".into());
+
+    let expanded = if let Some(current_page) = pages.last() {
+        assemble_row_items(&mut active_row, &current_page.layout)
+    } else {
+        vec![false; active_row.items.len()]
     };
-    let mut wrapped = Some(active_row);
-    flush(
-        &mut wrapped,
-        page,
-        top,
-        page_settings.spacing().vertical_mm(),
-    )
+
+    // Treat every auto-expanded / showcase stamp as a single self-contained assembled
+    // unit placed cleanly on its own centered sub-row so it never collides with neighbors
+    // or overflows the row width.
+    let any_expanded = expanded.iter().any(|&flag| flag);
+    let was_split = any_expanded && active_row.items.len() > 1;
+    let sub_rows: Vec<(Row, bool)> = if was_split {
+        let mut out = Vec::new();
+        let mut pending_normal: Vec<Item> = Vec::new();
+        let font = active_row.font;
+        let size = active_row.size;
+        let border = active_row.border;
+        let mode = active_row.mode;
+        let alignment = active_row.alignment;
+        let vertical = active_row.vertical;
+        for (item, is_exp) in active_row.items.into_iter().zip(expanded) {
+            if is_exp {
+                if !pending_normal.is_empty() {
+                    out.push((
+                        Row {
+                            font: font.clone(),
+                            size,
+                            border,
+                            mode,
+                            alignment,
+                            items: std::mem::take(&mut pending_normal),
+                            vertical,
+                        },
+                        false,
+                    ));
+                }
+                out.push((
+                    Row {
+                        font: font.clone(),
+                        size,
+                        border,
+                        mode,
+                        alignment: RowAlignment::Center,
+                        items: vec![item],
+                        vertical,
+                    },
+                    true,
+                ));
+            } else {
+                pending_normal.push(item);
+            }
+        }
+        if !pending_normal.is_empty() {
+            out.push((
+                Row {
+                    font,
+                    size,
+                    border,
+                    mode,
+                    alignment,
+                    items: pending_normal,
+                    vertical,
+                },
+                false,
+            ));
+        }
+        out
+    } else {
+        vec![(active_row, any_expanded)]
+    };
+
+    for (sub_row, is_assembled) in sub_rows {
+        if (is_assembled || was_split)
+            && let Some(current_page) = pages.last()
+        {
+            let needed_h = estimate_row_vertical_span(&sub_row);
+            let remaining_h = *top - current_page.layout.content_bounds.bottom;
+            let at_page_top = *top >= current_page.layout.content_bounds.top - 1.0;
+            if needed_h > remaining_h - 0.5 && !at_page_top {
+                let new_page_num = pages.len() + 1;
+                let layout = page_settings.resolve_with_context(
+                    new_page_num,
+                    total.max(new_page_num),
+                    generation_date,
+                )?;
+                *top = layout.content_bounds.top;
+                pages.push(ImportedPdfPage {
+                    layout,
+                    images: Vec::new(),
+                    text: Vec::new(),
+                    frames: Vec::new(),
+                    backgrounds: Vec::new(),
+                    inner_borders: Vec::new(),
+                    rules: Vec::new(),
+                });
+            }
+        }
+        let Some(page) = pages.last_mut() else {
+            return Err("Row requires PAGE_START".into());
+        };
+        let mut wrapped = Some(sub_row);
+        flush(
+            &mut wrapped,
+            page,
+            top,
+            page_settings.spacing().vertical_mm(),
+        )?;
+    }
+    Ok(())
 }
 
 fn flush(
@@ -1772,6 +1960,42 @@ fn flush(
                 (g, page.layout.content_bounds.left)
             }
         }
+    };
+    let left = if row.items.len() == 1
+        && let Some(labels) = row.items[0].labels.as_ref()
+        && labels.clamp_to_page_bounds
+        && (labels.left.is_some() || labels.right.is_some())
+    {
+        let left_need =
+            estimate_side_label_reserve_mm(labels.left.as_ref(), labels.wrap_width_mm, available);
+        let right_need =
+            estimate_side_label_reserve_mm(labels.right.as_ref(), labels.wrap_width_mm, available);
+        let item_w = row.items[0].width;
+        let avail_left = left - page.layout.content_bounds.left;
+        let avail_right = page.layout.content_bounds.right - (left + item_w);
+        if avail_left < left_need - 0.1 || avail_right < right_need - 0.1 {
+            let total_unit = left_need + item_w + right_need;
+            let balanced = if total_unit <= available {
+                page.layout.content_bounds.left + (available - total_unit) / 2.0 + left_need
+            } else {
+                let min_l = page.layout.content_bounds.left;
+                let max_l = (page.layout.content_bounds.right - item_w).max(min_l);
+                let ratio = if left_need + right_need > 1e-6 {
+                    left_need / (left_need + right_need)
+                } else {
+                    0.5
+                };
+                min_l + (max_l - min_l) * ratio
+            };
+            balanced.clamp(
+                page.layout.content_bounds.left,
+                (page.layout.content_bounds.right - item_w).max(page.layout.content_bounds.left),
+            )
+        } else {
+            left
+        }
+    } else {
+        left
     };
     flush_with_gap(row, page, top, spacing, gap, left)
 }

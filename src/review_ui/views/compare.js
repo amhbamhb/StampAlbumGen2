@@ -5139,18 +5139,33 @@ function updateStampStyleFitIndicator(s) {
     const reqSideW = Number(s.side_label_wrap_width_mm || 14.0);
 
     el.classList.remove('is-ok', 'is-warn', 'is-error');
+    const sideReserve = hasSide ? Math.min(reqSideW, pageW * 0.28) + 2.0 : 0;
+    const expandedSlotW = Math.max(12, pageW - 2 * sideReserve - 2 * innerInset);
+    const expandedAbove = estimateWrappedLabelHeightMm(s.label_above?.text, tbSize, expandedSlotW);
+    const expandedBelow = estimateWrappedLabelHeightMm(s.label_below?.text, tbSize, expandedSlotW);
+    const expandedInsideH = (expandedAbove.heightMm > 0 ? expandedAbove.heightMm + 1.0 : 0)
+        + (expandedBelow.heightMm > 0 ? expandedBelow.heightMm + 1.0 : 0);
+    const fullPageTextBudgetH = Math.max(10, pageH - estH - 40);
+
+    if (expandedInsideH > fullPageTextBudgetH) {
+        el.classList.add('is-warn');
+        el.textContent = `Full-page limit reached: Above/Below text (~${expandedInsideH.toFixed(0)} mm even at full page width) exceeds a single page. Native PDF will expand to page margins and trim overflow lines with "..." — shorten text or reduce font size to keep every line.`;
+        return;
+    }
+
     if (s.feature_box_auto_expand) {
         const sideNote = hasSide
             ? ` Side notes auto-wrap cleanly inside the usable page frame.`
             : '';
         el.classList.add('is-ok');
-        el.textContent = `Dedicated Feature active: box will auto-expand up to ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm page margins on its own row while keeping the stamp photo at ~${estW.toFixed(0)}×${estH.toFixed(0)} mm.${sideNote}`;
+        el.textContent = `Dedicated Showcase Row active: placed alone on its own centered row and auto-expanded up to ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm page margins while keeping the stamp photo at ~${estW.toFixed(0)}×${estH.toFixed(0)} mm.${sideNote}`;
         return;
     }
 
     if (insideTextH > 0 && (insideTextH + minPhotoH) > availInsideH) {
-        el.classList.add('is-error');
-        el.textContent = `Fit warning: Above/Below text (~${insideTextH.toFixed(1)} mm wrapped) is too tall for the fixed ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box. Shorten text, reduce font size, increase Box Size Adjust, or check "Dedicated Feature / Auto-Expand Box" in Tab 1.`;
+        const sideNote = hasSide ? ' Left/Right side notes stay inside the page border.' : '';
+        el.classList.add('is-ok');
+        el.textContent = `Auto-assembled unit on PDF: Above/Below text exceeds the standard ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box, so Native PDF will automatically expand this stamp on its own centered row (up to ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm) while keeping the stamp photo at ~${estW.toFixed(0)}×${estH.toFixed(0)} mm.${sideNote}`;
         return;
     }
 

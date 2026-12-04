@@ -389,8 +389,24 @@ impl StampImageSettings {
                 let measured = measure_wrapped_label(settings, label_slot_width)?;
                 Ok(measured_text_height_mm(&measured) + STAMP_IMAGE_LABEL_GAP_MM)
             };
-            let above_reserve = measure_reserve(labels.above.as_ref())?;
-            let below_reserve = measure_reserve(labels.below.as_ref())?;
+            let mut above_reserve = measure_reserve(labels.above.as_ref())?;
+            let mut below_reserve = measure_reserve(labels.below.as_ref())?;
+            if labels.clamp_to_page_bounds {
+                let label_h = (label_area.top - label_area.bottom).max(0.0);
+                let min_img_h = labels
+                    .max_image_size_mm
+                    .map(|(_, ch)| ch.min(label_h * 0.5))
+                    .unwrap_or((label_h * 0.35).min(25.0))
+                    .max(5.0)
+                    .min(label_h);
+                let max_total_reserve = (label_h - min_img_h).max(0.0);
+                let total_reserve = above_reserve + below_reserve;
+                if total_reserve > max_total_reserve && total_reserve > 1e-6 {
+                    let scale = max_total_reserve / total_reserve;
+                    above_reserve *= scale;
+                    below_reserve *= scale;
+                }
+            }
             let candidate_bottom = (label_area.bottom + below_reserve).max(image_area.bottom);
             let candidate_top = (label_area.top - above_reserve).min(image_area.top);
             if candidate_top > candidate_bottom + 1.0 {
@@ -478,6 +494,7 @@ impl StampImageSettings {
                                 top: label_area.top,
                             },
                             page,
+                            labels.clamp_to_page_bounds,
                         )
                     })
                     .transpose()?;
@@ -494,6 +511,7 @@ impl StampImageSettings {
                                 top: image_bounds.bottom - STAMP_IMAGE_LABEL_GAP_MM,
                             },
                             page,
+                            labels.clamp_to_page_bounds,
                         )
                     })
                     .transpose()?;
@@ -637,19 +655,62 @@ fn position_image_label_positioned(
     settings: &StampTextSettings,
     slot: Bounds,
     page: &PageLayout,
+    clamp_to_slot: bool,
 ) -> Result<super::stamp_text::PositionedStampText> {
     let slot_width = slot.right - slot.left;
     let slot_height = slot.top - slot.bottom;
-    let text = measure_wrapped_label(settings, slot_width)?;
+    let mut text = measure_wrapped_label(settings, slot_width)?;
+    let mut height_mm = measured_text_height_mm(&text);
+    if clamp_to_slot && height_mm > slot_height + 1e-6 && text.lines.len() > 1 {
+        let single_h = text.ascent_mm + text.descent_mm;
+        if slot_height + 1e-6 >= single_h {
+            let max_lines = if text.line_advance_mm > 0.0 {
+                1 + ((slot_height - single_h) / text.line_advance_mm)
+                    .floor()
+                    .max(0.0) as usize
+            } else {
+                1
+            };
+            let keep = max_lines.max(1).min(text.lines.len());
+            if keep < text.lines.len() {
+                text.lines.truncate(keep);
+                if let Some(last) = text.lines.last_mut() {
+                    let mut trimmed = last.text.trim_end().to_string();
+                    let ellipsis = "...";
+                    loop {
+                        let candidate = format!("{trimmed}{ellipsis}");
+                        if let Ok(m) =
+                            MeasuredText::new(&settings.font, settings.size_pt, &candidate)
+                            && let Some(line) = m.lines.first()
+                            && (line.width_mm <= slot_width + 1e-6 || trimmed.is_empty())
+                        {
+                            last.text = line.text.clone();
+                            last.width_mm = line.width_mm;
+                            break;
+                        }
+                        if trimmed.pop().is_none() {
+                            break;
+                        }
+                    }
+                }
+                log::warn!(
+                    "Native PDF: stamp inside label exceeded full-page slot height ({:.1} mm > {:.1} mm); trimmed to {} line(s) to stay inside page borders.",
+                    height_mm,
+                    slot_height.max(0.0),
+                    keep
+                );
+                height_mm = measured_text_height_mm(&text);
+            }
+        }
+    }
     let width_mm = text
         .lines
         .iter()
         .map(|line| line.width_mm)
         .fold(0.0, f64::max);
-    let height_mm = measured_text_height_mm(&text);
     if width_mm > slot_width + 1e-6 || height_mm > slot_height + 1e-6 {
         return Err(format!(
-            "native_pdf.stamp_image label does not fit in the whitespace beside the image (needs {:.1}x{:.1} mm, available {:.1}x{:.1} mm). Shorten the text, lower font size, increase Box Size Adjust, or enable Dedicated Feature / Auto-Expand Box.",
+            "native_pdf.stamp_image label does not fit in the whitespace beside the image (needs {:.1}x{:.1} mm, available {:.1}x{:.1} mm). Shorten the text, lower font size, or adjust Box Size Adjust.",
             width_mm,
             height_mm,
             slot_width.max(0.0),
@@ -691,8 +752,9 @@ fn position_image_label(
     settings: &StampTextSettings,
     slot: Bounds,
     page: &PageLayout,
+    clamp_to_slot: bool,
 ) -> Result<PreparedStampText> {
-    let placed = position_image_label_positioned(settings, slot, page)?;
+    let placed = position_image_label_positioned(settings, slot, page, clamp_to_slot)?;
     Ok(PreparedStampText {
         font: placed.measured.font,
         size_pt: placed.measured.size_pt,
@@ -844,28 +906,53 @@ pub(crate) fn prepare_box_labels(
     let inset = inner_inset_mm.max(0.7);
     let inner_area = box_bounds.inset(inset, inset).unwrap_or(box_bounds);
     let inner_width = (inner_area.right - inner_area.left).max(0.0);
+    let inner_height = (inner_area.top - inner_area.bottom).max(0.0);
+    let mut above_h = if let Some(above_settings) = labels.above.as_ref() {
+        measured_text_height_mm(&measure_wrapped_label(above_settings, inner_width)?)
+    } else {
+        0.0
+    };
+    let mut below_h = if let Some(below_settings) = labels.below.as_ref() {
+        measured_text_height_mm(&measure_wrapped_label(below_settings, inner_width)?)
+    } else {
+        0.0
+    };
+    if labels.clamp_to_page_bounds && above_h > 0.0 && below_h > 0.0 {
+        let avail = (inner_height - STAMP_IMAGE_LABEL_GAP_MM).max(0.0);
+        if above_h + below_h > avail && above_h + below_h > 1e-6 {
+            let scale = avail / (above_h + below_h);
+            above_h *= scale;
+            below_h *= scale;
+        }
+    }
     let mut out = Vec::new();
     if let Some(above_settings) = labels.above.as_ref() {
-        let measured = measure_wrapped_label(above_settings, inner_width)?;
-        let h = measured_text_height_mm(&measured);
         let slot = Bounds {
             left: inner_area.left,
             right: inner_area.right,
             top: inner_area.top,
-            bottom: (inner_area.top - h).max(inner_area.bottom),
+            bottom: (inner_area.top - above_h).max(inner_area.bottom),
         };
-        out.push(position_image_label_positioned(above_settings, slot, page)?);
+        out.push(position_image_label_positioned(
+            above_settings,
+            slot,
+            page,
+            labels.clamp_to_page_bounds,
+        )?);
     }
     if let Some(below_settings) = labels.below.as_ref() {
-        let measured = measure_wrapped_label(below_settings, inner_width)?;
-        let h = measured_text_height_mm(&measured);
         let slot = Bounds {
             left: inner_area.left,
             right: inner_area.right,
             bottom: inner_area.bottom,
-            top: (inner_area.bottom + h).min(inner_area.top),
+            top: (inner_area.bottom + below_h).min(inner_area.top),
         };
-        out.push(position_image_label_positioned(below_settings, slot, page)?);
+        out.push(position_image_label_positioned(
+            below_settings,
+            slot,
+            page,
+            labels.clamp_to_page_bounds,
+        )?);
     }
     if let Some(left_settings) = labels.left.as_ref() {
         out.push(position_side_image_label_positioned(

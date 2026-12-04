@@ -816,3 +816,57 @@ fn max_image_size_mm_keeps_stamp_at_physical_size_inside_expanded_frame() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn extreme_inside_label_trims_gracefully_with_ellipsis_when_clamped() -> Result<()> {
+    let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = temporary.path().join("stamp_trim.png");
+    image::RgbImage::from_pixel(100, 60, image::Rgb([40, 80, 120]))
+        .save(&path)
+        .map_err(|error| error.to_string())?;
+    let huge_essay =
+        "Commemorative philatelic monograph sentence with detailed printing history. ".repeat(35);
+    let settings = StampImageSettings {
+        image_path: path,
+        box_bounds: Bounds {
+            left: 50.0,
+            bottom: 80.0,
+            right: 130.0,
+            top: 150.0,
+        },
+        image_scale_pt_per_pixel: mm_to_points(0.1),
+        options: StampImageOptions::default(),
+        image_padding_horizontal_mm: 1.0,
+        image_padding_vertical_mm: 1.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: Some(StampImageLabels {
+            above: Some(StampTextSettings::new(
+                &huge_essay,
+                "HN",
+                10.0,
+                NamedColour::parse("black")?,
+            )),
+            below: None,
+            left: None,
+            right: None,
+            clamp_to_page_bounds: true,
+            max_image_size_mm: Some((20.0, 12.0)),
+            ..StampImageLabels::default()
+        }),
+    };
+
+    let prepared = settings.prepare(&page_layout()?)?;
+    assert_eq!(prepared.labels.len(), 1);
+    let last_line = prepared.labels[0]
+        .lines
+        .last()
+        .ok_or("expected trimmed lines")?;
+    assert!(
+        last_line.text.ends_with("..."),
+        "expected trimmed overflow label to end with '...', got {:?}",
+        last_line.text
+    );
+    Ok(())
+}
