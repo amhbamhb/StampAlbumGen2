@@ -240,6 +240,11 @@ fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
     assert!(!html.contains("<option value='RIGHT'>"));
     assert!(html.contains("<option value='ALIGN'>"));
     assert!(html.contains("<option value='CNR_CENTER'>"));
+    // Verify honest Native PDF-only storage note and existing heading/caption preview slots
+    assert!(html.contains("Native PDF feature only:"));
+    assert!(!html.contains("Classic AlbumEasy <code>.txt</code> files remain 100% compatible."));
+    assert!(html.contains("id='stampStylePrevHeading'"));
+    assert!(html.contains("id='stampStylePrevCaption'"));
 }
 
 #[test]

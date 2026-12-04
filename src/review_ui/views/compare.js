@@ -4569,6 +4569,7 @@ let copiedStampStyle = null;
 let stampStyleCurrentRowid = null;
 let stampStyleActiveTab = 'frame';
 let stampStyleCurrentImageSrc = '';
+let stampStyleCurrentMeta = { heading: '', denom: '', rightCol: '', desc: '' };
 
 function defaultStampLabelStyle() {
     return { text: '', font: '', size_pt: null, color: '' };
@@ -4928,8 +4929,15 @@ function updateStampStylePreview() {
             }
         }
         const adj = Number(s.box_size_adjust_mm || 0);
-        const padPx = Math.max(2, Math.min(18, 6 + adj * 1.5));
-        box.style.padding = `${padPx.toFixed(1)}px`;
+        const boxW = Math.max(92, Math.min(184, 132 + adj * 4));
+        const boxH = Math.max(104, Math.min(196, 148 + adj * 4));
+        box.style.width = `${boxW.toFixed(0)}px`;
+        box.style.height = `${boxH.toFixed(0)}px`;
+        const padH = s.image_padding_h != null ? Number(s.image_padding_h) : 2.0;
+        const padV = s.image_padding_v != null ? Number(s.image_padding_v) : 2.0;
+        const padPxH = Math.max(2, Math.min(18, 3 + padH * 2.0));
+        const padPxV = Math.max(2, Math.min(18, 3 + padV * 2.0));
+        box.style.padding = `${padPxV.toFixed(1)}px ${padPxH.toFixed(1)}px`;
     }
 
     if (inner) {
@@ -4974,12 +4982,52 @@ function updateStampStylePreview() {
     const rightEl = document.getElementById('stampStylePrevRight');
 
     if (aboveEl) {
-        aboveEl.textContent = s.label_above.text || '';
+        const txt = String(s.label_above.text || '').trim();
+        aboveEl.textContent = txt;
+        aboveEl.style.display = txt ? 'block' : 'none';
         applyLabelFontToPreviewEl(aboveEl, s.label_above.font, s.label_above.size_pt, s.label_above.color);
     }
     if (belowEl) {
-        belowEl.textContent = s.label_below.text || '';
+        const txt = String(s.label_below.text || '').trim();
+        belowEl.textContent = txt;
+        belowEl.style.display = txt ? 'block' : 'none';
         applyLabelFontToPreviewEl(belowEl, s.label_below.font, s.label_below.size_pt, s.label_below.color);
+    }
+
+    const headEl = document.getElementById('stampStylePrevHeading');
+    if (headEl) {
+        headEl.textContent = stampStyleCurrentMeta.heading || '';
+        headEl.style.display = stampStyleCurrentMeta.heading ? 'block' : 'none';
+        const headPadPx = Math.max(0, Math.min(16, 2 + Number(s.heading_padding_mm || 0) * 2.5));
+        headEl.style.marginBottom = `${headPadPx.toFixed(1)}px`;
+    }
+
+    const capEl = document.getElementById('stampStylePrevCaption');
+    if (capEl) {
+        const capPadPx = Math.max(0, Math.min(16, 2 + Number(s.footer_text_pad_mm || 0) * 2.5));
+        capEl.style.marginTop = `${capPadPx.toFixed(1)}px`;
+        const alignMode = String(s.footer_text_align || 'ALIGN').toUpperCase();
+        const denom = stampStyleCurrentMeta.denom || '';
+        const rightCol = stampStyleCurrentMeta.rightCol || '';
+        const desc = stampStyleCurrentMeta.desc || '';
+        if (!denom && !rightCol && !desc) {
+            capEl.style.display = 'none';
+            capEl.innerHTML = '';
+        } else {
+            capEl.style.display = 'block';
+            let rowHtml = '';
+            if (denom || rightCol) {
+                if (alignMode === 'CENTER') {
+                    rowHtml = `<div style='text-align:center;font-weight:600;'>${html([denom, rightCol].filter(Boolean).join(' · '))}</div>`;
+                } else if (alignMode === 'CNR_CENTER') {
+                    rowHtml = `<div class='stampStylePrevCapRow' style='padding:0 10px;'><span>${html(denom)}</span><span>${html(rightCol)}</span></div>`;
+                } else {
+                    rowHtml = `<div class='stampStylePrevCapRow'><span>${html(denom)}</span><span>${html(rightCol)}</span></div>`;
+                }
+            }
+            const descHtml = desc ? `<div class='stampStylePrevCapDesc'>${html(desc)}</div>` : '';
+            capEl.innerHTML = rowHtml + descHtml;
+        }
     }
     if (leftEl) {
         leftEl.textContent = s.label_left.text || '';
@@ -5025,6 +5073,17 @@ function openStampStyleModal() {
     stampStyleCurrentImageSrc = b(l.image_abs)
         ? `/image?path=${encodeURIComponent(l.image_abs)}`
         : (l.stampworld_image_url || '');
+    const rawDesc = String(l.colnect_name || l.description || '').trim();
+    const shortDesc = rawDesc.length > 54 ? `${rawDesc.slice(0, 51)}…` : rawDesc;
+    const catNum = String(l.sg_number || '').trim();
+    const denomVal = String(l.denomination || l.colnect_face_value || '').trim();
+    const rightVal = String(l.year || '').trim();
+    stampStyleCurrentMeta = {
+        heading: catNum ? `#${catNum}` : '',
+        denom: denomVal,
+        rightCol: rightVal,
+        desc: shortDesc,
+    };
 
     const infoEl = document.getElementById('stampStyleStampInfo');
     if (infoEl) {

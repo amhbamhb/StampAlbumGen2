@@ -64,6 +64,7 @@ pub struct StampImageLabels {
     pub right: Option<StampSideLabelSettings>,
     pub wrap_width_mm: Option<f64>,
     pub max_lines: Option<usize>,
+    pub(crate) inner_border_inset_mm: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -319,11 +320,37 @@ impl StampImageSettings {
         {
             return Err("native_pdf.stamp_image source dimensions overflow PDF coordinates".into());
         }
-        // When preserving aspect ratio with above/below image labels inside the frame,
-        // reserve vertical whitespace inside `image_area` so full-resolution stamp photos
-        // shrink cleanly to leave room for the labels without overlapping them.
-        let image_fit_area = if matches!(self.options.aspect_ratio, ImageAspectRatio::Preserve)
+        // Labels live inside the box (clearing any active inner border), independent of
+        // extra image padding so increasing image padding creates more label whitespace
+        // rather than shrinking the label slot.
+        let inner_inset = self
+            .labels
+            .as_ref()
+            .map(|l| l.inner_border_inset_mm)
+            .unwrap_or(0.0);
+        let label_inset_h = self
+            .image_padding_horizontal_mm
+            .max(inner_inset)
+            .max(option_padding_horizontal_mm.min(0.7));
+        let label_inset_v = self
+            .image_padding_vertical_mm
+            .max(inner_inset)
+            .max(option_padding_vertical_mm.min(0.7));
+        let label_area = self
+            .box_bounds
+            .inset(label_inset_h, label_inset_v)
+            .unwrap_or(image_area);
+
+        // Reserve vertical room between `label_area` and the image when above/below labels
+        // are present, unless a small image is explicitly forced to stretch-to-fit the whole box.
+        let image_is_small_in_area = natural_width_mm <= (image_area.right - image_area.left)
+            && natural_height_mm <= (image_area.top - image_area.bottom);
+        let skip_label_reserve = matches!(self.options.aspect_ratio, ImageAspectRatio::Fit)
+            && image_is_small_in_area
+            && self.options.stretch_small;
+        let image_fit_area = if !skip_label_reserve
             && let Some(labels) = self.labels.as_ref()
+            && (labels.above.is_some() || labels.below.is_some())
         {
             let measure_reserve = |opt: Option<&StampTextSettings>| -> Result<f64> {
                 let Some(settings) = opt else {
@@ -338,8 +365,8 @@ impl StampImageSettings {
             };
             let above_reserve = measure_reserve(labels.above.as_ref())?;
             let below_reserve = measure_reserve(labels.below.as_ref())?;
-            let candidate_bottom = image_area.bottom + below_reserve;
-            let candidate_top = image_area.top - above_reserve;
+            let candidate_bottom = (label_area.bottom + below_reserve).max(image_area.bottom);
+            let candidate_top = (label_area.top - above_reserve).min(image_area.top);
             if candidate_top > candidate_bottom + 1.0 {
                 Bounds {
                     left: image_area.left,
@@ -409,10 +436,10 @@ impl StampImageSettings {
                         position_image_label(
                             text,
                             Bounds {
-                                left: image_area.left,
+                                left: label_area.left,
                                 bottom: image_bounds.top + STAMP_IMAGE_LABEL_GAP_MM,
-                                right: image_area.right,
-                                top: image_area.top,
+                                right: label_area.right,
+                                top: label_area.top,
                             },
                             page,
                         )
@@ -425,9 +452,9 @@ impl StampImageSettings {
                         position_image_label(
                             text,
                             Bounds {
-                                left: image_area.left,
-                                bottom: image_area.bottom,
-                                right: image_area.right,
+                                left: label_area.left,
+                                bottom: label_area.bottom,
+                                right: label_area.right,
                                 top: image_bounds.bottom - STAMP_IMAGE_LABEL_GAP_MM,
                             },
                             page,
@@ -437,12 +464,30 @@ impl StampImageSettings {
                 let left = labels
                     .left
                     .as_ref()
-                    .map(|text| position_side_image_label(text, self.box_bounds, page, true))
+                    .map(|text| {
+                        position_side_image_label(
+                            text,
+                            self.box_bounds,
+                            page,
+                            true,
+                            labels.wrap_width_mm,
+                            labels.max_lines,
+                        )
+                    })
                     .transpose()?;
                 let right = labels
                     .right
                     .as_ref()
-                    .map(|text| position_side_image_label(text, self.box_bounds, page, false))
+                    .map(|text| {
+                        position_side_image_label(
+                            text,
+                            self.box_bounds,
+                            page,
+                            false,
+                            labels.wrap_width_mm,
+                            labels.max_lines,
+                        )
+                    })
                     .transpose()?;
                 Ok::<_, String>([above, below, left, right].into_iter().flatten().collect())
             })
@@ -550,11 +595,11 @@ fn position_text(
     })
 }
 
-fn position_image_label(
+fn position_image_label_positioned(
     settings: &StampTextSettings,
     slot: Bounds,
     page: &PageLayout,
-) -> Result<PreparedStampText> {
+) -> Result<super::stamp_text::PositionedStampText> {
     let text = MeasuredText::new(&settings.font, settings.size_pt, &settings.text)
         .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
     let width_mm = text
@@ -594,25 +639,53 @@ fn position_image_label(
     if !contains(slot, bounds) || !contains(page.content_bounds, bounds) {
         return Err("native_pdf.stamp_image label exceeds its available frame area".into());
     }
-    Ok(PreparedStampText {
-        font: text.font,
-        size_pt: text.size_pt,
+    Ok(super::stamp_text::PositionedStampText {
+        measured: text,
         colour: settings.colour,
         lines,
+        bounds,
     })
 }
 
-fn position_side_image_label(
+fn position_image_label(
+    settings: &StampTextSettings,
+    slot: Bounds,
+    page: &PageLayout,
+) -> Result<PreparedStampText> {
+    let placed = position_image_label_positioned(settings, slot, page)?;
+    Ok(PreparedStampText {
+        font: placed.measured.font,
+        size_pt: placed.measured.size_pt,
+        colour: placed.colour,
+        lines: placed.lines,
+    })
+}
+
+fn position_side_image_label_positioned(
     settings: &StampSideLabelSettings,
     frame: Bounds,
     page: &PageLayout,
     left_side: bool,
-) -> Result<PreparedStampText> {
+    wrap_width_mm: Option<f64>,
+    max_lines: Option<usize>,
+) -> Result<super::stamp_text::PositionedStampText> {
     let size_pt = settings
         .size_pt
         .ok_or("native_pdf.stamp_image side-label font size was not resolved from TOML")?;
-    let text = MeasuredText::new(&settings.font, size_pt, &settings.text)
+    let mut text = MeasuredText::new(&settings.font, size_pt, &settings.text)
         .map_err(|error| format!("native_pdf.stamp_image side label: {error}"))?;
+    if let Some(wrap_w) = wrap_width_mm
+        && wrap_w.is_finite()
+        && wrap_w > 0.0
+    {
+        text = text.wrapped_to_width(wrap_w).unwrap_or(text);
+    }
+    if let Some(limit) = max_lines
+        && limit > 0
+        && text.lines.len() > limit
+    {
+        text.lines.truncate(limit);
+    }
     let width_mm = text
         .lines
         .iter()
@@ -651,12 +724,106 @@ fn position_side_image_label(
     if !contains(page.content_bounds, bounds) {
         return Err("native_pdf.stamp_image side label exceeds page content bounds".into());
     }
-    Ok(PreparedStampText {
-        font: text.font,
-        size_pt: text.size_pt,
+    Ok(super::stamp_text::PositionedStampText {
+        measured: text,
         colour: settings.colour,
         lines,
+        bounds,
     })
+}
+
+fn position_side_image_label(
+    settings: &StampSideLabelSettings,
+    frame: Bounds,
+    page: &PageLayout,
+    left_side: bool,
+    wrap_width_mm: Option<f64>,
+    max_lines: Option<usize>,
+) -> Result<PreparedStampText> {
+    let placed = position_side_image_label_positioned(
+        settings,
+        frame,
+        page,
+        left_side,
+        wrap_width_mm,
+        max_lines,
+    )?;
+    Ok(PreparedStampText {
+        font: placed.measured.font,
+        size_pt: placed.measured.size_pt,
+        colour: placed.colour,
+        lines: placed.lines,
+    })
+}
+
+/// Positions per-stamp inside (`above`/`below`) and outside (`left`/`right`) labels
+/// on a stamp box that has no embedded image (`STAMP_ADD`).
+pub(crate) fn prepare_box_labels(
+    box_bounds: Bounds,
+    labels: &StampImageLabels,
+    inner_inset_mm: f64,
+    page: &PageLayout,
+) -> Result<Vec<super::stamp_text::PositionedStampText>> {
+    let inset = inner_inset_mm.max(0.7);
+    let inner_area = box_bounds.inset(inset, inset).unwrap_or(box_bounds);
+    let mut out = Vec::new();
+    if let Some(above_settings) = labels.above.as_ref() {
+        let measured = MeasuredText::new(
+            &above_settings.font,
+            above_settings.size_pt,
+            &above_settings.text,
+        )
+        .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
+        let h = measured.ascent_mm
+            + measured.descent_mm
+            + measured.lines.len().saturating_sub(1) as f64 * measured.line_advance_mm;
+        let slot = Bounds {
+            left: inner_area.left,
+            right: inner_area.right,
+            top: inner_area.top,
+            bottom: (inner_area.top - h).max(inner_area.bottom),
+        };
+        out.push(position_image_label_positioned(above_settings, slot, page)?);
+    }
+    if let Some(below_settings) = labels.below.as_ref() {
+        let measured = MeasuredText::new(
+            &below_settings.font,
+            below_settings.size_pt,
+            &below_settings.text,
+        )
+        .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
+        let h = measured.ascent_mm
+            + measured.descent_mm
+            + measured.lines.len().saturating_sub(1) as f64 * measured.line_advance_mm;
+        let slot = Bounds {
+            left: inner_area.left,
+            right: inner_area.right,
+            bottom: inner_area.bottom,
+            top: (inner_area.bottom + h).min(inner_area.top),
+        };
+        out.push(position_image_label_positioned(below_settings, slot, page)?);
+    }
+    if let Some(left_settings) = labels.left.as_ref() {
+        out.push(position_side_image_label_positioned(
+            left_settings,
+            box_bounds,
+            page,
+            true,
+            labels.wrap_width_mm,
+            labels.max_lines,
+        )?);
+    }
+    if let Some(right_settings) = labels.right.as_ref() {
+        out.push(position_side_image_label_positioned(
+            right_settings,
+            box_bounds,
+            page,
+            false,
+            labels.wrap_width_mm,
+            labels.max_lines,
+        )?);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1158,6 +1325,164 @@ mod tests {
         // Image must stay strictly between the above and below labels without overlap
         assert!(prepared.image_bounds.top < settings.box_bounds.top - 2.0);
         assert!(prepared.image_bounds.bottom > settings.box_bounds.bottom + 2.0);
+        Ok(())
+    }
+
+    #[test]
+    fn side_image_label_wraps_to_width_and_caps_max_lines() -> Result<()> {
+        let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let path = temporary.path().join("stamp_wrap.png");
+        image::RgbImage::from_pixel(100, 80, image::Rgb([40, 80, 120]))
+            .save(&path)
+            .map_err(|error| error.to_string())?;
+        let settings = StampImageSettings {
+            image_path: path,
+            box_bounds: Bounds {
+                left: 80.0,
+                bottom: 100.0,
+                right: 120.0,
+                top: 135.0,
+            },
+            image_scale_pt_per_pixel: mm_to_points(0.1),
+            options: StampImageOptions::default(),
+            image_padding_horizontal_mm: 0.0,
+            image_padding_vertical_mm: 0.0,
+            text_gap_mm: 0.0,
+            heading: None,
+            caption: None,
+            labels: Some(StampImageLabels {
+                left: Some(StampSideLabelSettings::new(
+                    "Perf 14 x 13.5 comb perforation phosphor bands",
+                    "HN",
+                    Some(5.0),
+                    NamedColour::parse("black")?,
+                )),
+                right: Some(StampSideLabelSettings::new(
+                    "Watermark Crown CA multiple sideways inverted",
+                    "HN",
+                    Some(5.0),
+                    NamedColour::parse("black")?,
+                )),
+                wrap_width_mm: Some(12.0),
+                max_lines: Some(2),
+                ..StampImageLabels::default()
+            }),
+        };
+
+        let prepared = settings.prepare(&page_layout()?)?;
+        assert_eq!(prepared.labels.len(), 2);
+        for label in &prepared.labels {
+            assert_eq!(label.lines.len(), 2, "side label should cap at max_lines=2");
+            for line in &label.lines {
+                assert!(
+                    line.width_mm <= 12.0 + 1e-6,
+                    "wrapped line width {} exceeded 12.0 mm",
+                    line.width_mm
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prepare_box_labels_positions_all_four_labels_without_image() -> Result<()> {
+        let box_bounds = Bounds {
+            left: 80.0,
+            bottom: 100.0,
+            right: 120.0,
+            top: 135.0,
+        };
+        let labels = StampImageLabels {
+            above: Some(StampTextSettings::new(
+                "Top Note",
+                "HN",
+                6.0,
+                NamedColour::parse("black")?,
+            )),
+            below: Some(StampTextSettings::new(
+                "Bottom Note",
+                "HN",
+                6.0,
+                NamedColour::parse("black")?,
+            )),
+            left: Some(StampSideLabelSettings::new(
+                "Perf 14",
+                "HN",
+                Some(4.0),
+                NamedColour::parse("black")?,
+            )),
+            right: Some(StampSideLabelSettings::new(
+                "Wmk Crown",
+                "HN",
+                Some(4.0),
+                NamedColour::parse("black")?,
+            )),
+            wrap_width_mm: Some(15.0),
+            max_lines: Some(2),
+            ..StampImageLabels::default()
+        };
+        let positioned = prepare_box_labels(box_bounds, &labels, 1.5, &page_layout()?)?;
+        assert_eq!(positioned.len(), 4);
+        // Above label sits below inner top edge; below label sits above inner bottom edge
+        assert!(positioned[0].bounds.top <= box_bounds.top - 1.5 + 1e-4);
+        assert!(positioned[1].bounds.bottom >= box_bounds.bottom + 1.5 - 1e-4);
+        assert!(positioned[2].bounds.right <= box_bounds.left);
+        assert!(positioned[3].bounds.left >= box_bounds.right);
+        Ok(())
+    }
+
+    #[test]
+    fn fit_aspect_ratio_with_image_padding_and_inner_border_leaves_room_for_labels() -> Result<()> {
+        let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let path = temporary.path().join("sg1104.png");
+        image::RgbImage::from_pixel(200, 140, image::Rgb([40, 80, 120]))
+            .save(&path)
+            .map_err(|error| error.to_string())?;
+        let settings = StampImageSettings {
+            image_path: path,
+            box_bounds: Bounds {
+                left: 80.0,
+                bottom: 100.0,
+                right: 123.0,
+                top: 132.0,
+            },
+            image_scale_pt_per_pixel: 1.0,
+            options: StampImageOptions {
+                padding_unit: ImagePaddingUnit::Millimetres,
+                padding_horizontal: 4.4,
+                padding_vertical: 5.4,
+                stretch_small: false,
+                aspect_ratio: ImageAspectRatio::Fit,
+                grayscale: false,
+                visible: true,
+            },
+            image_padding_horizontal_mm: 0.0,
+            image_padding_vertical_mm: 0.0,
+            text_gap_mm: 0.0,
+            heading: None,
+            caption: None,
+            labels: Some(StampImageLabels {
+                above: Some(StampTextSettings::new(
+                    "neat stuff",
+                    "TS",
+                    10.0,
+                    NamedColour::parse("black")?,
+                )),
+                below: Some(StampTextSettings::new(
+                    "Inssue in the past",
+                    "TS",
+                    10.0,
+                    NamedColour::parse("black")?,
+                )),
+                inner_border_inset_mm: 1.65,
+                ..StampImageLabels::default()
+            }),
+        };
+        let prepared = settings.prepare(&page_layout()?)?;
+        assert_eq!(prepared.labels.len(), 2);
+        // Labels sit cleanly inside the inner border inset (1.65 mm) and outside the image
+        assert!(prepared.image_bounds.top <= settings.box_bounds.top - 5.4 + 1e-4);
+        assert!(prepared.image_bounds.bottom >= settings.box_bounds.bottom + 5.4 - 1e-4);
         Ok(())
     }
 }

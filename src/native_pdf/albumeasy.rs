@@ -695,6 +695,16 @@ pub fn convert_txt_to_stampalbum(
                 }
                 continue;
             }
+            if trimmed_raw.starts_with("# STAMP_DIAG")
+                || trimmed_raw.starts_with("# PAGE_FIT")
+                || trimmed_raw.starts_with("# ROW_META")
+                || trimmed_raw.starts_with("# HEADER_HEIGHT")
+                || trimmed_raw.starts_with("# ROW_HEIGHT")
+                || trimmed_raw.starts_with("# HEADING_DIAG")
+                || trimmed_raw.starts_with("###")
+            {
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+            }
             if is_legacy_comment_line(raw, auto_banner_lines[index]) {
                 legacy_block.push((index + 1, raw.trim_end().to_string()));
             } else {
@@ -758,15 +768,23 @@ pub fn convert_txt_to_stampalbum(
             if let Some((native_name, upgraded)) =
                 upgrade_command_to_native(&cmd_name, trimmed_upper, raw)
             {
+                let final_upgraded = if active_style
+                    .as_ref()
+                    .is_some_and(StampNativeStyle::wants_no_frame)
+                {
+                    append_no_frame_if_needed(&upgraded)
+                } else {
+                    upgraded
+                };
                 let line_no = index + 1;
                 changes.push(ConversionChange {
                     line: line_no,
                     kind: "upgraded_to_native".to_string(),
                     before: Some(raw.trim_end().to_string()),
-                    after: upgraded.clone(),
+                    after: final_upgraded.clone(),
                     note: format!("Upgraded {cmd_name} -> {native_name}"),
                 });
-                lines.push(upgraded);
+                lines.push(final_upgraded);
             } else if active_style
                 .as_ref()
                 .is_some_and(StampNativeStyle::wants_no_frame)
@@ -924,6 +942,7 @@ fn supported(name: &str) -> bool {
             | "COLOUR_STAMP_BACKGROUND"
             | "NATIVE_STAMP_BACKGROUND"
             | "STAMP_BOXES_SIZE_ADJUST"
+            | "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA"
             | "STAMP_BORDER_STYLE"
             | "NATIVE_STAMP_BORDER_STYLE"
             | "STAMP_INNER_BORDER"
@@ -1611,6 +1630,13 @@ fn flush_with_gap(
     })?;
     for (item, placed) in row.items.into_iter().zip(layout.items) {
         let bounds = placed.frame;
+        let inner_edge_inset = item
+            .inner_border
+            .and_then(|inner| inner.inner_edge_inset_mm(row.border));
+        let mut item_labels = item.labels;
+        if let (Some(edge), Some(labels)) = (inner_edge_inset, item_labels.as_mut()) {
+            labels.inner_border_inset_mm = edge + 0.4;
+        }
         if let Some(image_path) = item.image {
             let image_bounds = Bounds {
                 left: bounds.left + item.image_horizontal_offset_mm,
@@ -1618,18 +1644,46 @@ fn flush_with_gap(
                 bottom: bounds.bottom - item.image_vertical_offset_mm,
                 top: bounds.top - item.image_vertical_offset_mm,
             };
+            let has_inside_labels = item_labels
+                .as_ref()
+                .is_some_and(|l| l.above.is_some() || l.below.is_some());
+            let (extra_pad_h, extra_pad_v) = if let (Some(edge), true) =
+                (inner_edge_inset, has_inside_labels)
+            {
+                let (opt_h, opt_v) = match item.options.padding_unit {
+                    ImagePaddingUnit::Millimetres => (
+                        item.options.padding_horizontal,
+                        item.options.padding_vertical,
+                    ),
+                    ImagePaddingUnit::Percent => (
+                        (image_bounds.right - image_bounds.left) * item.options.padding_horizontal
+                            / 100.0,
+                        (image_bounds.top - image_bounds.bottom) * item.options.padding_vertical
+                            / 100.0,
+                    ),
+                };
+                let target = edge + 0.4;
+                ((target - opt_h).max(0.0), (target - opt_v).max(0.0))
+            } else {
+                (0.0, 0.0)
+            };
             page.images.push(StampImageSettings {
                 image_path,
                 box_bounds: image_bounds,
                 image_scale_pt_per_pixel: 1.0,
                 options: item.options,
-                image_padding_horizontal_mm: 0.0,
-                image_padding_vertical_mm: 0.0,
+                image_padding_horizontal_mm: extra_pad_h,
+                image_padding_vertical_mm: extra_pad_v,
                 text_gap_mm: 0.0,
                 heading: None,
                 caption: None,
-                labels: item.labels,
+                labels: item_labels,
             });
+        } else if let Some(labels) = item_labels {
+            let box_inset = inner_edge_inset.map(|edge| edge + 0.4).unwrap_or(0.7);
+            let positioned =
+                super::stamp_image::prepare_box_labels(bounds, &labels, box_inset, &page.layout)?;
+            page.text.extend(positioned);
         }
         if item.frame && row.border > 0.0 {
             if item.outer_style.uses_legacy_rectangle() {
@@ -1821,6 +1875,19 @@ fn build_or_render_with_config(
     output: Option<&Path>,
     native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
 ) -> Result<usize> {
+    let (settings, pages) = build_pages_with_config(source, assets, native_cfg)?;
+    let count = pages.len();
+    if let Some(output_path) = output {
+        write_imported_album_pdf(&settings, pages, output_path)?;
+    }
+    Ok(count)
+}
+
+fn build_pages_with_config(
+    source: &str,
+    assets: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<(PageSettings, Vec<ImportedPdfPage>)> {
     let commands = input_commands(source)?;
     let mut size = None;
     let mut margins = None;
@@ -2203,6 +2270,7 @@ fn build_or_render_with_config(
     }
     let stamp_text_policy: Option<&StampTextPolicy> =
         native_cfg.and_then(|ncfg| ncfg.config.stamp_text.as_ref());
+    let side_label_cfg = native_cfg.and_then(|ncfg| ncfg.config.stamp_image_side_labels);
     let generation_date = settings.capture_generation_date();
     let total = commands
         .iter()
@@ -2481,6 +2549,10 @@ fn build_or_render_with_config(
                 "STAMP_BOXES_SIZE_ADJUST" => {
                     count(c, 1, 1)?;
                     adjust = n(c, 0)?;
+                }
+                "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA" => {
+                    count(c, 1, 1)?;
+                    adjust += n(c, 0)?;
                 }
                 "STAMP_BORDER_STYLE"
                 | "NATIVE_STAMP_BORDER_STYLE"
@@ -2831,51 +2903,78 @@ fn build_or_render_with_config(
                 "NATIVE_STAMP_IMAGE_POLICY" => {
                     count(c, 7, 7)?;
                     let padding_unit = match c.args[0].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.padding_unit,
                         "MM" => ImagePaddingUnit::Millimetres,
                         "PERCENT" => ImagePaddingUnit::Percent,
                         _ => {
                             return Err(
-                                "NATIVE_STAMP_IMAGE_POLICY unit must be MM or PERCENT".into()
+                                "NATIVE_STAMP_IMAGE_POLICY unit must be MM, PERCENT, or INHERIT"
+                                    .into(),
                             );
                         }
                     };
-                    let padding_horizontal = n(c, 1)?;
-                    let padding_vertical = n(c, 2)?;
+                    let padding_horizontal = if c.args[1].value.eq_ignore_ascii_case("INHERIT") {
+                        options.padding_horizontal
+                    } else {
+                        let val = n(c, 1)?;
+                        if val < 0.0 {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY horizontal padding must be >= 0".into(),
+                            );
+                        }
+                        val
+                    };
+                    let padding_vertical = if c.args[2].value.eq_ignore_ascii_case("INHERIT") {
+                        options.padding_vertical
+                    } else {
+                        let val = n(c, 2)?;
+                        if val < 0.0 {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY vertical padding must be >= 0".into()
+                            );
+                        }
+                        val
+                    };
                     let stretch_small = match c.args[3].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.stretch_small,
                         "STRETCH_SMALL" => true,
                         "NO_STRETCH" => false,
                         _ => {
                             return Err(
-                                "NATIVE_STAMP_IMAGE_POLICY stretch must be STRETCH_SMALL or NO_STRETCH"
+                                "NATIVE_STAMP_IMAGE_POLICY stretch must be STRETCH_SMALL, NO_STRETCH, or INHERIT"
                                     .into(),
                             );
                         }
                     };
                     let aspect_ratio = match c.args[4].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.aspect_ratio,
                         "PRESERVE" => ImageAspectRatio::Preserve,
                         "FIT" => ImageAspectRatio::Fit,
                         _ => {
                             return Err(
-                                "NATIVE_STAMP_IMAGE_POLICY aspect must be PRESERVE or FIT".into()
+                                "NATIVE_STAMP_IMAGE_POLICY aspect must be PRESERVE, FIT, or INHERIT"
+                                    .into(),
                             );
                         }
                     };
                     let grayscale = match c.args[5].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.grayscale,
                         "GRAYSCALE" => true,
                         "COLOUR" | "COLOR" => false,
                         _ => {
                             return Err(
-                                "NATIVE_STAMP_IMAGE_POLICY colour mode must be COLOUR or GRAYSCALE"
+                                "NATIVE_STAMP_IMAGE_POLICY colour mode must be COLOUR, GRAYSCALE, or INHERIT"
                                     .into(),
                             );
                         }
                     };
                     let visible = match c.args[6].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.visible,
                         "VISIBLE" => true,
                         "HIDDEN" => false,
                         _ => {
                             return Err(
-                                "NATIVE_STAMP_IMAGE_POLICY visibility must be VISIBLE or HIDDEN"
+                                "NATIVE_STAMP_IMAGE_POLICY visibility must be VISIBLE, HIDDEN, or INHERIT"
                                     .into(),
                             );
                         }
@@ -2935,7 +3034,14 @@ fn build_or_render_with_config(
                     let has_wrap = matches!(c.args.len(), 6 | 7);
                     let colour_idx = if has_size { 2 } else { 1 };
                     let font = c.args[0].value.clone();
-                    let size = if has_size { Some(n(c, 1)?) } else { Some(3.5) };
+                    let default_size = side_label_cfg
+                        .map(|cfg| cfg.default_font_size_pt)
+                        .unwrap_or(3.5);
+                    let size = if has_size {
+                        Some(n(c, 1)?)
+                    } else {
+                        Some(default_size)
+                    };
                     let colour = NamedColour::parse(&c.args[colour_idx].value)?;
                     let (wrap_width_mm, max_lines, left_idx, right_idx) = if has_wrap {
                         let w = n(c, colour_idx + 1)?;
@@ -2947,7 +3053,12 @@ fn build_or_render_with_config(
                             colour_idx + 4,
                         )
                     } else {
-                        (None, None, colour_idx + 1, colour_idx + 2)
+                        (
+                            side_label_cfg.map(|cfg| cfg.default_wrap_width_mm),
+                            side_label_cfg.map(|cfg| cfg.default_max_lines),
+                            colour_idx + 1,
+                            colour_idx + 2,
+                        )
                     };
                     let left_txt = text(c, left_idx)?;
                     let right_txt = text(c, right_idx)?;
@@ -3217,11 +3328,7 @@ fn build_or_render_with_config(
         &mut top,
         page_settings.spacing().vertical_mm(),
     )?;
-    let count = pages.len();
-    if let Some(output_path) = output {
-        write_imported_album_pdf(&settings, pages, output_path)?;
-    }
-    Ok(count)
+    Ok((settings, pages))
 }
 
 #[cfg(test)]
@@ -3671,7 +3778,7 @@ STAMP_ADD (25 30 "1c" "A" "B" "C")
              ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n\
              ALBUM_PAGES_SPACING (4.0 4.0)\n\
              PAGE_START\n\
-             ROW_START_JS (HN 7 0.1)\n\
+             ROW_START_ES (HN 7 0.1)\n\
              {marker_line}\n\
              STAMP_ADD (25 30 \"1d\" \"Queen Victoria\" \"1856\" \"SG 15\")\n\
              STAMP_ADD (25 30 \"2d\" \"Next Stamp\" \"1856\" \"SG 16\")\n"
@@ -3799,6 +3906,103 @@ STAMP_HEADING_VA (HB 9 "Scott 1064")
                 .map_err(|e| e.to_string())?
                 .starts_with(b"%PDF-")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn native_stamp_box_size_adjust_delta_adds_relative_to_global_adjust_and_restores() -> Result<()>
+    {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let source = r#"STAMPALBUM 1
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12.0 12.0 12.0 12.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
+STAMP_BOXES_SIZE_ADJUST (2.0)
+NATIVE_PAGE_START
+ROW_START_ES (HN 6 0.2)
+NATIVE_STAMP_SETTINGS_SAVE
+NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (4.0)
+STAMP_ADD (30.0 20.0 "1" "Enlarged stamp" "" "")
+NATIVE_STAMP_SETTINGS_RESTORE
+STAMP_ADD (30.0 20.0 "2" "Normal stamp" "" "")
+"#;
+        let (_, pages) = build_pages_with_config(source, dir.path(), None)?;
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].frames.len(), 2);
+        let (first_bounds, _, _) = pages[0].frames[0];
+        let (second_bounds, _, _) = pages[0].frames[1];
+        // First stamp: 30 + 2 (global) + 4 (delta) = 36 mm wide, 20 + 2 + 4 = 26 mm tall
+        assert!(((first_bounds.right - first_bounds.left) - 36.0).abs() < 0.01);
+        assert!(((first_bounds.top - first_bounds.bottom) - 26.0).abs() < 0.01);
+        // Second stamp restored to global adjust: 30 + 2 = 32 mm wide, 20 + 2 = 22 mm tall
+        assert!(((second_bounds.right - second_bounds.left) - 32.0).abs() < 0.01);
+        assert!(((second_bounds.top - second_bounds.bottom) - 22.0).abs() < 0.01);
+        Ok(())
+    }
+
+    #[test]
+    fn native_stamp_image_policy_inherit_preserves_album_padding_and_grayscale() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let img = dir.path().join("stamp.png");
+        image::RgbImage::from_pixel(60, 40, image::Rgb([100, 140, 180]))
+            .save(&img)
+            .map_err(|e| e.to_string())?;
+        let source = r#"STAMPALBUM 1
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12.0 12.0 12.0 12.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
+ALBUM_STAMP_IMG_NEW_SETTING (3.0 3.0 true)
+ALBUM_STAMP_IMG_ASPECT_RATIO (true)
+ALBUM_STAMP_IMG_GREYSCALE_ON
+NATIVE_PAGE_START
+ROW_START_ES (HN 6 0.2)
+NATIVE_STAMP_SETTINGS_SAVE
+NATIVE_STAMP_IMAGE_POLICY (INHERIT INHERIT INHERIT NO_STRETCH INHERIT INHERIT INHERIT)
+STAMP_ADD_IMG (36.0 28.0 "stamp.png" "25c" "" "")
+NATIVE_STAMP_SETTINGS_RESTORE
+"#;
+        let (_, pages) = build_pages_with_config(source, dir.path(), None)?;
+        assert_eq!(pages[0].images.len(), 1);
+        let opts = pages[0].images[0].options;
+        assert_eq!(opts.padding_unit, ImagePaddingUnit::Millimetres);
+        assert!((opts.padding_horizontal - 3.0).abs() < 0.01);
+        assert!((opts.padding_vertical - 3.0).abs() < 0.01);
+        assert!(!opts.stretch_small, "explicit NO_STRETCH must take effect");
+        assert_eq!(opts.aspect_ratio, ImageAspectRatio::Preserve);
+        assert!(
+            opts.grayscale,
+            "album GREYSCALE_ON must be preserved via INHERIT"
+        );
+        assert!(opts.visible);
+        Ok(())
+    }
+
+    #[test]
+    fn imageless_stamp_add_renders_inside_and_side_labels() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let pdf_out = dir.path().join("imageless_labels.pdf");
+        let source = r#"STAMPALBUM 1
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12.0 12.0 12.0 12.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
+NATIVE_PAGE_START
+ROW_START_ES (HN 6 0.2)
+STAMP_ADD (40.0 32.0 "25c" "No image yet" "" "")
+NATIVE_STAMP_IMAGE_LABEL (HN 7.0 black "Top Inside" "Bottom Inside")
+NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 4.0 black 14 2 "Perf 14 x 13.5 comb perforation" "Wmk Crown")
+"#;
+        let (_, pages) = build_pages_with_config(source, dir.path(), None)?;
+        let texts: Vec<String> = pages[0]
+            .text
+            .iter()
+            .flat_map(|t| t.lines.iter().map(|l| l.text.clone()))
+            .collect();
+        assert!(texts.iter().any(|t| t.contains("Top Inside")));
+        assert!(texts.iter().any(|t| t.contains("Bottom Inside")));
+        assert!(texts.iter().any(|t| t.contains("Perf 14")));
+        assert!(texts.iter().any(|t| t.contains("Wmk Crown")));
+        let pages = render(source, dir.path(), &pdf_out)?;
+        assert_eq!(pages, 1);
         Ok(())
     }
 }

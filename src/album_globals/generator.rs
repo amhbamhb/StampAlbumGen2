@@ -1938,6 +1938,13 @@ where
             - pages_spacing_h
             - (border_outer + border_inner1 + border_inner2 + border_spacing);
 
+        let style_box_delta = |s: &Stamp| -> f64 {
+            s.attrs
+                .get("native_style_json")
+                .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j).max(0.0))
+                .unwrap_or(0.0)
+        };
+
         let partition_into_rows = |stamps: &[Stamp], cfg: &crate::config::Config| -> (Vec<Vec<Stamp>>, bool) {
             let mut rows: Vec<Vec<Stamp>> = Vec::new();
             let mut cur_row: Vec<Stamp> = Vec::new();
@@ -1947,14 +1954,16 @@ where
                     .iter()
                     .map(|s| {
                         let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
-                        let emit_w = est_w + extra_width_mm + stamp_box_adjust;
-                        let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                        let delta = style_box_delta(s);
+                        let emit_w = est_w + extra_width_mm + stamp_box_adjust + delta;
+                        let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                         let content_w = stamp_content_width(s, cfg, emit_w, emit_h);
                         content_w.max(emit_w) + margin
                     })
                     .sum();
-                let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust;
-                let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                let delta = style_box_delta(stamp);
+                let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust + delta;
+                let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                 let content_w = stamp_content_width(stamp, cfg, emit_w, emit_h);
                 let new_stamp_footprint = content_w.max(emit_w);
                 let new_stamp_total = new_stamp_footprint + margin;
@@ -1975,8 +1984,9 @@ where
             for r in &rows {
                 let mut rw = 0.0;
                 for s in r {
-                    let emit_w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust;
-                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                    let delta = style_box_delta(s);
+                    let emit_w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust + delta;
+                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                     let cw = stamp_content_width(s, cfg, emit_w, emit_h);
                     rw += cw.max(emit_w) + margin;
                 }
@@ -1998,8 +2008,9 @@ where
             for (idx, r) in rows.iter().enumerate() {
                 let mut max_rh = 0.0f64;
                 for s in r {
-                    let w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust;
-                    let h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                    let delta = style_box_delta(s);
+                    let w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust + delta;
+                    let h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                     max_rh = max_rh.max(stamp_content_height(s, cfg, w, h));
                 }
                 let gap = if idx > 0 { cfg.series_row_gap_mm.unwrap_or(0.0).max(0.0) as f64 } else { 0.0 };
@@ -2522,8 +2533,9 @@ where
                 let stamp_box_adjust_row = config.stamp_box_adjust.unwrap_or(0.0) as f64;
                 for s in stamps_in_row.iter() {
                     let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
-                    let emit_w = est_w + extra_width_mm + stamp_box_adjust_row;
-                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust_row;
+                    let delta = style_box_delta(s);
+                    let emit_w = est_w + extra_width_mm + stamp_box_adjust_row + delta;
+                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust_row + delta;
                     let content_w = stamp_content_width(s, &config, emit_w, emit_h);
                     row_w += content_w.max(emit_w) + margin;
                 }

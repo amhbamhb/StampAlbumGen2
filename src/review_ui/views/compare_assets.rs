@@ -242,18 +242,20 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                     <span class='stampStylePreviewHint'>Approximate Native PDF appearance</span>
                 </div>
                 <div id='stampStylePreviewStage' class='stampStylePreviewStage'>
-                    <div id='stampStylePrevAbove' class='stampStylePrevLabel stampStylePrevAbove'></div>
+                    <div id='stampStylePrevHeading' class='stampStylePrevHeading'></div>
                     <div class='stampStylePrevMiddle'>
                         <div id='stampStylePrevLeft' class='stampStylePrevSideLabel stampStylePrevLeft'></div>
                         <div id='stampStylePrevBox' class='stampStylePrevBox'>
                             <div id='stampStylePrevInner' class='stampStylePrevInner'>
+                                <div id='stampStylePrevAbove' class='stampStylePrevLabel stampStylePrevAbove'></div>
                                 <img id='stampStylePrevImg' class='stampStylePrevImg' alt='Stamp preview' />
                                 <div id='stampStylePrevNoImg' class='stampStylePrevNoImg'>Blank Mount Box</div>
+                                <div id='stampStylePrevBelow' class='stampStylePrevLabel stampStylePrevBelow'></div>
                             </div>
                         </div>
                         <div id='stampStylePrevRight' class='stampStylePrevSideLabel stampStylePrevRight'></div>
                     </div>
-                    <div id='stampStylePrevBelow' class='stampStylePrevLabel stampStylePrevBelow'></div>
+                    <div id='stampStylePrevCaption' class='stampStylePrevCaption'></div>
                 </div>
                 <div id='stampStyleModalSummaryPills' class='stampStyleModalSummaryPills'></div>
                 <div class='stampStyleQuickActions'>
@@ -262,7 +264,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                     <button type='button' class='warn' onclick='resetStampStyleForm()' title='Clear all per-stamp overrides so this stamp inherits your album defaults'>Reset to Defaults</button>
                 </div>
                 <p class='stampStyleStorageNote'>
-                    Saved directly to this country&apos;s SQLite database (<code>stamps.native_style_json</code>) and emitted automatically when generating <code>.stampalbum</code> / Native PDF. Classic AlbumEasy <code>.txt</code> files remain 100% compatible.
+                    <strong>Native PDF feature only:</strong> Saved to this country&apos;s SQLite database (<code>stamps.native_style_json</code>) and applied automatically when generating <code>.stampalbum</code> / <strong>Native PDF</strong> albums. Classic AlbumEasy does not support these per-stamp styling options &mdash; in <code>.txt</code> exports they are written only as comments that AlbumEasy safely ignores (so <code>.txt</code> files still open without errors, but custom per-stamp styles only render in <strong>Native PDF</strong>).
                 </p>
             </div>
 
@@ -369,7 +371,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                                 <span>Box Size Adjust (mm)</span>
                                 <input id='ssBoxSizeAdjust' type='number' step='0.5' placeholder='Inherit (e.g. -2.0 or 2.0)' oninput='onStampStyleFieldInput()' />
                             </label>
-                            <div class='ssInlineHelp'>Positive values enlarge the stamp mount box; negative values tighten it around this stamp.</div>
+                            <div class='ssInlineHelp'>Adds or subtracts mm relative to your album&apos;s default stamp box size (positive enlarges; negative tightens).</div>
                         </div>
                     </div>
                 </div>
@@ -461,7 +463,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                             </label>
                             <label class='ssField'>
                                 <span>Size (pt)</span>
-                                <input id='ssLabelLRSize' type='number' step='0.5' min='3' max='24' placeholder='5.0' oninput='onStampStyleFieldInput()' />
+                                <input id='ssLabelLRSize' type='number' step='0.5' min='3' max='24' placeholder='3.5' oninput='onStampStyleFieldInput()' />
                             </label>
                             <label class='ssField'>
                                 <span>Color</span>

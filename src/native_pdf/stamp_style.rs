@@ -5,8 +5,9 @@ use super::colour::NamedColour;
 use serde::{Deserialize, Serialize};
 
 /// Comment marker emitted into `.txt` immediately before a styled stamp so `.txt`
-/// remains 100% compatible with legacy AlbumEasy while `.stampalbum` conversion
-/// expands it into native `NATIVE_STAMP_*` commands.
+/// remains parseable by classic AlbumEasy (which safely ignores `#` comments) while
+/// `.stampalbum` conversion expands it into Native PDF `NATIVE_STAMP_*` commands.
+/// Per-stamp styling is a Native PDF (`.stampalbum`) feature only.
 pub const NATIVE_STAMP_STYLE_MARKER: &str = "# NATIVE_STAMP_STYLE ";
 
 /// Valid Native PDF border styles accepted by `InnerBorderStyle::parse`.
@@ -21,6 +22,15 @@ pub const VALID_FOOTER_TEXT_ALIGNS: &[&str] =
 pub const VALID_FONT_TOKENS: &[&str] = &[
     "HN", "HB", "HI", "HS", "TN", "TB", "TI", "TS", "CN", "CB", "CI", "CS",
 ];
+
+/// Extract the per-stamp `box_size_adjust_mm` delta from a raw `native_style_json`
+/// string, returning `0.0` when absent or invalid.
+pub fn box_size_adjust_from_json(raw: &str) -> f64 {
+    StampNativeStyle::from_json_str(raw)
+        .and_then(|s| s.box_size_adjust_mm)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0)
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct StampLabelStyle {
@@ -377,7 +387,8 @@ impl StampNativeStyle {
         if let Some(bg) = valid_color_or_none(&s.background_color) {
             lines.push(format!("NATIVE_STAMP_BACKGROUND ({bg})"));
         }
-        if let Some(bc) = valid_color_or_none(&s.border_color) {
+        let outer_border_color = valid_color_or_none(&s.border_color);
+        if let Some(bc) = outer_border_color {
             lines.push(format!("COLOR_STAMP_BORDER ({bc})"));
         }
         if !s.border_style.is_empty() {
@@ -393,12 +404,12 @@ impl StampNativeStyle {
                     s.inner_border_style
                 ));
             }
-            if let Some(ic) = valid_color_or_none(&s.inner_border_color) {
+            if let Some(ic) = valid_color_or_none(&s.inner_border_color).or(outer_border_color) {
                 lines.push(format!("COLOR_STAMP_INNER_BORDER ({ic})"));
             }
         }
         if let Some(adj) = s.box_size_adjust_mm {
-            lines.push(format!("STAMP_BOXES_SIZE_ADJUST ({adj:.2})"));
+            lines.push(format!("NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA ({adj:.2})"));
         }
         if let Some(pad) = s.heading_padding_mm {
             lines.push(format!("NATIVE_STAMP_HEADING_PADDING ({pad:.2})"));
@@ -413,36 +424,41 @@ impl StampNativeStyle {
             lines.push(format!("NATIVE_STAMP_FOOTER_TEXT_PAD ({pad:.2})"));
         }
         if s.has_image_policy_override() {
-            let unit = if s.padding_unit == "PERCENT" {
-                "PERCENT"
-            } else {
-                "MM"
+            // Only override fields explicitly chosen on this stamp; emit INHERIT for
+            // every other slot so album defaults (padding, aspect ratio, grayscale, etc.)
+            // are preserved intact.
+            let unit =
+                if (s.padding_h.is_some() || s.padding_v.is_some()) && !s.padding_unit.is_empty() {
+                    s.padding_unit.as_str()
+                } else {
+                    "INHERIT"
+                };
+            let ph = s
+                .padding_h
+                .map(|v| format!("{v:.2}"))
+                .unwrap_or_else(|| "INHERIT".to_string());
+            let pv = s
+                .padding_v
+                .map(|v| format!("{v:.2}"))
+                .unwrap_or_else(|| "INHERIT".to_string());
+            let stretch = match s.stretch_small {
+                Some(true) => "STRETCH_SMALL",
+                Some(false) => "NO_STRETCH",
+                None => "INHERIT",
             };
-            let default_pad = if unit == "PERCENT" { 0.0 } else { 0.7 };
-            let ph = s.padding_h.unwrap_or(default_pad);
-            let pv = s.padding_v.unwrap_or(if s.padding_h.is_some() {
-                ph
+            let aspect = if !s.aspect_ratio.is_empty() {
+                s.aspect_ratio.as_str()
             } else {
-                default_pad
-            });
-            let stretch = if s.stretch_small.unwrap_or(false) {
-                "STRETCH_SMALL"
-            } else {
-                "NO_STRETCH"
+                "INHERIT"
             };
-            let aspect = if s.aspect_ratio == "FIT" {
-                "FIT"
-            } else {
-                "PRESERVE"
+            let colour_mode = match s.grayscale {
+                Some(true) => "GRAYSCALE",
+                Some(false) => "COLOUR",
+                None => "INHERIT",
             };
-            let colour_mode = if s.grayscale.unwrap_or(false) {
-                "GRAYSCALE"
-            } else {
-                "COLOUR"
-            };
-            let visibility = if s.hide_image { "HIDDEN" } else { "VISIBLE" };
+            let visibility = if s.hide_image { "HIDDEN" } else { "INHERIT" };
             lines.push(format!(
-                "NATIVE_STAMP_IMAGE_POLICY ({unit} {ph:.2} {pv:.2} {stretch} {aspect} {colour_mode} {visibility})"
+                "NATIVE_STAMP_IMAGE_POLICY ({unit} {ph} {pv} {stretch} {aspect} {colour_mode} {visibility})"
             ));
         }
         lines
@@ -556,6 +572,56 @@ mod tests {
             pre.iter()
                 .any(|l| l == "NATIVE_STAMP_FOOTER_TEXT_ALIGN (ALIGN)")
         );
+    }
+
+    #[test]
+    fn partial_image_policy_preserves_album_defaults_via_inherit() {
+        let style = StampNativeStyle {
+            grayscale: Some(true),
+            ..Default::default()
+        };
+        let pre = style.emit_pre_commands();
+        assert!(pre.iter().any(|l| {
+            l == "NATIVE_STAMP_IMAGE_POLICY (INHERIT INHERIT INHERIT INHERIT INHERIT GRAYSCALE INHERIT)"
+        }));
+
+        let pad_only = StampNativeStyle {
+            padding_unit: "PERCENT".to_string(),
+            padding_h: Some(12.0),
+            ..Default::default()
+        };
+        let pre_pad = pad_only.emit_pre_commands();
+        assert!(pre_pad.iter().any(|l| {
+            l == "NATIVE_STAMP_IMAGE_POLICY (PERCENT 12.00 INHERIT INHERIT INHERIT INHERIT INHERIT)"
+        }));
+    }
+
+    #[test]
+    fn blank_inner_border_color_inherits_outer_border_color() {
+        let style = StampNativeStyle {
+            border_color: "darkgreen".to_string(),
+            inner_border_enabled: true,
+            ..Default::default()
+        };
+        let pre = style.emit_pre_commands();
+        assert!(
+            pre.iter()
+                .any(|l| l == "COLOR_STAMP_INNER_BORDER (darkgreen)")
+        );
+    }
+
+    #[test]
+    fn box_size_adjust_emits_relative_delta_command() {
+        let style = StampNativeStyle {
+            box_size_adjust_mm: Some(4.0),
+            ..Default::default()
+        };
+        let pre = style.emit_pre_commands();
+        assert!(
+            pre.iter()
+                .any(|l| l == "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (4.00)")
+        );
+        assert!((box_size_adjust_from_json(&style.to_json_string()) - 4.0).abs() < 1e-6);
     }
 
     #[test]
@@ -722,13 +788,13 @@ mod tests {
                     color: "#1E4A7A".to_string(),
                 },
                 label_left: StampLabelStyle {
-                    text: "L".to_string(),
+                    text: "Long left side variety note".to_string(),
                     font: font.to_string(),
                     size_pt: Some(4.5),
                     color: "navy".to_string(),
                 },
                 label_right: StampLabelStyle {
-                    text: "R".to_string(),
+                    text: "Right watermark note".to_string(),
                     font: font.to_string(),
                     size_pt: Some(4.5),
                     color: "navy".to_string(),
@@ -764,6 +830,9 @@ mod tests {
             "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)".to_string(),
             "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)".to_string(),
             "ALBUM_PAGES_SPACING (4.0 4.0)".to_string(),
+            "ALBUM_STAMP_IMG_ASPECT_RATIO (true)".to_string(),
+            "ALBUM_STAMP_IMG_NEW_SETTING (3.0 3.0 true)".to_string(),
+            "STAMP_BOXES_SIZE_ADJUST (2.0)".to_string(),
         ];
 
         // Put 2 stamps per page so rows never overflow vertically or horizontally.
