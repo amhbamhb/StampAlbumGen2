@@ -1,0 +1,160 @@
+use super::*;
+use crate::album_globals::structs::GenericAttrs;
+
+fn rich_stamp() -> Stamp {
+    let mut attrs = GenericAttrs::new();
+    for (key, value) in [
+        ("sg_number", "9"),
+        ("catalog_code", "sg"),
+        ("denomination", "5R"),
+        ("stamps_issued", "42323"),
+        (
+            "description",
+            "Portrait of Isabel II, (facing right) in dark coloured oval within oval banner with wording FRANCO SEIS CUARTOS CORREOS 1851",
+        ),
+        ("color", "rose"),
+        ("mint_condition", "2247"),
+        ("used", "280"),
+        ("colnect_name", "Queen Isabel II"),
+        ("colnect_printing", "Typography"),
+        ("colnect_format", "Stamp"),
+        ("colnect_emission", "Definitive"),
+        ("colnect_paper", "Normal paper"),
+        ("colnect_colors", "Black"),
+        ("colnect_watermark", "No Watermark"),
+        ("colnect_issued_on", "1851-01-01"),
+        ("colnect_perforation", "Imperforate"),
+    ] {
+        attrs.set(key, value);
+    }
+    Stamp {
+        attrs,
+        image_path: String::new(),
+        image_width_px: None,
+        image_height_px: None,
+        est_width_mm: Some(21.0),
+        est_height_mm: Some(26.0),
+    }
+}
+
+fn rich_config() -> crate::config::Config {
+    toml::from_str(
+        r#"
+stamp_detail_layout = "separate_rows"
+stamp_heading_size = 6.0
+text_line_height_mm = 2.6
+row_start_es_size = 6.0
+row_start_es_spacing = 0.1
+image_spacing_mm = 5.0
+[colnect]
+include_details = true
+[colnect.fields]
+description = false
+printing_type = true
+format = true
+emission = true
+paper = true
+colors = true
+watermark = true
+issued_on = true
+"#,
+    )
+    .expect("test configuration")
+}
+
+#[test]
+fn colnect_height_uses_the_exact_emitted_text_for_every_layout() {
+    let stamp = rich_stamp();
+    let mut config = rich_config();
+    for mode in ["inline", "separate_rows"] {
+        config.stamp_detail_layout = Some(mode.to_string());
+        let text = build_stamp_text(&stamp, &config, 24.0, 29.0);
+        assert_eq!(text.left, "5R");
+        assert_eq!(text.raw_stamps_issued, "42,323");
+        assert_eq!(count_albumeasy_text_lines(&text.centre), 16);
+        assert!(
+            text.centre
+                .contains("Printing type: Typography;\\nFormat: Stamp;")
+        );
+        assert!(text.centre.contains("Paper: Normal paper;"));
+        let height = stamp_content_height(&stamp, &config, 24.0, 29.0);
+        assert!(
+            height > 80.0 && height < 90.0,
+            "measured row content: {height}"
+        );
+        // Spain's 253.7mm usable area accommodates both rich rows, including
+        // repeated row-start space, the series header, and a footer buffer.
+        assert!(height * 2.0 + 18.0 + 4.0 * 3.83 + 3.0 + 2.0 + 2.2 < 253.7);
+    }
+    config.stamp_detail_layout = Some("minimal".to_string());
+    let minimal = build_stamp_text(&stamp, &config, 24.0, 29.0);
+    assert!(!minimal.centre.contains("Typography"));
+    assert!(stamp_content_height(&stamp, &config, 24.0, 29.0) < 55.0);
+}
+
+#[test]
+fn colnect_measurement_respects_hidden_fields_fonts_and_legacy_flags() {
+    let mut stamp = rich_stamp();
+    let mut config = rich_config();
+    let original = stamp_content_height(&stamp, &config, 24.0, 29.0);
+    config.include_description = Some(false);
+    config.include_color = Some(false);
+    config.include_catalog_numbers = Some(false);
+    config.include_stamps_issued = Some(false);
+    config.include_denomination = Some(false);
+    config.include_used = Some(false);
+    config.include_mint_unused = Some(false);
+    let hidden = build_stamp_text(&stamp, &config, 24.0, 29.0);
+    assert!(hidden.left.is_empty());
+    assert!(!hidden.centre.contains("Portrait"));
+    assert!(!hidden.centre.contains("rose"));
+    let compact = stamp_content_height(&stamp, &config, 24.0, 29.0);
+    assert!(compact < original);
+    for enabled in [false, true] {
+        config.stamp_heading_in_row_height = Some(enabled);
+        config.pages_vspace_in_row_height = Some(enabled);
+        assert_eq!(stamp_content_height(&stamp, &config, 24.0, 29.0), compact);
+    }
+    config.row_start_es_size = Some(16.0);
+    assert!(stamp_content_height(&stamp, &config, 24.0, 29.0) > compact);
+    stamp.attrs.set(
+        "colnect_paper",
+        &"Long metadata with several words ".repeat(30),
+    );
+    assert!(stamp_content_height(&stamp, &config, 18.0, 100.0) > original);
+}
+
+#[test]
+fn colnect_description_with_colon_wraps_first_line_evenly() {
+    let mut stamp = rich_stamp();
+    stamp.attrs.set(
+        "colnect_description",
+        "These Penny Blues were printed using the same die as the Penny Black (Die I),              but on bluish paper watermarked with a small crown. The four shades came from              two plates: Plate 3 was put to press on 27/2/1841 and finally withdrawn on              December 1849.",
+    );
+    let config: crate::config::Config = toml::from_str(
+        r#"
+stamp_detail_layout = "inline"
+[colnect]
+include_details = true
+[colnect.fields]
+description = true
+printing_type = true
+"#,
+    )
+    .expect("test configuration");
+    let text = build_stamp_text(&stamp, &config, 24.0, 29.0);
+    let max_line_len = text
+        .centre
+        .split("\\n")
+        .map(|line| line.chars().count())
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_line_len <= 40,
+        "Description containing a colon should wrap evenly instead of producing a giant first line; got max {max_line_len} chars in:
+{}",
+        text.centre
+    );
+    assert!(text.centre.contains("two plates:"));
+    assert!(text.centre.contains("Printing type: Typography"));
+}

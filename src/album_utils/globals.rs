@@ -17,22 +17,6 @@ fn cover_image_reference(path: &Path) -> Option<String> {
         .map(|name| format!("images/{}", name))
 }
 
-#[cfg(test)]
-mod cover_image_tests {
-    #[test]
-    fn cover_references_require_existing_files_and_keep_relative_paths() {
-        let dir = tempfile::tempdir().expect("cover test directory");
-        let path = dir.path().join("coat_of_arms.png");
-        assert_eq!(super::cover_image_reference(&path), None);
-        assert_eq!(super::cover_image_reference(dir.path()), None);
-        std::fs::write(&path, b"image fixture").expect("cover fixture");
-        assert_eq!(
-            super::cover_image_reference(&path),
-            Some("images/coat_of_arms.png".to_string()),
-        );
-    }
-}
-
 /// Build the standard auto-generated file metadata header shared by both
 /// AlbumEasy `.txt` and native `.stampalbum` files.
 pub fn build_album_metadata_header(album_name: &str) -> Vec<String> {
@@ -1453,3 +1437,7 @@ pub fn balance_pages(pages: &mut [Vec<usize>], heights: &[f64], usable_height: f
         i += 1;
     }
 }
+
+#[cfg(test)]
+#[path = "globals_tests.rs"]
+mod cover_image_tests;

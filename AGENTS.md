@@ -265,7 +265,7 @@ Do **not** place new user-facing documentation in the repository root unless it 
 
 ### 9. Testing
 
-- All tests live in `tests/` and in inline `#[cfg(test)]` modules.
+- **Separate Test Files (MANDATORY)**: Keep unit tests in dedicated separate files rather than inline inside production `.rs` files whenever possible (and **never** place test blocks in the middle or top of a source file). Wire unit test files at the **very bottom** of their parent module using `#[cfg(test)] mod tests;` (for `<dir>/mod.rs` or modules with a sibling directory `<module>/tests.rs`) or `#[cfg(test)] #[path = "<name>_tests.rs"] mod tests;` (for regular `<name>.rs` files). Integration tests live in `tests/`.
 - Write unit tests for new parsers and functions.
 - Do not remove or edit existing tests unless directly caused by your change.
 - Historical/manual test outputs go in `docs/testing/`.
