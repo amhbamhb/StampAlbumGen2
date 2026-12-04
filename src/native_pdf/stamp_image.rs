@@ -319,8 +319,42 @@ impl StampImageSettings {
         {
             return Err("native_pdf.stamp_image source dimensions overflow PDF coordinates".into());
         }
-        let available_width_mm = image_area.right - image_area.left;
-        let available_height_mm = image_area.top - image_area.bottom;
+        // When preserving aspect ratio with above/below image labels inside the frame,
+        // reserve vertical whitespace inside `image_area` so full-resolution stamp photos
+        // shrink cleanly to leave room for the labels without overlapping them.
+        let image_fit_area = if matches!(self.options.aspect_ratio, ImageAspectRatio::Preserve)
+            && let Some(labels) = self.labels.as_ref()
+        {
+            let measure_reserve = |opt: Option<&StampTextSettings>| -> Result<f64> {
+                let Some(settings) = opt else {
+                    return Ok(0.0);
+                };
+                let measured = MeasuredText::new(&settings.font, settings.size_pt, &settings.text)
+                    .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
+                let height_mm = measured.ascent_mm
+                    + measured.descent_mm
+                    + measured.lines.len().saturating_sub(1) as f64 * measured.line_advance_mm;
+                Ok(height_mm + STAMP_IMAGE_LABEL_GAP_MM)
+            };
+            let above_reserve = measure_reserve(labels.above.as_ref())?;
+            let below_reserve = measure_reserve(labels.below.as_ref())?;
+            let candidate_bottom = image_area.bottom + below_reserve;
+            let candidate_top = image_area.top - above_reserve;
+            if candidate_top > candidate_bottom + 1.0 {
+                Bounds {
+                    left: image_area.left,
+                    right: image_area.right,
+                    bottom: candidate_bottom,
+                    top: candidate_top,
+                }
+            } else {
+                image_area
+            }
+        } else {
+            image_area
+        };
+        let available_width_mm = image_fit_area.right - image_fit_area.left;
+        let available_height_mm = image_fit_area.top - image_fit_area.bottom;
         let image_is_small =
             natural_width_mm <= available_width_mm && natural_height_mm <= available_height_mm;
         let (image_width_mm, image_height_mm) = match self.options.aspect_ratio {
@@ -349,10 +383,10 @@ impl StampImageSettings {
             return Err("native_pdf.stamp_image cannot fit the image into its box".into());
         }
         let image_bounds = Bounds {
-            left: (image_area.left + image_area.right - image_width_mm) / 2.0,
-            right: (image_area.left + image_area.right + image_width_mm) / 2.0,
-            bottom: (image_area.bottom + image_area.top - image_height_mm) / 2.0,
-            top: (image_area.bottom + image_area.top + image_height_mm) / 2.0,
+            left: (image_fit_area.left + image_fit_area.right - image_width_mm) / 2.0,
+            right: (image_fit_area.left + image_fit_area.right + image_width_mm) / 2.0,
+            bottom: (image_fit_area.bottom + image_fit_area.top - image_height_mm) / 2.0,
+            top: (image_fit_area.bottom + image_fit_area.top + image_height_mm) / 2.0,
         };
         let heading = self
             .heading
@@ -532,7 +566,7 @@ fn position_image_label(
         text.ascent_mm + text.descent_mm + (text.lines.len() - 1) as f64 * text.line_advance_mm;
     let slot_width = slot.right - slot.left;
     let slot_height = slot.top - slot.bottom;
-    if width_mm > slot_width || height_mm > slot_height {
+    if width_mm > slot_width + 1e-6 || height_mm > slot_height + 1e-6 {
         return Err(
             "native_pdf.stamp_image label does not fit in the whitespace beside the image".into(),
         );
@@ -1066,6 +1100,64 @@ mod tests {
             .err()
             .ok_or("side label outside the page content was accepted")?;
         assert!(error.contains("side label exceeds page content bounds"));
+        Ok(())
+    }
+
+    #[test]
+    fn full_res_preserve_image_reserves_whitespace_for_above_and_below_labels() -> Result<()> {
+        let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let path = temporary.path().join("fullres_stamp.png");
+        // High-res image whose natural pt size far exceeds the 39x28 mm frame
+        image::RgbImage::from_pixel(400, 280, image::Rgb([40, 80, 120]))
+            .save(&path)
+            .map_err(|error| error.to_string())?;
+        let settings = StampImageSettings {
+            image_path: path,
+            box_bounds: Bounds {
+                left: 80.0,
+                bottom: 100.0,
+                right: 119.0,
+                top: 128.0,
+            },
+            image_scale_pt_per_pixel: 1.0,
+            options: StampImageOptions {
+                padding_horizontal: 0.7,
+                padding_vertical: 0.7,
+                padding_unit: ImagePaddingUnit::Millimetres,
+                stretch_small: false,
+                aspect_ratio: ImageAspectRatio::Preserve,
+                grayscale: false,
+                visible: true,
+            },
+            image_padding_horizontal_mm: 0.0,
+            image_padding_vertical_mm: 0.0,
+            text_gap_mm: 0.0,
+            heading: None,
+            caption: None,
+            labels: Some(StampImageLabels {
+                above: Some(StampTextSettings::new(
+                    "Top Note",
+                    "HN",
+                    8.0,
+                    NamedColour::parse("black")?,
+                )),
+                below: Some(StampTextSettings::new(
+                    "Bottom Note",
+                    "HN",
+                    8.0,
+                    NamedColour::parse("black")?,
+                )),
+                left: None,
+                right: None,
+                ..StampImageLabels::default()
+            }),
+        };
+
+        let prepared = settings.prepare(&page_layout()?)?;
+        assert_eq!(prepared.labels.len(), 2);
+        // Image must stay strictly between the above and below labels without overlap
+        assert!(prepared.image_bounds.top < settings.box_bounds.top - 2.0);
+        assert!(prepared.image_bounds.bottom > settings.box_bounds.bottom + 2.0);
         Ok(())
     }
 }

@@ -1468,13 +1468,28 @@ fn flush(
     top: &mut f64,
     spacing: f64,
 ) -> Result<()> {
-    let Some(row) = row.take() else {
+    let Some(mut row) = row.take() else {
         return Ok(());
     };
     if row.items.is_empty() {
         return Ok(());
     }
     let available = page.layout.content_bounds.right - page.layout.content_bounds.left;
+    if row.items.len() == 1 && row.items[0].width > available + 1e-6 && available > 1.0 {
+        let orig_w = row.items[0].width;
+        let orig_h = row.items[0].height;
+        let scale = available / orig_w;
+        row.items[0].width = available;
+        row.items[0].height = (orig_h * scale).max(1.0);
+        log::warn!(
+            "Native PDF: oversized single stamp box ({:.1}x{:.1} mm) exceeded usable page width ({:.1} mm); scaled proportionally to {:.1}x{:.1} mm to fit. To print at full 1:1 size, use wider/landscape paper or edit the stamp dimensions.",
+            orig_w,
+            orig_h,
+            available,
+            row.items[0].width,
+            row.items[0].height
+        );
+    }
     let sum: f64 = row.items.iter().map(|i| i.width).sum();
     let count = row.items.len();
     let (gap, left) = match row.mode {
@@ -2284,15 +2299,22 @@ fn build_or_render_with_config(
                 }
                 "ROW_ALIGN_TOP" | "ROW_ALIGN_MIDDLE" | "ROW_ALIGN_BOTTOM" => {
                     count(c, 0, 0)?;
-                    if let Some(page) = pages.last_mut() {
-                        flush(
-                            &mut row,
-                            page,
-                            &mut top,
-                            page_settings.spacing().vertical_mm(),
-                        )?;
+                    let new_vertical =
+                        VerticalAlignment::parse(c.name.trim_start_matches("ROW_ALIGN_"))?;
+                    if let Some(active_row) = row.as_mut() {
+                        if active_row.items.is_empty() {
+                            // ROW_ALIGN_* immediately following ROW_START_* applies to the open row.
+                            active_row.vertical = new_vertical;
+                        } else if let Some(page) = pages.last_mut() {
+                            flush(
+                                &mut row,
+                                page,
+                                &mut top,
+                                page_settings.spacing().vertical_mm(),
+                            )?;
+                        }
                     }
-                    vertical = VerticalAlignment::parse(c.name.trim_start_matches("ROW_ALIGN_"))?;
+                    vertical = new_vertical;
                 }
                 "ALBUM_STAMP_SETTINGS_SAVE" | "NATIVE_STAMP_SETTINGS_SAVE" => {
                     count(c, 0, 0)?;
@@ -3722,6 +3744,58 @@ STAMP_ADD (25 30 "2c" "Last" "1900" "SG 2")
         assert_eq!(pages_top, 1);
         assert!(
             fs::read(&pdf_top)
+                .map_err(|e| e.to_string())?
+                .starts_with(b"%PDF-")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_single_stamp_booklet_scales_proportionally_to_fit_page_width() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let pdf_out = dir.path().join("oversized_booklet.pdf");
+        let source = r#"STAMPALBUM 1
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12.0 12.0 12.0 12.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
+NATIVE_PAGE_START
+PAGE_TEXT_CENTRE (HN 8 "Queen Juliana and Numeral - 1964-1972 - Booklet" 1.0)
+ROW_START_ES (HN 6 0.1)
+STAMP_ADD (232.0 47.0 "1" "Unfolded booklet 229 x 44 mm" "" "")
+PAGE_VSPACE (6.0)
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (232.0 47.0 "1" "Fixed-space oversized single booklet" "" "")
+"#;
+        let pages = render(source, dir.path(), &pdf_out)?;
+        assert_eq!(pages, 1);
+        assert!(
+            fs::read(&pdf_out)
+                .map_err(|e| e.to_string())?
+                .starts_with(b"%PDF-")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn row_align_immediately_after_row_start_applies_to_open_row() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let pdf_out = dir.path().join("row_align_open.pdf");
+        let source = r#"STAMPALBUM 1
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (12.0 12.0 12.0 12.0)
+ALBUM_PAGES_SPACING (4.0 4.0)
+NATIVE_PAGE_START
+ROW_START_ES (HN 6 0.2)
+COLOR_STAMP_BORDER (black)
+NATIVE_STAMP_BACKGROUND (white)
+ROW_ALIGN_TOP
+STAMP_ADD (25.0 30.0 "55C" "Perf 10.5 x 11" "" "")
+STAMP_HEADING_VA (HB 9 "Scott 1064")
+"#;
+        let pages = render(source, dir.path(), &pdf_out)?;
+        assert_eq!(pages, 1);
+        assert!(
+            fs::read(&pdf_out)
                 .map_err(|e| e.to_string())?
                 .starts_with(b"%PDF-")
         );
