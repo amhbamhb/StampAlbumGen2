@@ -490,9 +490,40 @@ pub fn run_update_pipeline(trigger_restart: bool) -> Result<String, String> {
 
     info!("Checksum verified successfully ({})", computed_sha256);
 
+    // Automatically back up all country SQLite databases into each country's db_backups/ folder
+    // before replacing the executable.
     set_update_progress(UpdateProgressStatus {
         state: UpdateState::Replacing,
-        message: "Installing update...".to_string(),
+        message: "Backing up country databases before update...".to_string(),
+        percent: Some(99),
+        downloaded_bytes,
+        total_bytes,
+        error: None,
+    });
+    let albums_root = crate::file_utils::resolve_runtime_albums_root();
+    let db_backup_summary = crate::db_utils::migrations::backup_all_country_databases_for_update(
+        &albums_root,
+        &target_version,
+    );
+    if !db_backup_summary.backed_up.is_empty() || !db_backup_summary.failed.is_empty() {
+        info!(
+            "Pre-update database backup complete under {}: {} backed up, {} failed",
+            albums_root.display(),
+            db_backup_summary.backed_up.len(),
+            db_backup_summary.failed.len()
+        );
+    }
+
+    set_update_progress(UpdateProgressStatus {
+        state: UpdateState::Replacing,
+        message: if db_backup_summary.backed_up.is_empty() {
+            "Installing update...".to_string()
+        } else {
+            format!(
+                "Backed up {} country database(s) to db_backups/. Installing update...",
+                db_backup_summary.backed_up.len()
+            )
+        },
         percent: Some(99),
         downloaded_bytes,
         total_bytes,

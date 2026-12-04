@@ -601,7 +601,7 @@ pub(super) fn render_db_upgrade_dialog_html() -> String {
                 <span>🛡️</span> Automatic Backup &amp; Auto-Restore Protection
             </strong>
             <p style='margin:6px 0 0 0;font-size:12.5px;color:#166534;line-height:1.45;'>
-                Before changing anything, StampAlbumGen2 automatically creates a verified, timestamped backup copy of your database right next to the original file (<code>.bak.&lt;timestamp&gt;</code>), checks SQLite integrity, and verifies your exact stamp count. If anything goes wrong at any step, your database is <strong>automatically restored from the backup</strong> so you cannot lose any data.
+                Before changing anything, StampAlbumGen2 automatically creates a verified, timestamped backup copy of your database inside this country's <code>db_backups/</code> folder (<code>.bak.&lt;timestamp&gt;</code>), checks SQLite integrity, and verifies your exact stamp count. If anything goes wrong at any step, your database is <strong>automatically restored from the backup</strong> so you cannot lose any data.
             </p>
         </div>
 
@@ -627,6 +627,44 @@ pub(super) fn render_db_upgrade_dialog_html() -> String {
         <div style='display:flex;gap:10px;justify-content:flex-end;margin-top:4px;flex-wrap:wrap;'>
             <button type='button' id='btnDbUpgradeDismiss' class='btn-subtle' onclick='dismissDbUpgradeDialog(true)'>Not Now (Keep Current Database)</button>
             <button type='button' id='btnDoDbUpgrade' class='primary' onclick='executeDbUpgrade()'>Back Up &amp; Update Database Now</button>
+        </div>
+    </div>
+</dialog>"#.to_string()
+}
+
+pub(super) fn render_db_backup_restore_modal_html() -> String {
+    r#"<dialog id='dbBackupRestoreDialog' style='padding:22px;border-radius:10px;border:1px solid #cbd5e1;max-width:660px;width:92%;box-sizing:border-box;box-shadow:0 16px 40px rgba(15,23,42,0.22);'>
+    <div style='display:flex;flex-direction:column;gap:14px;'>
+        <div style='display:flex;align-items:flex-start;justify-content:space-between;gap:12px;'>
+            <div>
+                <h3 style='margin:0;color:#0f2942;font-size:18px;display:flex;align-items:center;gap:8px;'>
+                    <span>🛡️</span> Database Backups &amp; Restore
+                </h3>
+                <p style='margin:4px 0 0 0;font-size:13px;color:#475569;'>
+                    Restore a saved snapshot for <strong id='dbRestoreCountryName'>this country</strong>, or create a fresh manual backup anytime.
+                </p>
+            </div>
+            <button type='button' onclick='closeDbRestoreModal()' style='background:none;border:none;font-size:20px;color:#64748b;cursor:pointer;padding:2px 6px;' aria-label='Close'>&times;</button>
+        </div>
+
+        <div style='background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:11px 12px;font-size:12.5px;color:#166534;line-height:1.45;'>
+            <strong>Automatic Safety Protection:</strong> Before restoring any snapshot, StampAlbumGen2 automatically verifies the backup with SQLite integrity checks and saves a fresh <code>pre-restore</code> safety backup of your current database in <code>db_backups/</code> first.
+        </div>
+
+        <div style='font-size:12px;color:#475569;word-break:break-all;'>
+            <strong>Backups folder:</strong> <code id='dbRestoreFolderPath'>(loading...)</code>
+        </div>
+
+        <div id='dbBackupListContainer' class='dbBackupList'>
+            <div style='font-size:13px;color:#64748b;'>Loading saved backups&#8230;</div>
+        </div>
+
+        <div id='dbRestoreStatusBox' style='display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;color:#1e3a8a;font-size:12.5px;line-height:1.45;'></div>
+
+        <div style='display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px;'>
+            <button type='button' class='btn-import' onclick='backupDatabaseNow()'>Backup Database Now</button>
+            <button type='button' class='btn-folder' onclick='openDbBackupsFolder()'>Open Backups Folder</button>
+            <button type='button' class='btn-subtle' onclick='closeDbRestoreModal()'>Close</button>
         </div>
     </div>
 </dialog>"#.to_string()

@@ -834,26 +834,88 @@ pub fn has_pending_required_migrations(conn: &Connection) -> bool {
     false
 }
 
-/// Creates a verified, self-contained timestamped SQLite backup right next to `db_path`
-/// (`<filename>.bak.<YYYYMMDDHHMMSS>`). Uses SQLite `VACUUM INTO` so it works safely on
-/// active connections across Windows and Linux without locking or partial WAL files.
-pub fn create_timestamped_db_backup(
-    conn: &Connection,
-    db_path: &Path,
-) -> std::result::Result<PathBuf, String> {
+/// Subfolder inside each country album directory where timestamped SQLite backups are stored.
+pub const DB_BACKUPS_DIR_NAME: &str = "db_backups";
+
+/// Returns the dedicated backup directory (`<db_parent>/db_backups`) for `db_path`.
+pub fn db_backups_dir_for_db(db_path: &Path) -> PathBuf {
     let parent = db_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    parent.join(DB_BACKUPS_DIR_NAME)
+}
+
+fn sanitize_backup_reason(reason: &str) -> String {
+    let cleaned: String = reason
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches(['-', '_', '.']);
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        trimmed.chars().take(48).collect()
+    }
+}
+
+fn describe_backup_reason(file_name: &str) -> String {
+    let Some((_, tail)) = file_name.split_once(".bak.") else {
+        return "Database backup".to_string();
+    };
+    let tag = tail.split_once('.').map(|(_, rest)| rest).unwrap_or("");
+    if tag.eq_ignore_ascii_case("manual") {
+        "Manual backup".to_string()
+    } else if let Some(ver) = tag.strip_prefix("pre-update-") {
+        format!("Before program update ({ver})")
+    } else if tag.eq_ignore_ascii_case("schema-upgrade") {
+        "Before database schema update".to_string()
+    } else if tag.eq_ignore_ascii_case("pre-restore") {
+        "Safety backup before restore".to_string()
+    } else if tag.is_empty() || tag.eq_ignore_ascii_case("auto") {
+        "Automatic backup".to_string()
+    } else {
+        format!("Backup ({tag})")
+    }
+}
+
+/// Creates a verified, self-contained timestamped SQLite backup inside `<db_parent>/db_backups/`
+/// (`<filename>.bak.<YYYYMMDDHHMMSS>[.<reason>]`). Uses SQLite `VACUUM INTO` so it works safely
+/// on active connections across Windows and Linux without locking or partial WAL files.
+pub fn create_timestamped_db_backup_with_reason(
+    conn: &Connection,
+    db_path: &Path,
+    reason: Option<&str>,
+) -> std::result::Result<PathBuf, String> {
+    let backups_dir = db_backups_dir_for_db(db_path);
+    std::fs::create_dir_all(&backups_dir).map_err(|e| {
+        format!(
+            "Could not create database backups folder at {}: {}",
+            backups_dir.display(),
+            e
+        )
+    })?;
     let file_name = db_path
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| format!("Invalid database filename: {}", db_path.display()))?;
     let ts = crate::time_utils::formatted_now("%Y%m%d%H%M%S");
-    let mut backup_path = parent.join(format!("{file_name}.bak.{ts}"));
+    let tag_suffix = reason
+        .map(sanitize_backup_reason)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!(".{s}"))
+        .unwrap_or_default();
+    let mut backup_path = backups_dir.join(format!("{file_name}.bak.{ts}{tag_suffix}"));
     let mut suffix = 1usize;
     while backup_path.exists() {
-        backup_path = parent.join(format!("{file_name}.bak.{ts}_{suffix}"));
+        backup_path = backups_dir.join(format!("{file_name}.bak.{ts}_{suffix}{tag_suffix}"));
         suffix += 1;
     }
 
@@ -906,6 +968,285 @@ pub fn create_timestamped_db_backup(
         backup_path.display()
     );
     Ok(backup_path)
+}
+
+/// Creates a verified, self-contained timestamped SQLite backup inside `<db_parent>/db_backups/`.
+pub fn create_timestamped_db_backup(
+    conn: &Connection,
+    db_path: &Path,
+) -> std::result::Result<PathBuf, String> {
+    create_timestamped_db_backup_with_reason(conn, db_path, Some("schema-upgrade"))
+}
+
+/// Metadata describing an existing database backup snapshot for UI display and safe restore.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DbBackupEntry {
+    pub file_name: String,
+    pub path: String,
+    pub reason_label: String,
+    pub size_bytes: u64,
+    pub modified_epoch_secs: u64,
+    pub is_legacy_location: bool,
+}
+
+/// Lists all backup snapshots for `db_path` from `<db_parent>/db_backups/` (and any older
+/// legacy `<filename>.bak.*` backups directly alongside `db_path`), sorted newest first.
+pub fn list_db_backups(db_path: &Path) -> Vec<DbBackupEntry> {
+    let Some(file_name) = db_path.file_name().and_then(|s| s.to_str()) else {
+        return Vec::new();
+    };
+    let prefix = format!("{file_name}.bak.");
+    let parent = db_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let backups_dir = db_backups_dir_for_db(db_path);
+
+    let mut entries = Vec::new();
+    let scan_dirs: [(&Path, bool); 2] = [(&backups_dir, false), (parent, true)];
+    for (dir, is_legacy) in scan_dirs {
+        let Ok(read_dir) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for item in read_dir.flatten() {
+            let path = item.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !name.starts_with(&prefix) {
+                continue;
+            }
+            let Ok(meta) = item.metadata() else {
+                continue;
+            };
+            let modified_epoch_secs = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            entries.push(DbBackupEntry {
+                file_name: name.to_string(),
+                path: path.to_string_lossy().to_string(),
+                reason_label: describe_backup_reason(name),
+                size_bytes: meta.len(),
+                modified_epoch_secs,
+                is_legacy_location: is_legacy,
+            });
+        }
+    }
+
+    entries.sort_by(|a, b| {
+        b.modified_epoch_secs
+            .cmp(&a.modified_epoch_secs)
+            .then_with(|| b.file_name.cmp(&a.file_name))
+    });
+    entries
+}
+
+/// Structured result returned when restoring a live country database from a saved backup.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DbRestoreOutcome {
+    pub ok: bool,
+    pub message: String,
+    pub restored_from: Option<String>,
+    pub safety_backup_path: Option<String>,
+    pub stamp_count_after: i64,
+}
+
+/// Safely restores a live SQLite connection from a verified backup belonging to `db_path`.
+/// Rejects arbitrary paths outside this country's `db_backups/` folder (or legacy sibling backups),
+/// verifies the backup passes `PRAGMA integrity_check`, creates a fresh `pre-restore` safety backup
+/// of the current database first, swaps the connection cleanly on Windows & Linux, and reopens.
+pub fn restore_db_from_verified_backup_live(
+    conn: &mut Connection,
+    db_path: &str,
+    requested_backup_path: &str,
+) -> std::result::Result<DbRestoreOutcome, String> {
+    if db_path.trim().is_empty() || db_path == ":memory:" {
+        return Err("Cannot restore backup for an in-memory database.".to_string());
+    }
+    let db_path_ref = Path::new(db_path);
+    let Some(db_file_name) = db_path_ref.file_name().and_then(|s| s.to_str()) else {
+        return Err(format!("Invalid database path: {db_path}"));
+    };
+    let expected_prefix = format!("{db_file_name}.bak.");
+
+    let requested = PathBuf::from(requested_backup_path.trim());
+    if !requested.is_file() {
+        return Err("The selected backup file no longer exists on disk.".to_string());
+    }
+    let canon_requested = std::fs::canonicalize(&requested)
+        .map_err(|e| format!("Could not resolve selected backup path: {e}"))?;
+    let Some(req_file_name) = canon_requested.file_name().and_then(|s| s.to_str()) else {
+        return Err("Invalid backup filename.".to_string());
+    };
+    if !req_file_name.starts_with(&expected_prefix) {
+        return Err("Selected file is not a backup of this country's database.".to_string());
+    }
+
+    let backups_dir = db_backups_dir_for_db(db_path_ref);
+    let parent_dir = db_path_ref
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let allowed_backups_dir = std::fs::canonicalize(&backups_dir).ok();
+    let allowed_parent_dir = std::fs::canonicalize(parent_dir).ok();
+    let req_parent = canon_requested.parent();
+    let is_allowed = req_parent.is_some_and(|rp| {
+        allowed_backups_dir.as_deref() == Some(rp) || allowed_parent_dir.as_deref() == Some(rp)
+    });
+    if !is_allowed {
+        return Err(
+            "Refusing to restore a file outside this country's db_backups folder.".to_string(),
+        );
+    }
+
+    // Verify the chosen backup passes SQLite integrity check before altering the live DB
+    {
+        let check_conn = Connection::open(&canon_requested)
+            .map_err(|e| format!("Could not open selected backup for verification: {e}"))?;
+        let intact = check_sqlite_integrity(&check_conn)
+            .map_err(|e| format!("Could not verify selected backup integrity: {e}"))?;
+        if !intact {
+            return Err(
+                "Selected backup failed SQLite integrity verification; restore cancelled so your current database remains untouched."
+                    .to_string(),
+            );
+        }
+    }
+
+    // Always save a fresh safety backup of the current live DB before overwriting it
+    let safety_backup =
+        create_timestamped_db_backup_with_reason(conn, db_path_ref, Some("pre-restore"))?;
+    let safety_str = safety_backup.to_string_lossy().to_string();
+
+    // Temporarily release the live file handle so file-level restore succeeds cleanly on Windows & Linux
+    let placeholder = Connection::open_in_memory()
+        .map_err(|e| format!("Could not initialize temporary SQLite handle: {e}"))?;
+    let old_conn = std::mem::replace(conn, placeholder);
+    drop(old_conn);
+
+    if let Err(restore_err) = restore_db_from_backup(db_path_ref, &canon_requested) {
+        if let Ok(reopened) = Connection::open(db_path_ref) {
+            *conn = reopened;
+        }
+        return Err(format!(
+            "Restore failed ({restore_err}). Your pre-restore safety backup is saved at: {safety_str}"
+        ));
+    }
+
+    match Connection::open(db_path_ref) {
+        Ok(reopened) => {
+            *conn = reopened;
+        }
+        Err(reopen_err) => {
+            return Err(format!(
+                "Backup was copied to disk, but reopening the database failed ({reopen_err}). Pre-restore safety backup: {safety_str}"
+            ));
+        }
+    }
+
+    let stamp_count_after: i64 = conn
+        .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+        .unwrap_or(0);
+
+    Ok(DbRestoreOutcome {
+        ok: true,
+        message: format!(
+            "Database restored cleanly from {} ({} stamp record(s)). A pre-restore safety backup of your previous database was saved to {}.",
+            req_file_name,
+            stamp_count_after,
+            safety_backup
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&safety_str)
+        ),
+        restored_from: Some(canon_requested.to_string_lossy().to_string()),
+        safety_backup_path: Some(safety_str),
+        stamp_count_after,
+    })
+}
+
+/// Summary of backing up all country databases under `albums_root` (e.g. before a program update).
+#[derive(Clone, Debug, Default)]
+pub struct BulkBackupSummary {
+    pub backed_up: Vec<PathBuf>,
+    pub failed: Vec<(PathBuf, String)>,
+}
+
+/// Scans `albums_root` for country SQLite databases (`<albums_root>/<Country>/*.db`) and creates
+/// a verified timestamped backup for each one inside `<albums_root>/<Country>/db_backups/`.
+pub fn backup_all_country_databases_for_update(
+    albums_root: &Path,
+    target_version: &str,
+) -> BulkBackupSummary {
+    let mut summary = BulkBackupSummary::default();
+    if !albums_root.is_dir() {
+        return summary;
+    }
+    let clean_ver = target_version.trim().trim_start_matches('v');
+    let reason = if clean_ver.is_empty() {
+        "pre-update".to_string()
+    } else {
+        format!("pre-update-v{clean_ver}")
+    };
+
+    let Ok(country_dirs) = std::fs::read_dir(albums_root) else {
+        return summary;
+    };
+    for entry in country_dirs.flatten() {
+        let dir_path = entry.path();
+        if !dir_path.is_dir() {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(&dir_path) else {
+            continue;
+        };
+        for file_entry in files.flatten() {
+            let file_path = file_entry.path();
+            if !file_path.is_file() {
+                continue;
+            }
+            let is_db = file_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("db"));
+            if !is_db {
+                continue;
+            }
+            match Connection::open(&file_path) {
+                Ok(conn) => {
+                    match create_timestamped_db_backup_with_reason(&conn, &file_path, Some(&reason))
+                    {
+                        Ok(bak) => summary.backed_up.push(bak),
+                        Err(err) => {
+                            warn!(
+                                "Pre-update DB backup failed for {}: {}",
+                                file_path.display(),
+                                err
+                            );
+                            summary.failed.push((file_path, err));
+                        }
+                    }
+                }
+                Err(err) => {
+                    warn!(
+                        "Could not open {} for pre-update backup: {}",
+                        file_path.display(),
+                        err
+                    );
+                    summary
+                        .failed
+                        .push((file_path, format!("Could not open database: {err}")));
+                }
+            }
+        }
+    }
+    summary
 }
 
 /// Restores `db_path` from a verified `backup_path`, removing stale `-wal`/`-shm`
@@ -1580,5 +1921,138 @@ mod tests {
             })
             .expect("restored row");
         assert_eq!(sg, "1");
+    }
+
+    #[test]
+    fn manual_backup_uses_db_backups_folder_and_lists_legacy_siblings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_file = dir.path().join("Canada.db");
+        let conn = Connection::open(&db_file).expect("open db");
+        conn.execute_batch(
+            "CREATE TABLE stamps (id INTEGER PRIMARY KEY, country TEXT);
+             INSERT INTO stamps (country) VALUES ('Canada');",
+        )
+        .expect("seed");
+
+        // Simulate a legacy sibling backup created by an earlier app version
+        let legacy = dir.path().join("Canada.db.bak.20260101000000");
+        std::fs::copy(&db_file, &legacy).expect("copy legacy");
+
+        let manual =
+            super::create_timestamped_db_backup_with_reason(&conn, &db_file, Some("manual"))
+                .expect("manual backup");
+        assert!(manual.exists());
+        assert_eq!(
+            manual
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str()),
+            Some(super::DB_BACKUPS_DIR_NAME)
+        );
+        assert!(
+            manual
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .ends_with(".manual")
+        );
+
+        let listed = super::list_db_backups(&db_file);
+        assert_eq!(listed.len(), 2);
+        assert!(
+            listed
+                .iter()
+                .any(|b| !b.is_legacy_location && b.reason_label == "Manual backup")
+        );
+        assert!(listed.iter().any(|b| b.is_legacy_location));
+    }
+
+    #[test]
+    fn restore_live_backup_creates_pre_restore_safety_backup_and_blocks_traversal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_file = dir.path().join("Norway.db");
+        let db_str = db_file.to_string_lossy().to_string();
+        let mut conn = Connection::open(&db_file).expect("open db");
+        conn.execute_batch(
+            "CREATE TABLE stamps (id INTEGER PRIMARY KEY, sg_number TEXT);
+             INSERT INTO stamps (sg_number) VALUES ('1');",
+        )
+        .expect("seed v1");
+
+        let snapshot =
+            super::create_timestamped_db_backup_with_reason(&conn, &db_file, Some("manual"))
+                .expect("snapshot");
+
+        // Mutate live DB after snapshot
+        conn.execute("INSERT INTO stamps (sg_number) VALUES ('2')", [])
+            .expect("insert v2");
+
+        // Path traversal / foreign file must be rejected
+        let rogue = dir.path().join("other.db");
+        std::fs::write(&rogue, b"not a backup").expect("rogue");
+        let rogue_res = super::restore_db_from_verified_backup_live(
+            &mut conn,
+            &db_str,
+            &rogue.to_string_lossy(),
+        );
+        assert!(rogue_res.is_err());
+
+        // Restore verified snapshot
+        let outcome = super::restore_db_from_verified_backup_live(
+            &mut conn,
+            &db_str,
+            &snapshot.to_string_lossy(),
+        )
+        .expect("restore ok");
+        assert!(outcome.ok);
+        assert_eq!(outcome.stamp_count_after, 1);
+        let safety = outcome.safety_backup_path.expect("safety backup path");
+        assert!(std::path::Path::new(&safety).exists());
+
+        // Live connection now sees 1 stamp, while safety backup preserved 2 stamps
+        let live_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+            .expect("live count");
+        assert_eq!(live_count, 1);
+        let safety_conn = Connection::open(&safety).expect("open safety");
+        let safety_count: i64 = safety_conn
+            .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
+            .expect("safety count");
+        assert_eq!(safety_count, 2);
+    }
+
+    #[test]
+    fn bulk_pre_update_backup_backs_up_all_country_databases() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for country in ["Canada", "Netherlands"] {
+            let cdir = dir.path().join(country);
+            std::fs::create_dir_all(&cdir).expect("mkdir");
+            let db_file = cdir.join(format!("{country}.db"));
+            let conn = Connection::open(&db_file).expect("open");
+            conn.execute_batch(
+                "CREATE TABLE stamps (id INTEGER PRIMARY KEY);
+                 INSERT INTO stamps DEFAULT VALUES;",
+            )
+            .expect("seed");
+        }
+
+        let summary = super::backup_all_country_databases_for_update(dir.path(), "1.16.0");
+        assert_eq!(summary.backed_up.len(), 2);
+        assert!(summary.failed.is_empty());
+        for bak in &summary.backed_up {
+            assert!(bak.exists());
+            assert_eq!(
+                bak.parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|s| s.to_str()),
+                Some(super::DB_BACKUPS_DIR_NAME)
+            );
+            assert!(
+                bak.file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .contains("pre-update-v1.16.0")
+            );
+        }
     }
 }

@@ -128,6 +128,10 @@ pub(super) fn render_update_dialog_html() -> &'static str {
             <span style='font-size:16px;'>📘</span>
             <span>The latest Help Manual PDF (<code>StampAlbumGenerator2HelpManual.pdf</code>) will also be updated automatically.</span>
         </div>
+        <div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:9px 12px;font-size:12px;color:#1e3a5f;display:flex;align-items:center;gap:8px;'>
+            <span style='font-size:16px;'>🛡️</span>
+            <span>All country stamp databases are automatically backed up into each country's <code>db_backups/</code> folder before the update installs.</span>
+        </div>
         <div id='updateStatusBox' style='display:none;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:12px;color:#166534;font-size:13px;'>
             <div id='updateStatusMsg' style='display:flex;align-items:center;gap:8px;'>
                 <span>⏳</span> <span>Starting update...</span>

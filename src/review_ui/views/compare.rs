@@ -8,8 +8,8 @@ use super::{
 use super::compare_assets::{
     compare_head_css, render_add_modal_html, render_compare_action_rows_html,
     render_compare_filters_html, render_compare_panels_html, render_compare_top_html,
-    render_convert_stampalbum_modal_html, render_db_upgrade_dialog_html, render_op_busy_modal_html,
-    render_stamp_style_modal_html,
+    render_convert_stampalbum_modal_html, render_db_backup_restore_modal_html,
+    render_db_upgrade_dialog_html, render_op_busy_modal_html, render_stamp_style_modal_html,
 };
 
 use crate::review_ui::views::shared::ReconnectBannerParams;
@@ -53,6 +53,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
     let compare_convert_modal_html = render_convert_stampalbum_modal_html();
     let compare_stamp_style_modal_html = render_stamp_style_modal_html();
     let compare_db_upgrade_dialog_html = render_db_upgrade_dialog_html();
+    let compare_db_backup_restore_modal_html = render_db_backup_restore_modal_html();
     let local_catalog_select_assets =
         " <div class='sessionRow'>
                         <button class='btn-config' onclick='openConfigEditor()'>Edit Local Config</button>
@@ -353,6 +354,10 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
         .replace(
             "{compare_db_upgrade_dialog_html}",
             &compare_db_upgrade_dialog_html,
+        )
+        .replace(
+            "{compare_db_backup_restore_modal_html}",
+            &compare_db_backup_restore_modal_html,
         )
         // .replace("{left_edit_base_stamp_page}", &left_edit_base_stamp_page)
         .replace("{edit_based_page_fields}", edit_based_page_fields)

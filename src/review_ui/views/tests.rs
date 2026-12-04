@@ -241,3 +241,20 @@ fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
     assert!(html.contains("<option value='ALIGN'>"));
     assert!(html.contains("<option value='CNR_CENTER'>"));
 }
+
+#[test]
+fn compare_html_embeds_manual_db_backups_card_and_restore_modal() {
+    let html = render_html(&minimal_payload());
+    assert!(!html.contains("{compare_db_backup_restore_modal_html}"));
+    assert!(html.contains("Database Backups"));
+    assert!(html.contains("id='reviewDbBackupNowBtn'"));
+    assert!(html.contains("id='reviewDbOpenBackupsBtn'"));
+    assert!(html.contains("id='reviewDbRestoreBtn'"));
+    assert!(html.contains("id='reviewDbBackupCountBadge'"));
+    assert!(html.contains("id='dbBackupRestoreDialog'"));
+    assert!(html.contains("/api/db-backups"));
+    assert!(html.contains("/api/db-backup-now"));
+    assert!(html.contains("/api/open-db-backups-folder"));
+    assert!(html.contains("/api/db-restore-backup"));
+    assert!(html.contains("db_backups/"));
+}

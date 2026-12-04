@@ -5330,6 +5330,7 @@ async function executeDbUpgrade() {
         if (btnDismiss) btnDismiss.textContent = 'Done';
         const topStatus = document.getElementById('status');
         if (topStatus) topStatus.innerText = data.message || 'Database updated safely.';
+        loadDbBackupsStatus();
     } catch (err) {
         if (statusBox) {
             statusBox.style.background = '#fef2f2';
@@ -5343,8 +5344,242 @@ async function executeDbUpgrade() {
     }
 }
 
+// ---------- Manual Database Backup & Safe Restore (db_backups/) ----------
+window._dbBackupsCache = [];
+window._dbBackupsDir = '';
+
+function formatBackupSize(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatBackupTimestamp(epochSecs) {
+    const sec = Number(epochSecs || 0);
+    if (!sec) return 'Unknown date';
+    try {
+        return new Date(sec * 1000).toLocaleString();
+    } catch (_) {
+        return String(sec);
+    }
+}
+
+function updateDbBackupsUi(data) {
+    const backups = Array.isArray(data && data.backups) ? data.backups : [];
+    window._dbBackupsCache = backups;
+    if (data && data.backups_dir) {
+        window._dbBackupsDir = data.backups_dir;
+    }
+
+    const badge = document.getElementById('reviewDbBackupCountBadge');
+    if (badge) badge.textContent = `Backups: ${backups.length}`;
+
+    const dirEl = document.getElementById('reviewDbBackupsDirPath');
+    if (dirEl && window._dbBackupsDir) dirEl.textContent = window._dbBackupsDir;
+
+    const modalDirEl = document.getElementById('dbRestoreFolderPath');
+    if (modalDirEl && window._dbBackupsDir) modalDirEl.textContent = window._dbBackupsDir;
+
+    const modalCountryEl = document.getElementById('dbRestoreCountryName');
+    if (modalCountryEl && payload && payload.album_name) {
+        modalCountryEl.textContent = payload.album_name;
+    }
+
+    renderDbBackupListInModal();
+}
+
+function renderDbBackupListInModal() {
+    const container = document.getElementById('dbBackupListContainer');
+    if (!container) return;
+    const backups = Array.isArray(window._dbBackupsCache) ? window._dbBackupsCache : [];
+    if (!backups.length) {
+        container.innerHTML = `<div style='padding:12px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b;font-size:13px;'>No backups saved yet for this country. Click <strong>Backup Database Now</strong> to save your first verified snapshot.</div>`;
+        return;
+    }
+    container.innerHTML = backups.map((b, idx) => {
+        const legacyNote = b.is_legacy_location ? `<span class='dbBackupReasonPill' style='background:#fef3c7;color:#92400e;'>Legacy folder</span>` : '';
+        return `
+            <div class='dbBackupRow'>
+                <div class='dbBackupMeta'>
+                    <div class='dbBackupName'>${html(b.file_name || '')}</div>
+                    <div class='dbBackupSub'>
+                        <span class='dbBackupReasonPill'>${html(b.reason_label || 'Database backup')}</span>
+                        ${legacyNote}
+                        <span>${html(formatBackupTimestamp(b.modified_epoch_secs))}</span>
+                        <span>&middot;</span>
+                        <span>${html(formatBackupSize(b.size_bytes))}</span>
+                    </div>
+                </div>
+                <button type='button' class='warn' data-backup-idx='${idx}' onclick='restoreSelectedDbBackupByIndex(${idx})'>Restore This Backup</button>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadDbBackupsStatus() {
+    try {
+        const res = await fetch('/api/db-backups', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        updateDbBackupsUi(data);
+    } catch (_) {
+        // Non-fatal
+    }
+}
+
+async function backupDatabaseNow() {
+    const btn = document.getElementById('reviewDbBackupNowBtn');
+    const statusEl = document.getElementById('reviewDbBackupStatus');
+    const modalStatus = document.getElementById('dbRestoreStatusBox');
+    if (btn) btn.disabled = true;
+    if (statusEl) {
+        statusEl.textContent = 'Creating verified database backup\u2026';
+    }
+    try {
+        const res = await fetch('/api/db-backup-now', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        });
+        const data = await res.json();
+        updateDbBackupsUi(data);
+        if (!res.ok || !data.ok) {
+            const msg = (data && data.message) || 'Database backup failed.';
+            if (statusEl) statusEl.textContent = `Backup failed: ${msg}`;
+            if (modalStatus) {
+                modalStatus.style.display = 'block';
+                modalStatus.style.background = '#fef2f2';
+                modalStatus.style.borderColor = '#fecaca';
+                modalStatus.style.color = '#991b1b';
+                modalStatus.textContent = `Backup failed: ${msg}`;
+            }
+            return;
+        }
+        const okMsg = `Verified backup saved (${formatBackupSize(data.size_bytes)}): ${data.file_name}`;
+        if (statusEl) statusEl.textContent = okMsg;
+        const topStatus = document.getElementById('status');
+        if (topStatus) topStatus.innerText = okMsg;
+        if (modalStatus) {
+            modalStatus.style.display = 'block';
+            modalStatus.style.background = '#f0fdf4';
+            modalStatus.style.borderColor = '#bbf7d0';
+            modalStatus.style.color = '#166534';
+            modalStatus.textContent = okMsg;
+        }
+    } catch (err) {
+        if (statusEl) statusEl.textContent = `Backup request failed: ${String(err)}`;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function openDbBackupsFolder() {
+    const statusEl = document.getElementById('reviewDbBackupStatus');
+    try {
+        const res = await fetch('/api/open-db-backups-folder', { method: 'POST' });
+        const data = await res.json();
+        if (data && data.path) {
+            window._dbBackupsDir = data.path;
+            const dirEl = document.getElementById('reviewDbBackupsDirPath');
+            if (dirEl) dirEl.textContent = data.path;
+        }
+        if (statusEl) {
+            statusEl.textContent = (data && data.ok)
+                ? `Opened backups folder: ${data.path || ''}`
+                : ((data && data.message) || 'Could not open backups folder.');
+        }
+    } catch (err) {
+        if (statusEl) statusEl.textContent = `Could not open backups folder: ${String(err)}`;
+    }
+}
+
+async function openDbRestoreModal() {
+    const dlg = document.getElementById('dbBackupRestoreDialog');
+    const modalStatus = document.getElementById('dbRestoreStatusBox');
+    if (modalStatus) {
+        modalStatus.style.display = 'none';
+        modalStatus.textContent = '';
+    }
+    await loadDbBackupsStatus();
+    if (dlg) {
+        if (typeof dlg.showModal === 'function') {
+            if (!dlg.open) dlg.showModal();
+        } else {
+            dlg.setAttribute('open', 'open');
+        }
+    }
+}
+
+function closeDbRestoreModal() {
+    const dlg = document.getElementById('dbBackupRestoreDialog');
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') {
+        if (dlg.open) dlg.close();
+    } else {
+        dlg.removeAttribute('open');
+    }
+}
+
+async function restoreSelectedDbBackupByIndex(idx) {
+    const backups = Array.isArray(window._dbBackupsCache) ? window._dbBackupsCache : [];
+    const entry = backups[idx];
+    if (!entry || !entry.path) return;
+    const confirmed = window.confirm(
+        `Restore database from:\n\n${entry.file_name}\n(${entry.reason_label || 'Database backup'})\n\nA fresh pre-restore safety backup of your current database will be saved automatically in db_backups/ first, and the Review screen will reload.`
+    );
+    if (!confirmed) return;
+
+    const modalStatus = document.getElementById('dbRestoreStatusBox');
+    const statusEl = document.getElementById('reviewDbBackupStatus');
+    if (modalStatus) {
+        modalStatus.style.display = 'block';
+        modalStatus.style.background = '#eff6ff';
+        modalStatus.style.borderColor = '#bfdbfe';
+        modalStatus.style.color = '#1e3a8a';
+        modalStatus.textContent = 'Saving pre-restore safety backup and restoring selected snapshot\u2026';
+    }
+
+    try {
+        const res = await fetch('/api/db-restore-backup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ backup_path: entry.path }),
+        });
+        const data = await res.json();
+        updateDbBackupsUi(data);
+        if (!res.ok || !data.ok) {
+            const msg = (data && data.message) || 'Restore failed.';
+            if (modalStatus) {
+                modalStatus.style.background = '#fef2f2';
+                modalStatus.style.borderColor = '#fecaca';
+                modalStatus.style.color = '#991b1b';
+                modalStatus.textContent = `Restore failed: ${msg}`;
+            }
+            if (statusEl) statusEl.textContent = `Restore failed: ${msg}`;
+            return;
+        }
+        if (modalStatus) {
+            modalStatus.style.background = '#f0fdf4';
+            modalStatus.style.borderColor = '#bbf7d0';
+            modalStatus.style.color = '#166534';
+            modalStatus.textContent = `${data.message || 'Database restored!'} Reloading Review screen\u2026`;
+        }
+        if (statusEl) statusEl.textContent = data.message || 'Database restored cleanly.';
+        setTimeout(() => window.location.reload(), 900);
+    } catch (err) {
+        if (modalStatus) {
+            modalStatus.style.background = '#fef2f2';
+            modalStatus.style.borderColor = '#fecaca';
+            modalStatus.style.color = '#991b1b';
+            modalStatus.textContent = `Restore request failed: ${String(err)}`;
+        }
+    }
+}
+
 initCollapsibleSections();
 initCompareScrollSync();
 render();
 checkDbUpgradeStatus(true);
+loadDbBackupsStatus();
 {footer_year_update_js}
