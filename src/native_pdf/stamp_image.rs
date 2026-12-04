@@ -65,6 +65,8 @@ pub struct StampImageLabels {
     pub wrap_width_mm: Option<f64>,
     pub max_lines: Option<usize>,
     pub(crate) inner_border_inset_mm: f64,
+    pub(crate) clamp_to_page_bounds: bool,
+    pub(crate) max_image_size_mm: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +135,33 @@ impl StampTextSettings {
             colour,
         }
     }
+}
+
+/// Measure an inside (`above`/`below`) stamp image label, automatically word-wrapping
+/// any line wider than `max_width_mm` so multi-word notes wrap cleanly inside the box.
+pub(crate) fn measure_wrapped_label(
+    settings: &StampTextSettings,
+    max_width_mm: f64,
+) -> Result<MeasuredText> {
+    let text = MeasuredText::new(&settings.font, settings.size_pt, &settings.text)
+        .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
+    if max_width_mm.is_finite()
+        && max_width_mm > 0.0
+        && text
+            .lines
+            .iter()
+            .any(|line| line.width_mm > max_width_mm + 1e-6)
+    {
+        Ok(text.wrapped_to_width(max_width_mm).unwrap_or(text))
+    } else {
+        Ok(text)
+    }
+}
+
+pub(crate) fn measured_text_height_mm(text: &MeasuredText) -> f64 {
+    text.ascent_mm
+        + text.descent_mm
+        + text.lines.len().saturating_sub(1) as f64 * text.line_advance_mm
 }
 
 /// Backwards-compatible name for proof callers.
@@ -348,6 +377,7 @@ impl StampImageSettings {
         let skip_label_reserve = matches!(self.options.aspect_ratio, ImageAspectRatio::Fit)
             && image_is_small_in_area
             && self.options.stretch_small;
+        let label_slot_width = (label_area.right - label_area.left).max(0.0);
         let image_fit_area = if !skip_label_reserve
             && let Some(labels) = self.labels.as_ref()
             && (labels.above.is_some() || labels.below.is_some())
@@ -356,12 +386,8 @@ impl StampImageSettings {
                 let Some(settings) = opt else {
                     return Ok(0.0);
                 };
-                let measured = MeasuredText::new(&settings.font, settings.size_pt, &settings.text)
-                    .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
-                let height_mm = measured.ascent_mm
-                    + measured.descent_mm
-                    + measured.lines.len().saturating_sub(1) as f64 * measured.line_advance_mm;
-                Ok(height_mm + STAMP_IMAGE_LABEL_GAP_MM)
+                let measured = measure_wrapped_label(settings, label_slot_width)?;
+                Ok(measured_text_height_mm(&measured) + STAMP_IMAGE_LABEL_GAP_MM)
             };
             let above_reserve = measure_reserve(labels.above.as_ref())?;
             let below_reserve = measure_reserve(labels.below.as_ref())?;
@@ -382,12 +408,22 @@ impl StampImageSettings {
         };
         let available_width_mm = image_fit_area.right - image_fit_area.left;
         let available_height_mm = image_fit_area.top - image_fit_area.bottom;
-        let image_is_small =
-            natural_width_mm <= available_width_mm && natural_height_mm <= available_height_mm;
+        let (cap_width_mm, cap_height_mm) = self
+            .labels
+            .as_ref()
+            .and_then(|l| l.max_image_size_mm)
+            .map(|(cw, ch)| {
+                (
+                    available_width_mm.min(cw.max(1.0)),
+                    available_height_mm.min(ch.max(1.0)),
+                )
+            })
+            .unwrap_or((available_width_mm, available_height_mm));
+        let image_is_small = natural_width_mm <= cap_width_mm && natural_height_mm <= cap_height_mm;
         let (image_width_mm, image_height_mm) = match self.options.aspect_ratio {
             ImageAspectRatio::Preserve => {
-                let fit_scale = (available_width_mm / natural_width_mm)
-                    .min(available_height_mm / natural_height_mm);
+                let fit_scale =
+                    (cap_width_mm / natural_width_mm).min(cap_height_mm / natural_height_mm);
                 let scale = if image_is_small && !self.options.stretch_small {
                     1.0
                 } else {
@@ -398,7 +434,7 @@ impl StampImageSettings {
             ImageAspectRatio::Fit if image_is_small && !self.options.stretch_small => {
                 (natural_width_mm, natural_height_mm)
             }
-            ImageAspectRatio::Fit => (available_width_mm, available_height_mm),
+            ImageAspectRatio::Fit => (cap_width_mm, cap_height_mm),
         };
         if !image_width_mm.is_finite()
             || !image_height_mm.is_finite()
@@ -472,6 +508,7 @@ impl StampImageSettings {
                             true,
                             labels.wrap_width_mm,
                             labels.max_lines,
+                            labels.clamp_to_page_bounds,
                         )
                     })
                     .transpose()?;
@@ -486,6 +523,7 @@ impl StampImageSettings {
                             false,
                             labels.wrap_width_mm,
                             labels.max_lines,
+                            labels.clamp_to_page_bounds,
                         )
                     })
                     .transpose()?;
@@ -600,21 +638,23 @@ fn position_image_label_positioned(
     slot: Bounds,
     page: &PageLayout,
 ) -> Result<super::stamp_text::PositionedStampText> {
-    let text = MeasuredText::new(&settings.font, settings.size_pt, &settings.text)
-        .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
+    let slot_width = slot.right - slot.left;
+    let slot_height = slot.top - slot.bottom;
+    let text = measure_wrapped_label(settings, slot_width)?;
     let width_mm = text
         .lines
         .iter()
         .map(|line| line.width_mm)
         .fold(0.0, f64::max);
-    let height_mm =
-        text.ascent_mm + text.descent_mm + (text.lines.len() - 1) as f64 * text.line_advance_mm;
-    let slot_width = slot.right - slot.left;
-    let slot_height = slot.top - slot.bottom;
+    let height_mm = measured_text_height_mm(&text);
     if width_mm > slot_width + 1e-6 || height_mm > slot_height + 1e-6 {
-        return Err(
-            "native_pdf.stamp_image label does not fit in the whitespace beside the image".into(),
-        );
+        return Err(format!(
+            "native_pdf.stamp_image label does not fit in the whitespace beside the image (needs {:.1}x{:.1} mm, available {:.1}x{:.1} mm). Shorten the text, lower font size, increase Box Size Adjust, or enable Dedicated Feature / Auto-Expand Box.",
+            width_mm,
+            height_mm,
+            slot_width.max(0.0),
+            slot_height.max(0.0),
+        ));
     }
 
     let center = (slot.left + slot.right) / 2.0;
@@ -668,14 +708,28 @@ fn position_side_image_label_positioned(
     left_side: bool,
     wrap_width_mm: Option<f64>,
     max_lines: Option<usize>,
+    clamp_to_page_bounds: bool,
 ) -> Result<super::stamp_text::PositionedStampText> {
     let size_pt = settings
         .size_pt
         .ok_or("native_pdf.stamp_image side-label font size was not resolved from TOML")?;
     let mut text = MeasuredText::new(&settings.font, size_pt, &settings.text)
         .map_err(|error| format!("native_pdf.stamp_image side label: {error}"))?;
-    if let Some(wrap_w) = wrap_width_mm
-        && wrap_w.is_finite()
+    let avail_side_w = if left_side {
+        (frame.left - STAMP_IMAGE_LABEL_GAP_MM - page.content_bounds.left).max(0.0)
+    } else {
+        (page.content_bounds.right - (frame.right + STAMP_IMAGE_LABEL_GAP_MM)).max(0.0)
+    };
+    let effective_wrap_w = if clamp_to_page_bounds {
+        match wrap_width_mm.filter(|w| w.is_finite() && *w > 0.0) {
+            Some(w) => Some(w.min(avail_side_w)),
+            None if avail_side_w > 0.0 => Some(avail_side_w),
+            None => None,
+        }
+    } else {
+        wrap_width_mm.filter(|w| w.is_finite() && *w > 0.0)
+    };
+    if let Some(wrap_w) = effective_wrap_w
         && wrap_w > 0.0
     {
         text = text.wrapped_to_width(wrap_w).unwrap_or(text);
@@ -686,20 +740,38 @@ fn position_side_image_label_positioned(
     {
         text.lines.truncate(limit);
     }
+    if clamp_to_page_bounds {
+        let page_avail_h = (page.content_bounds.top - page.content_bounds.bottom).max(0.0);
+        if measured_text_height_mm(&text) > page_avail_h
+            && text.lines.len() > 1
+            && text.line_advance_mm > 0.0
+        {
+            let usable = (page_avail_h - text.ascent_mm - text.descent_mm).max(0.0);
+            let max_fit_lines = ((usable / text.line_advance_mm).floor() as usize + 1).max(1);
+            text.lines.truncate(max_fit_lines);
+        }
+    }
     let width_mm = text
         .lines
         .iter()
         .map(|line| line.width_mm)
         .fold(0.0, f64::max);
-    let height_mm =
-        text.ascent_mm + text.descent_mm + (text.lines.len() - 1) as f64 * text.line_advance_mm;
+    let height_mm = measured_text_height_mm(&text);
     let frame_height = frame.top - frame.bottom;
     let anchor = if left_side {
         frame.left - STAMP_IMAGE_LABEL_GAP_MM
     } else {
         frame.right + STAMP_IMAGE_LABEL_GAP_MM
     };
-    let top = frame.top - (frame_height - height_mm) / 2.0;
+    let mut top = frame.top - (frame_height - height_mm) / 2.0;
+    if clamp_to_page_bounds {
+        if top > page.content_bounds.top {
+            top = page.content_bounds.top;
+        }
+        if top - height_mm < page.content_bounds.bottom {
+            top = (page.content_bounds.bottom + height_mm).min(page.content_bounds.top);
+        }
+    }
     let lines: Vec<_> = text
         .lines
         .iter()
@@ -722,7 +794,10 @@ fn position_side_image_label_positioned(
         bottom: top - height_mm,
     };
     if !contains(page.content_bounds, bounds) {
-        return Err("native_pdf.stamp_image side label exceeds page content bounds".into());
+        return Err(
+            "native_pdf.stamp_image side label exceeds page content bounds (no space remains between the stamp frame and page border; lower font size or narrow the box)."
+                .into(),
+        );
     }
     Ok(super::stamp_text::PositionedStampText {
         measured: text,
@@ -739,6 +814,7 @@ fn position_side_image_label(
     left_side: bool,
     wrap_width_mm: Option<f64>,
     max_lines: Option<usize>,
+    clamp_to_page_bounds: bool,
 ) -> Result<PreparedStampText> {
     let placed = position_side_image_label_positioned(
         settings,
@@ -747,6 +823,7 @@ fn position_side_image_label(
         left_side,
         wrap_width_mm,
         max_lines,
+        clamp_to_page_bounds,
     )?;
     Ok(PreparedStampText {
         font: placed.measured.font,
@@ -766,17 +843,11 @@ pub(crate) fn prepare_box_labels(
 ) -> Result<Vec<super::stamp_text::PositionedStampText>> {
     let inset = inner_inset_mm.max(0.7);
     let inner_area = box_bounds.inset(inset, inset).unwrap_or(box_bounds);
+    let inner_width = (inner_area.right - inner_area.left).max(0.0);
     let mut out = Vec::new();
     if let Some(above_settings) = labels.above.as_ref() {
-        let measured = MeasuredText::new(
-            &above_settings.font,
-            above_settings.size_pt,
-            &above_settings.text,
-        )
-        .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
-        let h = measured.ascent_mm
-            + measured.descent_mm
-            + measured.lines.len().saturating_sub(1) as f64 * measured.line_advance_mm;
+        let measured = measure_wrapped_label(above_settings, inner_width)?;
+        let h = measured_text_height_mm(&measured);
         let slot = Bounds {
             left: inner_area.left,
             right: inner_area.right,
@@ -786,15 +857,8 @@ pub(crate) fn prepare_box_labels(
         out.push(position_image_label_positioned(above_settings, slot, page)?);
     }
     if let Some(below_settings) = labels.below.as_ref() {
-        let measured = MeasuredText::new(
-            &below_settings.font,
-            below_settings.size_pt,
-            &below_settings.text,
-        )
-        .map_err(|error| format!("native_pdf.stamp_image label: {error}"))?;
-        let h = measured.ascent_mm
-            + measured.descent_mm
-            + measured.lines.len().saturating_sub(1) as f64 * measured.line_advance_mm;
+        let measured = measure_wrapped_label(below_settings, inner_width)?;
+        let h = measured_text_height_mm(&measured);
         let slot = Bounds {
             left: inner_area.left,
             right: inner_area.right,
@@ -811,6 +875,7 @@ pub(crate) fn prepare_box_labels(
             true,
             labels.wrap_width_mm,
             labels.max_lines,
+            labels.clamp_to_page_bounds,
         )?);
     }
     if let Some(right_settings) = labels.right.as_ref() {
@@ -821,6 +886,7 @@ pub(crate) fn prepare_box_labels(
             false,
             labels.wrap_width_mm,
             labels.max_lines,
+            labels.clamp_to_page_bounds,
         )?);
     }
     Ok(out)

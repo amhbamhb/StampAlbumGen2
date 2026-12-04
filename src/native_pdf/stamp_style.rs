@@ -32,6 +32,14 @@ pub fn box_size_adjust_from_json(raw: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Extract whether the per-stamp Dedicated Feature / Auto-Expand Box mode is enabled
+/// from a raw `native_style_json` string.
+pub fn auto_expand_from_json(raw: &str) -> bool {
+    StampNativeStyle::from_json_str(raw)
+        .map(|s| s.feature_box_auto_expand)
+        .unwrap_or(false)
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct StampLabelStyle {
     #[serde(default)]
@@ -86,6 +94,8 @@ pub struct StampNativeStyle {
     pub inner_border_color: String,
     #[serde(default)]
     pub box_size_adjust_mm: Option<f64>,
+    #[serde(default)]
+    pub feature_box_auto_expand: bool,
 
     // Side & Inside Image Labels
     #[serde(default)]
@@ -295,6 +305,7 @@ impl StampNativeStyle {
             inner_border_style: normalize_border_style(&self.inner_border_style),
             inner_border_color: sanitize_token(&self.inner_border_color),
             box_size_adjust_mm: clean_opt_f64(self.box_size_adjust_mm, true),
+            feature_box_auto_expand: self.feature_box_auto_expand,
             label_above: self.label_above.normalized(),
             label_below: self.label_below.normalized(),
             label_left: self.label_left.normalized(),
@@ -362,6 +373,7 @@ impl StampNativeStyle {
             || !self.border_style.is_empty()
             || self.inner_border_enabled
             || self.box_size_adjust_mm.is_some()
+            || self.feature_box_auto_expand
             || self.heading_padding_mm.is_some()
             || !self.footer_text_align.is_empty()
             || self.footer_text_pad_mm.is_some()
@@ -410,6 +422,9 @@ impl StampNativeStyle {
         }
         if let Some(adj) = s.box_size_adjust_mm {
             lines.push(format!("NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA ({adj:.2})"));
+        }
+        if s.feature_box_auto_expand {
+            lines.push("NATIVE_STAMP_AUTO_EXPAND (ON)".to_string());
         }
         if let Some(pad) = s.heading_padding_mm {
             lines.push(format!("NATIVE_STAMP_HEADING_PADDING ({pad:.2})"));

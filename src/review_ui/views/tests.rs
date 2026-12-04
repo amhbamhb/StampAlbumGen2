@@ -245,6 +245,9 @@ fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
     assert!(!html.contains("Classic AlbumEasy <code>.txt</code> files remain 100% compatible."));
     assert!(html.contains("id='stampStylePrevHeading'"));
     assert!(html.contains("id='stampStylePrevCaption'"));
+    assert!(html.contains("id='stampStyleFitStatus'"));
+    assert!(html.contains("id='ssFeatureBoxAutoExpand'"));
+    assert!(html.contains("/api/stamp-preview-text?rowid="));
 }
 
 #[test]

@@ -649,3 +649,170 @@ fn fit_aspect_ratio_with_image_padding_and_inner_border_leaves_room_for_labels()
     assert!(prepared.image_bounds.bottom >= settings.box_bounds.bottom + 5.4 - 1e-4);
     Ok(())
 }
+
+#[test]
+fn above_and_below_labels_word_wrap_inside_fixed_box() -> Result<()> {
+    let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = temporary.path().join("wrapped.png");
+    image::RgbImage::from_pixel(120, 80, image::Rgb([40, 80, 120]))
+        .save(&path)
+        .map_err(|error| error.to_string())?;
+    let settings = StampImageSettings {
+        image_path: path,
+        box_bounds: Bounds {
+            left: 70.0,
+            bottom: 80.0,
+            right: 120.0,
+            top: 145.0,
+        },
+        image_scale_pt_per_pixel: mm_to_points(0.1),
+        options: StampImageOptions::default(),
+        image_padding_horizontal_mm: 1.0,
+        image_padding_vertical_mm: 1.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: Some(StampImageLabels {
+            above: Some(StampTextSettings::new(
+                "Professor E. M. Meijers commemorative issue introducing the New Civil Code",
+                "HN",
+                6.0,
+                NamedColour::parse("black")?,
+            )),
+            below: Some(StampTextSettings::new(
+                "Printed by Joh. Enschede in photogravure on phosphorescent paper",
+                "HN",
+                6.0,
+                NamedColour::parse("black")?,
+            )),
+            ..StampImageLabels::default()
+        }),
+    };
+    let prepared = settings.prepare(&page_layout()?)?;
+    assert_eq!(prepared.labels.len(), 2);
+    assert!(
+        prepared.labels[0].lines.len() >= 2,
+        "above label should wrap to multiple lines"
+    );
+    assert!(
+        prepared.labels[1].lines.len() >= 2,
+        "below label should wrap to multiple lines"
+    );
+    for label in &prepared.labels {
+        for line in &label.lines {
+            assert!(line.left_mm >= settings.box_bounds.left);
+            assert!(line.left_mm + line.width_mm <= settings.box_bounds.right);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn side_labels_clamp_to_page_bounds_when_enabled() -> Result<()> {
+    let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = temporary.path().join("clamped_side.png");
+    image::RgbImage::from_pixel(100, 70, image::Rgb([40, 80, 120]))
+        .save(&path)
+        .map_err(|error| error.to_string())?;
+    let page = page_layout()?;
+    // Place box only 14 mm from the left content margin, while requesting 40 mm wrap width.
+    let frame = Bounds {
+        left: page.content_bounds.left + 14.0,
+        bottom: 100.0,
+        right: page.content_bounds.left + 58.0,
+        top: 132.0,
+    };
+    let settings = StampImageSettings {
+        image_path: path,
+        box_bounds: frame,
+        image_scale_pt_per_pixel: mm_to_points(0.1),
+        options: StampImageOptions::default(),
+        image_padding_horizontal_mm: 0.0,
+        image_padding_vertical_mm: 0.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: Some(StampImageLabels {
+            left: Some(StampSideLabelSettings::new(
+                "Very long side annotation describing perforation and phosphor band variety",
+                "HN",
+                Some(6.0),
+                NamedColour::parse("black")?,
+            )),
+            wrap_width_mm: Some(40.0),
+            max_lines: Some(10),
+            clamp_to_page_bounds: true,
+            ..StampImageLabels::default()
+        }),
+    };
+    let prepared = settings.prepare(&page)?;
+    assert_eq!(prepared.labels.len(), 1);
+    for line in &prepared.labels[0].lines {
+        assert!(
+            line.left_mm >= page.content_bounds.left - 1e-4,
+            "clamped left side label crossed left page margin"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn max_image_size_mm_keeps_stamp_at_physical_size_inside_expanded_frame() -> Result<()> {
+    let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = temporary.path().join("showcase.png");
+    image::RgbImage::from_pixel(300, 200, image::Rgb([40, 80, 120]))
+        .save(&path)
+        .map_err(|error| error.to_string())?;
+    let settings = StampImageSettings {
+        image_path: path,
+        box_bounds: Bounds {
+            left: 30.0,
+            bottom: 80.0,
+            right: 180.0,
+            top: 200.0,
+        },
+        image_scale_pt_per_pixel: 1.0,
+        options: StampImageOptions {
+            padding_unit: ImagePaddingUnit::Millimetres,
+            padding_horizontal: 2.0,
+            padding_vertical: 2.0,
+            stretch_small: false,
+            aspect_ratio: ImageAspectRatio::Fit,
+            grayscale: false,
+            visible: true,
+        },
+        image_padding_horizontal_mm: 0.0,
+        image_padding_vertical_mm: 0.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: Some(StampImageLabels {
+            above: Some(StampTextSettings::new(
+                "Expanded showcase header text above the stamp",
+                "TS",
+                10.0,
+                NamedColour::parse("black")?,
+            )),
+            below: Some(StampTextSettings::new(
+                "Expanded showcase article footer below the stamp",
+                "TS",
+                10.0,
+                NamedColour::parse("black")?,
+            )),
+            max_image_size_mm: Some((36.0, 25.0)),
+            ..StampImageLabels::default()
+        }),
+    };
+    let prepared = settings.prepare(&page_layout()?)?;
+    let img_w = prepared.image_bounds.right - prepared.image_bounds.left;
+    let img_h = prepared.image_bounds.top - prepared.image_bounds.bottom;
+    assert!(
+        (img_w - 36.0).abs() < 0.01,
+        "expected image width capped at 36mm, got {img_w}"
+    );
+    assert!(
+        (img_h - 25.0).abs() < 0.01,
+        "expected image height capped at 25mm, got {img_h}"
+    );
+    Ok(())
+}

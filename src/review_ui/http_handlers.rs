@@ -2682,6 +2682,43 @@ pub(super) fn serve_review_requests(
             continue;
         }
 
+        if method == Method::Get && req_url.starts_with("/api/stamp-preview-text") {
+            let rowid_opt = req_url.split('?').nth(1).and_then(|q| {
+                q.split('&').find_map(|pair| {
+                    let (k, v) = pair.split_once('=')?;
+                    if k == "rowid" {
+                        v.parse::<i64>().ok()
+                    } else {
+                        None
+                    }
+                })
+            });
+            let resp_json = match rowid_opt {
+                Some(rowid) => match crate::album_globals::generator::preview_stamp_text_for_rowid(
+                    &input.conn,
+                    rowid,
+                    &input.album_name,
+                    &input.db_path,
+                ) {
+                    Ok(preview) => {
+                        serde_json::json!({ "ok": true, "preview": preview }).to_string()
+                    }
+                    Err(e) => serde_json::json!({ "ok": false, "message": e }).to_string(),
+                },
+                None => serde_json::json!({
+                    "ok": false,
+                    "message": "Missing or invalid rowid parameter"
+                })
+                .to_string(),
+            };
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
         if method == Method::Post && req_url == "/save-stamp-style" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {

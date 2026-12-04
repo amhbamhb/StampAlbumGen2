@@ -660,3 +660,122 @@ NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 4.0 black 14 2 "Perf 14 x 13.5 comb perforatio
     assert_eq!(pages, 1);
     Ok(())
 }
+
+#[test]
+fn auto_expand_renders_long_article_labels_within_us_letter_margins_and_preserves_image_size()
+-> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let img_dir = temp.path().join("images");
+    fs::create_dir_all(&img_dir).map_err(|e| e.to_string())?;
+    let img_path = img_dir.join("sg1104.png");
+    image::RgbImage::from_pixel(360, 250, image::Rgb([45, 95, 165]))
+        .save(&img_path)
+        .map_err(|e| e.to_string())?;
+
+    let above_txt = "This is a dedicated showcase article above the stamp explaining the 1970 New Civil Law commemorative issue designed by Jurriaan Schrofer.";
+    let below_txt = "Printed by Joh. Enschede in multicolor photogravure on phosphorescent paper with comb perforation and issued on January 13, 1970 in the Netherlands.";
+    let left_txt = "Left side margin note describing perforation 14 and variety details for collectors studying this issue.";
+    let right_txt = "Right side margin note describing paper type, watermark status, and catalog cross-references across catalogs.";
+
+    let source = format!(
+        concat!(
+            "STAMPALBUM 1\n",
+            "ALBUM_PAGES_SIZE (215.9 279.4)\n",
+            "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n",
+            "ALBUM_PAGES_SPACING (4.0 4.0)\n",
+            "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n",
+            "ALBUM_STAMP_IMG_ASPECT_RATIO (false)\n",
+            "ALBUM_STAMP_IMG_NEW_SETTING (4.4 5.4 false)\n",
+            "STAMP_BOXES_SIZE_ADJUST (3.0)\n",
+            "PAGE_START\n",
+            "ROW_START_ES (HN 6 0.2)\n",
+            "NATIVE_STAMP_SETTINGS_SAVE\n",
+            "NATIVE_STAMP_BACKGROUND (#5c6bc0)\n",
+            "STAMP_INNER_BORDER (1.0 0.2)\n",
+            "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (4.0)\n",
+            "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+            "STAMP_ADD_IMG (36.0 25.0 \"images/sg1104.png\" \"25C\" \"30,334,500\" \"0.29\")\n",
+            "STAMP_HEADING (HN 7 \"SG : 1104\")\n",
+            "NATIVE_STAMP_IMAGE_LABEL (TS 10.0 black \"{above}\" \"{below}\")\n",
+            "NATIVE_STAMP_IMAGE_SIDE_LABEL (TS 10.0 black 18.0 10 \"{left}\" \"{right}\")\n",
+            "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        ),
+        above = above_txt,
+        below = below_txt,
+        left = left_txt,
+        right = right_txt,
+    );
+
+    let (_settings, pages) = build_pages_with_config(&source, temp.path(), None)?;
+    assert_eq!(pages.len(), 1);
+    let page = &pages[0];
+    assert_eq!(page.images.len(), 1);
+    let frame = page.images[0].box_bounds;
+    let frame_w = frame.right - frame.left;
+    let frame_h = frame.top - frame.bottom;
+    assert!(
+        frame_w > 60.0,
+        "expected expanded frame width > 60mm, got {frame_w}"
+    );
+    assert!(
+        frame_h > 32.0,
+        "expected expanded frame height > 32mm original, got {frame_h}"
+    );
+    assert!(frame.left >= page.layout.content_bounds.left - 1e-4);
+    assert!(frame.right <= page.layout.content_bounds.right + 1e-4);
+    let prepared = page.images[0].prepare(&page.layout)?;
+    assert_eq!(prepared.labels.len(), 4);
+    let img_w = prepared.image_bounds.right - prepared.image_bounds.left;
+    let img_h = prepared.image_bounds.top - prepared.image_bounds.bottom;
+    assert!(
+        img_w <= 35.0,
+        "stamp image should stay near physical size, got {img_w}"
+    );
+    assert!(
+        img_h <= 22.0,
+        "stamp image should stay near physical size, got {img_h}"
+    );
+    Ok(())
+}
+
+#[test]
+fn auto_expand_moves_to_fresh_page_when_remaining_space_is_insufficient() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let img_dir = temp.path().join("images");
+    fs::create_dir_all(&img_dir).map_err(|e| e.to_string())?;
+    let img_path = img_dir.join("sg.png");
+    image::RgbImage::from_pixel(200, 140, image::Rgb([45, 95, 165]))
+        .save(&img_path)
+        .map_err(|e| e.to_string())?;
+
+    let long_para = "Detailed collector monograph explaining plate varieties, gum types, watermarks, printing history, postal usage, and archival provenance for this stamp. ".repeat(3);
+    let source = format!(
+        concat!(
+            "STAMPALBUM 1\n",
+            "ALBUM_PAGES_SIZE (215.9 279.4)\n",
+            "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n",
+            "ALBUM_PAGES_SPACING (4.0 4.0)\n",
+            "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n",
+            "PAGE_START\n",
+            "PAGE_VSPACE (210.0)\n",
+            "ROW_START_ES (HN 6 0.2)\n",
+            "NATIVE_STAMP_SETTINGS_SAVE\n",
+            "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+            "STAMP_ADD_IMG (36.0 25.0 \"images/sg.png\" \"25C\" \"Desc\" \"\")\n",
+            "NATIVE_STAMP_IMAGE_LABEL (TS 10.0 black \"{p}\" \"{p}\")\n",
+            "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        ),
+        p = long_para.trim(),
+    );
+
+    let (_settings, pages) = build_pages_with_config(&source, temp.path(), None)?;
+    assert_eq!(
+        pages.len(),
+        2,
+        "auto-expanded showcase should move cleanly to a fresh page"
+    );
+    assert_eq!(pages[1].images.len(), 1);
+    let prepared = pages[1].images[0].prepare(&pages[1].layout)?;
+    assert_eq!(prepared.labels.len(), 2);
+    Ok(())
+}

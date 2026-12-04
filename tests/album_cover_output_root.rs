@@ -100,6 +100,7 @@ fn database_cli_reports_renderer_error_and_returns_failure() {
         .expect("renderer permissions");
     let mut cfg = stamp_album_gen2::config::Config::with_defaults();
     cfg.print_flag_cover = Some(false);
+    cfg.pdf_renderer = Some("albumeasy".to_string());
     cfg.albumeasy_auto_generate_pdf = Some(true);
     cfg.albumeasy_cli_path = Some(launcher.to_string_lossy().into_owned());
     std::fs::write(

@@ -1944,11 +1944,24 @@ where
                 .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j).max(0.0))
                 .unwrap_or(0.0)
         };
+        let is_auto_expand = |s: &Stamp| -> bool {
+            s.attrs
+                .get("native_style_json")
+                .is_some_and(|j| crate::native_pdf::stamp_style::auto_expand_from_json(j))
+        };
 
         let partition_into_rows = |stamps: &[Stamp], cfg: &crate::config::Config| -> (Vec<Vec<Stamp>>, bool) {
             let mut rows: Vec<Vec<Stamp>> = Vec::new();
             let mut cur_row: Vec<Stamp> = Vec::new();
             for stamp in stamps {
+                if is_auto_expand(stamp) {
+                    if !cur_row.is_empty() {
+                        rows.push(cur_row);
+                        cur_row = Vec::new();
+                    }
+                    rows.push(vec![stamp.clone()]);
+                    continue;
+                }
                 let est_width_mm = stamp.est_width_mm.unwrap_or(reference_width_mm);
                 let row_width: f64 = cur_row
                     .iter()
@@ -3181,6 +3194,245 @@ fn center_tmp_pages(
         config,
         usable_height,
     )
+}
+
+/// Exact `config.toml`-driven heading, caption, and box geometry preview for a
+/// single stamp row, consumed by the Review UI Stamp Style modal so collectors
+/// see the exact same multi-line caption and heading that will print in Native PDF.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct StampPreviewText {
+    pub heading: String,
+    pub left: String,
+    pub centre: String,
+    pub right: String,
+    pub est_width_mm: f64,
+    pub est_height_mm: f64,
+    pub base_box_width_mm: f64,
+    pub base_box_height_mm: f64,
+    pub stamp_box_adjust_mm: f64,
+    pub usable_page_width_mm: f64,
+    pub usable_page_height_mm: f64,
+    pub heading_font: String,
+    pub heading_size_pt: f64,
+    pub caption_font: String,
+    pub caption_size_pt: f64,
+    pub include_catalog_numbers: bool,
+}
+
+fn unescape_preview_newlines(raw: &str) -> String {
+    raw.replace(" \\n ", "\n").replace("\\n", "\n")
+}
+
+/// Build the exact `config.toml`-formatted heading and left/centre/right caption
+/// for a stamp by SQLite `rowid`, matching `generate_album_output_conn`.
+pub fn preview_stamp_text_for_rowid(
+    conn: &Connection,
+    rowid: i64,
+    album_name: &str,
+    db_path: &str,
+) -> Result<StampPreviewText, String> {
+    let album_dir = Path::new(db_path).parent();
+    let config = match album_dir {
+        Some(dir) => crate::config::load_config_with_override("config.toml", dir),
+        None => crate::config::load_effective_config("config.toml"),
+    };
+    preview_stamp_text_for_rowid_with_config(conn, rowid, album_name, &config)
+}
+
+pub fn preview_stamp_text_for_rowid_with_config(
+    conn: &Connection,
+    rowid: i64,
+    album_name: &str,
+    config: &crate::config::Config,
+) -> Result<StampPreviewText, String> {
+    let (series, year, sg_number, image_path, db_catalog_code): (
+        String,
+        i32,
+        String,
+        String,
+        String,
+    ) = conn
+        .query_row(
+            "SELECT COALESCE(series, ''), COALESCE(year, 0), COALESCE(sg_number, ''), \
+             COALESCE(image_path, ''), COALESCE(catalog_code, '') \
+             FROM stamps WHERE rowid = ?1",
+            [rowid],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .map_err(|e| format!("Stamp rowid {rowid} not found: {e}"))?;
+
+    let year_opt = if year > 0 { Some(year) } else { None };
+    let fetched = crate::album_globals::generator_new::helpers::fetch_and_filter_stamps(
+        conn, &series, year_opt, year_opt,
+    )
+    .map_err(|e| format!("Failed to load stamp metadata for preview: {e}"))?;
+
+    let target_sg = sg_number.trim();
+    let target_img = image_path.trim();
+    let stamp = fetched
+        .iter()
+        .find(|s| {
+            s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == target_sg
+                && s.image_path.trim() == target_img
+        })
+        .or_else(|| {
+            fetched
+                .iter()
+                .find(|s| s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == target_sg)
+        })
+        .or_else(|| fetched.first())
+        .cloned()
+        .ok_or_else(|| format!("No stamp record matched rowid {rowid} in series '{series}'"))?;
+
+    let cfg_defaults = crate::config::Config::default();
+    let reference_width_mm = config
+        .reference_width_mm
+        .unwrap_or_else(|| cfg_defaults.reference_width_mm.unwrap_or(25.0))
+        as f64;
+    let reference_height_mm = config
+        .reference_height_mm
+        .unwrap_or_else(|| cfg_defaults.reference_height_mm.unwrap_or(30.0))
+        as f64;
+    let extra_width_mm = config.extra_width_mm.unwrap_or(0.0) as f64;
+    let extra_height_mm = config.extra_height_mm.unwrap_or(0.0) as f64;
+    let stamp_box_adjust_mm = config.stamp_box_adjust.unwrap_or(0.0) as f64;
+
+    let (mm_per_pixel_w, mm_per_pixel_h) = crate::image_utils::calc_mm_per_pixel_embedded(
+        reference_width_mm as f32,
+        reference_height_mm as f32,
+    )
+    .unwrap_or((0.15_f32, 0.15_f32));
+
+    let colnect_w = stamp
+        .attrs
+        .get("colnect_width_mm")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let colnect_h = stamp
+        .attrs
+        .get("colnect_height_mm")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
+
+    let (est_width_mm, est_height_mm) = if let (Some(cw), Some(ch)) = (colnect_w, colnect_h) {
+        (cw, ch)
+    } else if let (Some(pw), Some(ph)) = (stamp.image_width_px, stamp.image_height_px) {
+        (
+            (pw as f64) * (mm_per_pixel_w as f64),
+            (ph as f64) * (mm_per_pixel_h as f64),
+        )
+    } else {
+        let full_img = crate::file_utils::resolve_album_image_path(album_name, &stamp.image_path);
+        if let Some((w, h)) =
+            estimate_real_dimensions(&full_img.to_string_lossy(), mm_per_pixel_w, mm_per_pixel_h)
+        {
+            (w as f64, h as f64)
+        } else {
+            (reference_width_mm, reference_height_mm)
+        }
+    };
+
+    let base_box_width_mm = est_width_mm + extra_width_mm + stamp_box_adjust_mm;
+    let base_box_height_mm = est_height_mm + extra_height_mm + stamp_box_adjust_mm;
+    let style_delta = stamp
+        .attrs
+        .get("native_style_json")
+        .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j))
+        .unwrap_or(0.0);
+    let emit_w = (base_box_width_mm + style_delta).max(10.0);
+    let emit_h = (base_box_height_mm + style_delta).max(10.0);
+
+    let text = build_stamp_text(&stamp, config, emit_w, emit_h);
+
+    let sgnum = if let Some(catalog_number) = stamp.attrs.get("catalog_number") {
+        clean_text(catalog_number)
+    } else if let Some(scott) = stamp.attrs.get("scott_number") {
+        clean_text(scott)
+    } else {
+        clean_text(stamp.attrs.get("sg_number").unwrap_or(&String::new()))
+    };
+    let default_code =
+        crate::catalog::normalize_catalog_type(&config.effective_default_catalog_code());
+    let heading_catalog_code = if !db_catalog_code.trim().is_empty() {
+        crate::catalog::normalize_catalog_type(&db_catalog_code)
+    } else {
+        stamp
+            .attrs
+            .get("catalog_code")
+            .map(|v| crate::catalog::normalize_catalog_type(v))
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(default_code)
+    };
+    let include_catalog_numbers = config.include_catalog_numbers.unwrap_or(true);
+    let heading_label = if include_catalog_numbers {
+        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+            config,
+            Some(heading_catalog_code.as_str()),
+        )
+    } else {
+        String::new()
+    };
+    let sh_font = config
+        .stamp_heading_font
+        .clone()
+        .unwrap_or_else(|| "HN".to_string());
+    let sh_size = config.stamp_heading_size.unwrap_or(10.0) as f64;
+    let stamp_name = stamp.attrs.get("colnect_name").map(|s| s.as_str());
+    let heading_perforation = stamp
+        .attrs
+        .get("colnect_perforation")
+        .or_else(|| stamp.attrs.get("perforation"))
+        .map(|s| s.as_str());
+    let heading = crate::album_globals::generator_new::emit::format_stamp_heading(
+        &heading_label,
+        &sgnum,
+        stamp_name,
+        heading_perforation,
+        config.include_perforation.unwrap_or(true),
+        emit_w,
+        sh_size as i32,
+    )
+    .map(|h| unescape_preview_newlines(&h))
+    .unwrap_or_default();
+
+    let page_width = config.album_page_width_mm.unwrap_or(215.9) as f64;
+    let page_height = config.album_page_height_mm.unwrap_or(279.4) as f64;
+    let left_margin = config.page_left_margin_mm.unwrap_or(15.0) as f64;
+    let right_margin = config.page_right_margin_mm.unwrap_or(15.0) as f64;
+    let top_margin = config.page_top_margin_mm.unwrap_or(15.0) as f64;
+    let bottom_margin = config.page_bottom_margin_mm.unwrap_or(15.0) as f64;
+    let border_outer = config.page_border_outer.unwrap_or(0.5) as f64;
+    let border_inner1 = config.page_border_inner1.unwrap_or(0.1) as f64;
+    let border_inner2 = config.page_border_inner2.unwrap_or(0.0) as f64;
+    let border_spacing = config.page_border_spacing.unwrap_or(1.0) as f64;
+    let border_inset = 2.0 * (border_outer + border_inner1 + border_inner2 + border_spacing);
+    let usable_page_width_mm = (page_width - left_margin - right_margin - border_inset).max(40.0);
+    let usable_page_height_mm = (page_height - top_margin - bottom_margin - border_inset).max(60.0);
+
+    let caption_font = config
+        .row_start_es_font
+        .clone()
+        .unwrap_or_else(|| "HN".to_string());
+    let caption_size_pt = config.row_start_es_size.unwrap_or(6.0) as f64;
+
+    Ok(StampPreviewText {
+        heading,
+        left: unescape_preview_newlines(&text.left),
+        centre: unescape_preview_newlines(&text.centre),
+        right: unescape_preview_newlines(&text.right),
+        est_width_mm,
+        est_height_mm,
+        base_box_width_mm,
+        base_box_height_mm,
+        stamp_box_adjust_mm,
+        usable_page_width_mm,
+        usable_page_height_mm,
+        heading_font: sh_font,
+        heading_size_pt: sh_size,
+        caption_font,
+        caption_size_pt,
+        include_catalog_numbers,
+    })
 }
 
 #[cfg(test)]

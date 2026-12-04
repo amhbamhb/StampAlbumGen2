@@ -158,3 +158,41 @@ printing_type = true
     assert!(text.centre.contains("two plates:"));
     assert!(text.centre.contains("Printing type: Typography"));
 }
+
+#[test]
+fn preview_stamp_text_for_rowid_matches_config_heading_and_multiline_caption() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("preview_test.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    conn.execute(
+        "INSERT INTO stamps (
+            year, series, sg_number, type, denomination, color, description,
+            stamps_issued, mint_condition, unused, image_path, catalog_code,
+            colnect_name, colnect_width, colnect_height, colnect_printing, colnect_format,
+            colnect_emission, colnect_paper, colnect_colors, watermark
+        ) VALUES (
+            1970, '1970 New Civil Law', '1104', 'Stamp', '25C', 'multicoloured',
+            'Professor E. M. Meijers (author of Burgerlijk Wetboek).',
+            '30334500', '0.29', '0.29', 'images/934.jpg', 'SG',
+            'Professor E. M. Meijers', '36', '25', 'Photogravure', 'Stamp',
+            'Commemorative', 'phosphorescent paper', 'Multicolor', 'No Watermark'
+        )",
+        [],
+    )
+    .expect("insert stamp");
+    let rowid = conn.last_insert_rowid();
+    let cfg = rich_config();
+    let preview = preview_stamp_text_for_rowid_with_config(&conn, rowid, "Netherlands", &cfg)
+        .expect("preview should succeed");
+    assert_eq!(preview.left, "25C");
+    assert!(preview.right.contains("0.29"));
+    assert!(preview.centre.contains("30,334,500"));
+    assert!(preview.centre.contains("Printing type: Photogravure;"));
+    assert!(preview.centre.contains("Paper: phosphorescent paper;"));
+    assert!(preview.centre.contains("multicoloured"));
+    assert!(preview.heading.contains("1104"));
+    assert!((preview.est_width_mm - 36.0).abs() < 1e-6);
+    assert!((preview.est_height_mm - 25.0).abs() < 1e-6);
+    assert!(preview.usable_page_width_mm > 150.0);
+    assert!(preview.usable_page_height_mm > 200.0);
+}

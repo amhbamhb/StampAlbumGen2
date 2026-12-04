@@ -338,3 +338,26 @@ fn exhaustive_stamp_style_options_render_end_to_end_in_native_pdf() {
     assert!(rendered_pages >= 1);
     assert!(pdf_path.exists());
 }
+
+#[test]
+fn feature_box_auto_expand_roundtrips_and_emits_save_restore_command() {
+    let style = StampNativeStyle {
+        feature_box_auto_expand: true,
+        ..Default::default()
+    };
+    assert!(!style.is_empty());
+    let json = style.to_json_string();
+    assert!(auto_expand_from_json(&json));
+    assert!(!auto_expand_from_json("{}"));
+    let pre = style.emit_pre_commands();
+    let post = style.emit_post_commands();
+    assert_eq!(
+        pre.first().map(String::as_str),
+        Some("NATIVE_STAMP_SETTINGS_SAVE")
+    );
+    assert!(pre.iter().any(|l| l == "NATIVE_STAMP_AUTO_EXPAND (ON)"));
+    assert_eq!(
+        post.last().map(String::as_str),
+        Some("NATIVE_STAMP_SETTINGS_RESTORE")
+    );
+}

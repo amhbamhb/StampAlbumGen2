@@ -4587,6 +4587,7 @@ function defaultStampNativeStyle() {
         inner_border_style: '',
         inner_border_color: '',
         box_size_adjust_mm: null,
+        feature_box_auto_expand: false,
         label_above: defaultStampLabelStyle(),
         label_below: defaultStampLabelStyle(),
         label_left: defaultStampLabelStyle(),
@@ -4647,10 +4648,17 @@ function summarizeStampStylePills(style) {
     if (s.box_size_adjust_mm !== null && s.box_size_adjust_mm !== undefined && s.box_size_adjust_mm !== '') {
         pills.push({ text: `Box: ${s.box_size_adjust_mm > 0 ? '+' : ''}${s.box_size_adjust_mm}mm` });
     }
-    if (String(s.label_above?.text || '').trim()) pills.push({ text: `Above: "${s.label_above.text}"` });
-    if (String(s.label_below?.text || '').trim()) pills.push({ text: `Below: "${s.label_below.text}"` });
-    if (String(s.label_left?.text || '').trim()) pills.push({ text: `Left: "${s.label_left.text}"` });
-    if (String(s.label_right?.text || '').trim()) pills.push({ text: `Right: "${s.label_right.text}"` });
+    if (s.feature_box_auto_expand) {
+        pills.push({ text: 'Dedicated Feature (Auto-Expand)' });
+    }
+    const clipLbl = (t) => {
+        const clean = String(t || '').trim();
+        return clean.length > 26 ? `${clean.slice(0, 23)}…` : clean;
+    };
+    if (String(s.label_above?.text || '').trim()) pills.push({ text: `Above: "${clipLbl(s.label_above.text)}"` });
+    if (String(s.label_below?.text || '').trim()) pills.push({ text: `Below: "${clipLbl(s.label_below.text)}"` });
+    if (String(s.label_left?.text || '').trim()) pills.push({ text: `Left: "${clipLbl(s.label_left.text)}"` });
+    if (String(s.label_right?.text || '').trim()) pills.push({ text: `Right: "${clipLbl(s.label_right.text)}"` });
     if (s.grayscale === true) pills.push({ text: 'Grayscale' });
     else if (s.grayscale === false) pills.push({ text: 'Full Color' });
     if (s.hide_image) pills.push({ text: 'Blank Mount' });
@@ -4781,6 +4789,7 @@ function readStampStyleForm() {
         inner_border_style: innerEnabled ? val('ssInnerBorderStyle') : '',
         inner_border_color: innerEnabled ? val('ssInnerBorderColor') : '',
         box_size_adjust_mm: parseOptNumInput('ssBoxSizeAdjust'),
+        feature_box_auto_expand: checked('ssFeatureBoxAutoExpand'),
         label_above: aboveText ? { text: aboveText, font: tbFont, size_pt: tbSize, color: tbColor } : defaultStampLabelStyle(),
         label_below: belowText ? { text: belowText, font: tbFont, size_pt: tbSize, color: tbColor } : defaultStampLabelStyle(),
         label_left: leftText ? { text: leftText, font: lrFont, size_pt: lrSize, color: lrColor } : defaultStampLabelStyle(),
@@ -4833,6 +4842,7 @@ function populateStampStyleForm(style) {
     setVal('ssInnerBorderStyle', normBorderStyle(s.inner_border_style));
     setVal('ssInnerBorderColor', s.inner_border_color || '');
     setVal('ssBoxSizeAdjust', s.box_size_adjust_mm);
+    setChk('ssFeatureBoxAutoExpand', s.feature_box_auto_expand);
 
     const primaryTB = (s.label_above && s.label_above.text) ? s.label_above : (s.label_below || defaultStampLabelStyle());
     const primaryLR = (s.label_left && s.label_left.text) ? s.label_left : (s.label_right || defaultStampLabelStyle());
@@ -4929,14 +4939,15 @@ function updateStampStylePreview() {
             }
         }
         const adj = Number(s.box_size_adjust_mm || 0);
+        box.classList.toggle('is-auto-expanded', !!s.feature_box_auto_expand);
         const boxW = Math.max(92, Math.min(184, 132 + adj * 4));
         const boxH = Math.max(104, Math.min(196, 148 + adj * 4));
         box.style.width = `${boxW.toFixed(0)}px`;
         box.style.height = `${boxH.toFixed(0)}px`;
-        const padH = s.image_padding_h != null ? Number(s.image_padding_h) : 2.0;
-        const padV = s.image_padding_v != null ? Number(s.image_padding_v) : 2.0;
-        const padPxH = Math.max(2, Math.min(18, 3 + padH * 2.0));
-        const padPxV = Math.max(2, Math.min(18, 3 + padV * 2.0));
+        const padH = s.padding_h != null ? Number(s.padding_h) : 2.0;
+        const padV = s.padding_v != null ? Number(s.padding_v) : 2.0;
+        const padPxH = Math.max(2, Math.min(18, 3 + padH * 1.6));
+        const padPxV = Math.max(2, Math.min(18, 3 + padV * 1.6));
         box.style.padding = `${padPxV.toFixed(1)}px ${padPxH.toFixed(1)}px`;
     }
 
@@ -5018,7 +5029,7 @@ function updateStampStylePreview() {
             let rowHtml = '';
             if (denom || rightCol) {
                 if (alignMode === 'CENTER') {
-                    rowHtml = `<div style='text-align:center;font-weight:600;'>${html([denom, rightCol].filter(Boolean).join(' · '))}</div>`;
+                    rowHtml = `<div style='text-align:center;font-weight:600;white-space:pre-line;'>${html([denom, rightCol].filter(Boolean).join(' · '))}</div>`;
                 } else if (alignMode === 'CNR_CENTER') {
                     rowHtml = `<div class='stampStylePrevCapRow' style='padding:0 10px;'><span>${html(denom)}</span><span>${html(rightCol)}</span></div>`;
                 } else {
@@ -5037,6 +5048,7 @@ function updateStampStylePreview() {
         rightEl.textContent = s.label_right.text || '';
         applyLabelFontToPreviewEl(rightEl, s.label_right.font, s.label_right.size_pt, s.label_right.color);
     }
+    updateStampStyleFitIndicator(s);
 
     const pills = summarizeStampStylePills(s);
     const badge = document.getElementById('stampStyleOverrideCountBadge');
@@ -5061,6 +5073,115 @@ function updateStampStylePreview() {
 
 function onStampStyleFieldInput() {
     updateStampStylePreview();
+}
+
+let stampStylePreviewData = null;
+
+function estimateWrappedLabelHeightMm(text, sizePt, slotWidthMm) {
+    const clean = String(text || '').trim();
+    if (!clean) return { lines: 0, heightMm: 0 };
+    const pt = (sizePt && Number.isFinite(sizePt) && sizePt > 0) ? Number(sizePt) : 6.0;
+    const charW = Math.max(0.8, pt * 0.195);
+    const maxChars = Math.max(1, Math.floor(Math.max(4, slotWidthMm) / charW));
+    let totalLines = 0;
+    for (const para of clean.split('\n')) {
+        const words = para.trim().split(/\s+/).filter(Boolean);
+        if (!words.length) {
+            totalLines += 1;
+            continue;
+        }
+        let lineLen = 0;
+        let pLines = 1;
+        for (const w of words) {
+            if (lineLen === 0) {
+                if (w.length > maxChars) {
+                    pLines += Math.ceil(w.length / maxChars) - 1;
+                    lineLen = w.length % maxChars || maxChars;
+                } else {
+                    lineLen = w.length;
+                }
+            } else if (lineLen + 1 + w.length <= maxChars) {
+                lineLen += 1 + w.length;
+            } else {
+                pLines += 1;
+                lineLen = w.length > maxChars ? (w.length % maxChars || maxChars) : w.length;
+                if (w.length > maxChars) pLines += Math.ceil(w.length / maxChars) - 1;
+            }
+        }
+        totalLines += pLines;
+    }
+    const lineAdvance = pt * 0.352778 * 1.18;
+    return { lines: totalLines, heightMm: totalLines * lineAdvance };
+}
+
+function updateStampStyleFitIndicator(s) {
+    const el = document.getElementById('stampStyleFitStatus');
+    if (!el) return;
+    const pv = stampStylePreviewData;
+    const adj = Number(s.box_size_adjust_mm || 0);
+    const baseW = pv ? Number(pv.base_box_width_mm || 38) : 38;
+    const baseH = pv ? Number(pv.base_box_height_mm || 28) : 28;
+    const estW = pv ? Number(pv.est_width_mm || 36) : 36;
+    const estH = pv ? Number(pv.est_height_mm || 25) : 25;
+    const pageW = pv ? Number(pv.usable_page_width_mm || 185.9) : 185.9;
+    const pageH = pv ? Number(pv.usable_page_height_mm || 249.4) : 249.4;
+    const boxW = Math.max(10, baseW + adj);
+    const boxH = Math.max(10, baseH + adj);
+    const innerInset = s.inner_border_enabled ? (Number(s.inner_border_offset_mm ?? 1.0) + Number(s.inner_border_width_mm ?? 0.2) + 0.4) : 0.7;
+    const slotW = Math.max(6, boxW - 2 * innerInset);
+    const tbSize = s.label_above?.size_pt || s.label_below?.size_pt || 6.0;
+    const aboveEst = estimateWrappedLabelHeightMm(s.label_above?.text, tbSize, slotW);
+    const belowEst = estimateWrappedLabelHeightMm(s.label_below?.text, tbSize, slotW);
+    const insideTextH = (aboveEst.heightMm > 0 ? aboveEst.heightMm + 1.0 : 0) + (belowEst.heightMm > 0 ? belowEst.heightMm + 1.0 : 0);
+    const minPhotoH = s.hide_image ? 0 : 8.0;
+    const availInsideH = Math.max(0, boxH - 2 * innerInset);
+    const hasSide = !!(String(s.label_left?.text || '').trim() || String(s.label_right?.text || '').trim());
+    const reqSideW = Number(s.side_label_wrap_width_mm || 14.0);
+
+    el.classList.remove('is-ok', 'is-warn', 'is-error');
+    if (s.feature_box_auto_expand) {
+        const sideNote = hasSide
+            ? ` Side notes auto-wrap cleanly inside the usable page frame.`
+            : '';
+        el.classList.add('is-ok');
+        el.textContent = `Dedicated Feature active: box will auto-expand up to ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm page margins on its own row while keeping the stamp photo at ~${estW.toFixed(0)}×${estH.toFixed(0)} mm.${sideNote}`;
+        return;
+    }
+
+    if (insideTextH > 0 && (insideTextH + minPhotoH) > availInsideH) {
+        el.classList.add('is-error');
+        el.textContent = `Fit warning: Above/Below text (~${insideTextH.toFixed(1)} mm wrapped) is too tall for the fixed ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box. Shorten text, reduce font size, increase Box Size Adjust, or check "Dedicated Feature / Auto-Expand Box" in Tab 1.`;
+        return;
+    }
+
+    const sideMarginAvail = Math.max(0, (pageW - boxW) / 2 - 1.0);
+    if (hasSide && reqSideW > sideMarginAvail) {
+        el.classList.add('is-warn');
+        el.textContent = `Fits inside ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box. Side labels will automatically clamp to ${sideMarginAvail.toFixed(1)} mm so they stay inside the page border.`;
+        return;
+    }
+
+    el.classList.add('is-ok');
+    el.textContent = `Fits cleanly inside ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box (usable page frame: ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm).`;
+}
+
+async function fetchStampPreviewText(rowid) {
+    try {
+        const res = await fetch(`/api/stamp-preview-text?rowid=${encodeURIComponent(rowid)}`);
+        const data = await res.json();
+        if (!data || !data.ok || !data.preview) return;
+        if (String(stampStyleCurrentRowid) !== String(rowid)) return;
+        stampStylePreviewData = data.preview;
+        stampStyleCurrentMeta = {
+            heading: data.preview.heading || '',
+            denom: data.preview.left || '',
+            rightCol: data.preview.right || '',
+            desc: data.preview.centre || '',
+        };
+        updateStampStylePreview();
+    } catch (_) {
+        // Keep fast local fallback preview if endpoint is unavailable
+    }
 }
 
 function openStampStyleModal() {
@@ -5105,9 +5226,11 @@ function openStampStyleModal() {
     const pasteBtn = document.getElementById('stampStylePasteBtn');
     if (pasteBtn) pasteBtn.disabled = !copiedStampStyle;
 
+    stampStylePreviewData = null;
     populateStampStyleForm(parseStampNativeStyle(l.native_style_json));
     switchStampStyleTab('frame');
     updateStampStylePreview();
+    fetchStampPreviewText(l.rowid);
     setStampStyleStatus('Ready — changes are previewed live and saved to SQLite.', '');
 
     updateStampStyleDbUpgradeNotice();

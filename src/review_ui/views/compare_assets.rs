@@ -239,7 +239,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
             <div class='stampStylePreviewCol'>
                 <div class='stampStylePreviewHead'>
                     <strong>Live Mini-Preview</strong>
-                    <span class='stampStylePreviewHint'>Approximate Native PDF appearance</span>
+                    <span class='stampStylePreviewHint'>Live config.toml heading, full caption &amp; fit check</span>
                 </div>
                 <div id='stampStylePreviewStage' class='stampStylePreviewStage'>
                     <div id='stampStylePrevHeading' class='stampStylePrevHeading'></div>
@@ -257,6 +257,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                     </div>
                     <div id='stampStylePrevCaption' class='stampStylePrevCaption'></div>
                 </div>
+                <div id='stampStyleFitStatus' class='stampStyleFitStatus' role='status'></div>
                 <div id='stampStyleModalSummaryPills' class='stampStyleModalSummaryPills'></div>
                 <div class='stampStyleQuickActions'>
                     <button type='button' class='btn-refresh' onclick='copyStampStyle()' title='Copy this stamp&apos;s style settings so you can paste onto another stamp'>Copy Style</button>
@@ -373,13 +374,17 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                             </label>
                             <div class='ssInlineHelp'>Adds or subtracts mm relative to your album&apos;s default stamp box size (positive enlarges; negative tightens).</div>
                         </div>
+                        <label class='ssCheckRow ssFeatureExpandRow' style='margin-top:10px;'>
+                            <input id='ssFeatureBoxAutoExpand' type='checkbox' onchange='onStampStyleFieldInput()' />
+                            <span><strong>Dedicated Feature / Auto-Expand Box (up to full page margins)</strong> &#8212; automatically widens and deepens this stamp&apos;s frame on its own row to fit long Above/Below collector notes or articles, while keeping the stamp photo at its true physical size.</span>
+                        </label>
                     </div>
                 </div>
 
                 <div id='stampStyleTab_labels' class='stampStyleTabPane'>
                     <div class='ssFieldGroup'>
                         <div class='ssGroupTitle'>Visual Label Positions Around This Stamp</div>
-                        <p class='ssInlineHelp' style='margin:0 0 8px 0;'>Type short collector notes such as die/plate varieties, watermarks, perforation gauges, or printings. Leave any box blank to omit that label.</p>
+                        <p class='ssInlineHelp' style='margin:0 0 8px 0;'>Add collector notes or longer feature text (die/plate varieties, watermarks, perforations, or history). Inside Above/Below notes word-wrap automatically inside the box (enable <strong>Dedicated Feature / Auto-Expand Box</strong> in Tab 1 for long articles up to full page width), and Left/Right side notes automatically wrap within the remaining page margin so they never overflow the page border.</p>
                         <div class='ssCrossLayout'>
                             <div class='ssCrossTop'>
                                 <label class='ssField'>
