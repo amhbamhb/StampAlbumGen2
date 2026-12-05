@@ -638,6 +638,74 @@ The *Stamp Page Import* card lets you import saved stamp catalog web pages (`.ht
 )
 
 #pagebreak()
+==== 2.3.2.4 Database Backups (Manual, Verified & Automatic Protection)
+
+Your stamp collection database represents hours of careful matching, custom captions, mount sizes, and per-stamp styles. The *Database Backups* card gives you one-click manual backups, direct folder access, easy restore, and full visibility into the automatic safety backups created before program and database updates.
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#F8FAFC"),
+  stroke: 0.6pt + rgb("#CBD5E1"),
+  radius: 5pt,
+  inset: 8pt,
+  [
+    #grid(
+      columns: (46%, 1fr),
+      gutter: 10pt,
+      align: top,
+      [
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 2pt,
+          width: 100%,
+          [#image("../images/fig2_7u_db_backups_card.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.8pt, fill: rgb("#475569"), style: "italic")[Figure 2.7u: Database Backups card showing Backup, Open Folder, Restore, count, and folder path.]]
+        #v(6pt)
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 4pt,
+          width: 100%,
+          [#image("../images/fig2_7v_db_backup_verified.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.8pt, fill: rgb("#475569"), style: "italic")[Figure 2.7v: Verified backup confirmation showing file size and timestamped filename.]]
+      ],
+      [
+        #text(size: 9.8pt, weight: "bold", fill: rgb("#1B365D"))[Manual Backups, Verification & Restore]
+        #v(3pt)
+        #set text(size: 8.6pt, fill: rgb("#1F2A37"))
+        #set par(justify: false, leading: 0.55em)
+        - *Backup Database Now (Quick & Verified):* Even though clicking *Backup Database Now* finishes in a moment, behind the scenes Stamp Album Generator 2 safely copies your active database into this country's `db_backups/` folder, runs a full *SQLite integrity check* to verify the backup file is healthy and complete, updates the *Backups* count, and confirms the saved file size and timestamped name (Figure 2.7v).
+        - *Open Backups Folder & Viewing Your Data:* Click *Open Backups Folder* to open `<YourFolder>/StampAlbumGen2/Albums/<Country>/db_backups` directly in your computer's file explorer. Every backup is a standard SQLite file that you can browse or export anytime using free tools such as *DB Browser for SQLite* (Windows/Linux/macOS), *SQLiteStudio*, *DBeaver*, or the *SQLite Viewer* extension for VS Code.
+        - *Restore Backup…:* Made an accidental change and want to step back? Click *Restore Backup…* to choose any saved snapshot. Before restoring, the program automatically saves a fresh *pre-restore safety backup* of your current database, restores your chosen snapshot, verifies integrity, and reloads the workspace cleanly.
+      ],
+    )
+  ],
+)
+#v(4pt)
+
+#config_row(
+  "Automatic Backups Before Program & Database Updates",
+  "Figure 2.7w: Optional Database Update dialog showing Automatic Backup & Auto-Restore Protection.",
+  "../images/fig2_7w_db_upgrade_dialog.png",
+  img_width: 45%,
+  [
+    - *Always Backed Up Automatically:* Whenever a new release of Stamp Album Generator 2 introduces an optional database upgrade (or runs a program update), the *Optional Database Update Available* dialog explains in plain English exactly what is being added—and nothing is changed without your permission.
+    - *Built-In Auto-Restore Safety Net:* Before touching a single table, Stamp Album Generator 2 automatically writes a verified, timestamped backup into this country's `db_backups/` folder, validates SQLite integrity, and confirms your exact stamp count. If anything ever goes wrong, your database is *automatically restored from that backup* so you cannot lose any data.
+    - *Skip Anytime Without Worry:* Clicking *Not Now (Keep Current Database)* lets you keep working normally with your existing database; you can return and apply the update later whenever you choose.
+  ],
+)
+
+#pagebreak()
 == 2.4 Side-by-Side Stamp Matching
 
 #ui_box(
