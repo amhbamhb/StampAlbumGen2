@@ -118,9 +118,12 @@ Every agent must run and pass the following quality gates BEFORE staging or comm
 - Prefer `?`, `ok_or_else`, `unwrap_or_else`, or `match` with a meaningful error.
 - In request handlers and background tasks, return structured errors instead of panicking.
 
-### 2. Cross-Platform Compatibility
+### 2. Cross-Platform Compatibility (Windows & Linux — MANDATORY)
 
-- All changes must remain compatible with both **Windows and Linux**.
+- All changes must remain compatible with both **Windows and Linux** (including `--features rfd` native dialogs used by Windows release builds).
+- **Always Test / Audit Windows Build Compatibility Before Release:**
+  - Verify `#[cfg(windows)]` / `#[cfg(feature = "rfd")]` code paths and run Windows build/test checks whenever a Windows target or runner is available (e.g. `cargo check --target x86_64-pc-windows-gnu` or `windows-latest` CI/release tests).
+  - **Never embed raw `Path::display()` inside quoted `.stampalbum`, `.txt`, or TOML string literals in tests or production code** — Windows temp paths (`C:\Users\...`) contain backslashes (`\U`, `\a`, `\t`) that fail escape parsing! Always use portable relative paths (e.g. `"images/stamp.png"`) or normalize separators to `/` before emitting quoted path strings.
 - Use `std::path::Path`/`PathBuf` for path handling — never raw string concatenation.
 - Avoid shell-specific assumptions in commands or scripts.
 

@@ -805,7 +805,7 @@ fn oversized_labels_auto_assemble_without_explicit_flag_and_split_row_cleanly() 
             "ROW_START_FS (HN 6 0.2 4.0)\n",
             "STAMP_ADD (30 30 \"Before\" \"\" \"\" \"\")\n",
             "NATIVE_STAMP_SETTINGS_SAVE\n",
-            "STAMP_ADD_IMG (40 30 \"{img}\" \"25c\" \"\" \"SG 1104\")\n",
+            "STAMP_ADD_IMG (40 30 \"stamp_auto.png\" \"25c\" \"\" \"SG 1104\")\n",
             "NATIVE_STAMP_IMAGE_LABEL (HB 9 black \"{above}\" \"{below}\")\n",
             "NATIVE_STAMP_IMAGE_SIDE_LABEL (HN 8 black 30 6 \"{left}\" \"{right}\")\n",
             "NATIVE_STAMP_SETTINGS_RESTORE\n",
@@ -815,7 +815,6 @@ fn oversized_labels_auto_assemble_without_explicit_flag_and_split_row_cleanly() 
         below = long_below,
         left = long_left,
         right = long_right,
-        img = img_path.display(),
     );
     std::fs::write(&input, &source).map_err(|e| e.to_string())?;
 
