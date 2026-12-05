@@ -308,6 +308,26 @@ pub fn start_background_update() -> Result<(), String> {
     Ok(())
 }
 
+/// Aborts the update pipeline before binary replacement if any country database backup failed.
+pub(crate) fn ensure_pre_update_backups_succeeded(
+    summary: &crate::db_utils::migrations::BulkBackupSummary,
+) -> Result<(), String> {
+    if summary.failed.is_empty() {
+        return Ok(());
+    }
+    let details = summary
+        .failed
+        .iter()
+        .map(|(path, err)| format!("{} ({})", path.display(), err))
+        .collect::<Vec<_>>()
+        .join("; ");
+    Err(format!(
+        "Pre-update database backup failed for {} database(s): {}. Aborting update before replacing the application so your data remains protected.",
+        summary.failed.len(),
+        details
+    ))
+}
+
 /// Executes download, checksum verification, atomic binary replacement, and optionally triggers restart.
 pub fn run_update_pipeline(trigger_restart: bool) -> Result<String, String> {
     let update_info = check_for_updates(true)?;
@@ -513,6 +533,7 @@ pub fn run_update_pipeline(trigger_restart: bool) -> Result<String, String> {
             db_backup_summary.failed.len()
         );
     }
+    ensure_pre_update_backups_succeeded(&db_backup_summary)?;
 
     set_update_progress(UpdateProgressStatus {
         state: UpdateState::Replacing,

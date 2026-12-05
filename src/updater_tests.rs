@@ -179,3 +179,25 @@ fn test_sanitize_executable_path() {
         PathBuf::from("stamp_album_gen2.exe")
     );
 }
+
+#[test]
+fn pre_update_backup_check_aborts_and_reports_failed_databases() {
+    let ok_summary = crate::db_utils::migrations::BulkBackupSummary {
+        backed_up: vec![PathBuf::from("Albums/Canada/db_backups/Canada.db.bak.1")],
+        failed: Vec::new(),
+    };
+    assert!(ensure_pre_update_backups_succeeded(&ok_summary).is_ok());
+
+    let bad_summary = crate::db_utils::migrations::BulkBackupSummary {
+        backed_up: vec![PathBuf::from("Albums/Canada/db_backups/Canada.db.bak.1")],
+        failed: vec![(
+            PathBuf::from("Albums/Switzerland/Switzerland.db"),
+            "permission denied".to_string(),
+        )],
+    };
+    let err = ensure_pre_update_backups_succeeded(&bad_summary)
+        .expect_err("failed country backups must abort the update");
+    assert!(err.contains("Switzerland.db"));
+    assert!(err.contains("permission denied"));
+    assert!(err.contains("Aborting update"));
+}

@@ -405,3 +405,42 @@ fn bulk_pre_update_backup_backs_up_all_country_databases() {
         );
     }
 }
+
+#[test]
+fn init_db_aborts_without_modifying_legacy_db_when_safety_backup_fails() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("Legacy.db");
+    {
+        // Create an older legacy stamps table missing required migration columns.
+        let conn = Connection::open(&db_path).expect("open legacy db");
+        conn.execute_batch(
+            "CREATE TABLE stamps (id INTEGER PRIMARY KEY, sg_number TEXT);
+             INSERT INTO stamps (sg_number) VALUES ('SG-1');",
+        )
+        .expect("seed legacy db");
+    }
+
+    // Block db_backups/ creation by placing a regular file where the folder must be created.
+    std::fs::write(dir.path().join(super::DB_BACKUPS_DIR_NAME), b"blocker")
+        .expect("create db_backups file blocker");
+
+    let res = crate::db_utils::init::init_db(db_path.to_str().expect("utf8 path"));
+    assert!(
+        res.is_err(),
+        "init_db must abort when a required pre-migration backup cannot be created"
+    );
+
+    // Verify migrations did NOT run on the unprotected database.
+    let verify_conn = Connection::open(&db_path).expect("reopen legacy db");
+    let has_migrations_table: i64 = verify_conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("check schema_migrations");
+    assert_eq!(
+        has_migrations_table, 0,
+        "schema_migrations should not be created after aborting on failed safety backup"
+    );
+}

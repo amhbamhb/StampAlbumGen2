@@ -109,3 +109,18 @@ fn external_album_inspect_endpoint_reports_sample_and_rejects_cross_origin() {
     assert_eq!(response.status().as_u16(), 400);
     worker.join().expect("API worker");
 }
+
+#[test]
+fn renderer_inside_album_scope_respects_album_local_override() {
+    let dir = tempfile::tempdir().expect("album override dir");
+    std::fs::write(
+        dir.path().join("config.toml"),
+        "[runtime]\npdf_renderer = \"albumeasy\"\nalbumeasy_cli_path = \"/custom/albumeasy\"\nalbumeasy_pdf_timeout_secs = 42\n",
+    )
+    .expect("write album config override");
+
+    let (cli, timeout) = crate::config::with_album_config_override(dir.path(), renderer)
+        .expect("resolve renderer inside album override");
+    assert_eq!(cli, "/custom/albumeasy");
+    assert_eq!(timeout, Duration::from_secs(42));
+}

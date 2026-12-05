@@ -267,11 +267,14 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
         ) {
             Ok(bp) => Some(bp),
             Err(e) => {
-                error!(
-                    "Could not create pre-migration safety backup for {}: {}",
+                let msg = format!(
+                    "Aborting database initialization: could not create required pre-migration safety backup for {}: {}",
                     db_path, e
                 );
-                None
+                error!("{}", msg);
+                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+                    std::io::Error::other(msg),
+                )));
             }
         }
     } else {

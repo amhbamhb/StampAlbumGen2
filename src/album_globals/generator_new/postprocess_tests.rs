@@ -92,3 +92,32 @@ fn page_banners_include_ordered_series_names_and_stay_idempotent() {
     center_tmp_pages(&path, &config, 220.0).expect("repeat centering");
     assert_eq!(std::fs::read_to_string(&path).expect("read output"), once);
 }
+
+#[test]
+fn series_named_flag_is_not_misclassified_as_cover_on_repeat_runs() {
+    let dir = tempfile::tempdir().expect("temporary output directory");
+    let path = dir.path().join("national_flags.txt");
+    let original = concat!(
+        "### Page 1 - Stamps ###\n",
+        "PAGE_START\n",
+        "# ROW_HEIGHT mm=95.0\n",
+        "# HEADING_DIAG sg=\"1\" catalog_code=\"sn\" label=\"Scott\" series=\"National Flags\"\n",
+        "ROW_START_ES (HN 6 0.1 6)\n",
+        "STAMP_ADD (24 28 \"10c\" \"\" \"\" \"\")\n",
+    );
+    std::fs::write(&path, original).expect("write output");
+    let mut config = crate::config::Config::with_defaults();
+    config.page_vertical_equal_spacing = Some(false);
+
+    center_tmp_pages(&path, &config, 220.0).expect("first centering pass");
+    let once = std::fs::read_to_string(&path).expect("read first pass");
+    assert!(once.contains("### Page 1 - National Flags ###"));
+    assert!(once.contains(CENTERING_MARKER));
+
+    center_tmp_pages(&path, &config, 220.0).expect("second centering pass");
+    let twice = std::fs::read_to_string(&path).expect("read second pass");
+    assert_eq!(
+        twice, once,
+        "### Page 1 - National Flags ### banner must not be treated as a flag cover on repeat passes"
+    );
+}
