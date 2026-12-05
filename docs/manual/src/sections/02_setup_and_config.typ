@@ -748,6 +748,50 @@ The *Album & PDF Generation* panel is where your matched stamps turn into crisp,
 )
 
 #pagebreak()
+=== 2.3.4 Current Review Session for `<Country>` Options
+
+Before you dive into side-by-side matching, the collapsible *Current Review Session Options* bar (which you can also jump to anytime with the purple *Stamp Display & Filter Options* button at the top) lets you control *which fields are copied when matching stamps*, *which rows are visible on screen*, and *how the Left panel is ordered*.
+
+#ui_box(
+  "Figure 2.7aa: Current Review Session Options Panel",
+  "Figure 2.7aa: Field overwrite checkboxes, Left/Right display filters, and Left-panel display Order dropdown (auto-saved).",
+  image_path: "../images/fig2_7aa_review_session_options.png",
+  width_val: 92%,
+)
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#EFF6FF"),
+  stroke: (left: 3pt + rgb("#1D4ED8"), rest: 0.5pt + rgb("#BFDBFE")),
+  radius: 4pt,
+  inset: 7pt,
+  [
+    #text(size: 9.0pt, weight: "bold", fill: rgb("#1E3A8A"))[How These Checkboxes Protect Your Existing Data]
+    #v(2pt)
+    #set text(size: 8.7pt, fill: rgb("#1F2A37"))
+    #set par(justify: false, leading: 0.55em)
+    When you link a Right-side candidate (from Colnect or a user-created CSV) to a Left-side stamp and click *Apply Matches To DB*, only the *checked* fields are copied over from the Right side. For example, if you already have careful *perforation* measurements on the Left side that you want to keep untouched, simply *uncheck `perforation`*—your Left-side perforation values will stay safe while the other checked details update. Every choice you make here is *automatically saved* for your next session!
+  ],
+)
+#v(2pt)
+
+#block[
+#set text(size: 9.7pt)
+#set par(leading: 0.6em)
+- *Stamp Detail Overwrite Toggles (`series`, `description`, `watermark`, `design`, `engraving`, `perforation`, `themes / context`):* Check each field you want imported/updated from the Right side when applying a match; uncheck any field whose existing Left-side data you want to preserve.
+- *Colnect Data & Link Toggles:*
+  - *`colnect links`:* Saves the direct catalog link back to the stamp's Colnect page.
+  - *`colnect image url`:* Saves the Colnect image reference URL for viewing/comparison.
+  - *`colnect metadata fields`:* Copies the extra rich Colnect details (paper, gum, print run, emission, format, printers, colors, cross-catalog codes, and more) that appear in captions and power the *Emission* and *Format* PDF filters.
+- *`replace catalog number`:* When checked, updates the Left stamp's catalog number with the matched candidate's preferred catalog number (for example your selected Scott or Stanley Gibbons catalog). Uncheck this if you prefer to keep your existing catalog numbering exactly as-is while still importing descriptions and metadata.
+- *Screen Display Filters (View Only — Never Changes Your Database):*
+  - *`right unmatched only`:* Hides Right-side candidates that are already linked to a Left stamp so you can focus strictly on remaining unmatched items.
+  - *`show left rows without images`:* Keeps Left-side stamps visible even when they do not have a photo yet. Uncheck this temporarily if you want to scroll only through stamps that already have images.
+- *`Order` Dropdown (Left-Panel Review Order):* Sets the display order of stamps shown on the Left side while you review (defaults to *Year then issue date in series then catalog number*). Note that this controls the *on-screen review order* in the Left panel, whereas *Stamp Sort Order* in Section 2.3.3 controls the order printed in your generated PDF album. Startup defaults for these options can also be customized globally under `[review_ui]` in Section 2.3.2.1 (*Configuration*).
+]
+
+#pagebreak()
 == 2.4 Side-by-Side Stamp Matching
 
 #ui_box(
