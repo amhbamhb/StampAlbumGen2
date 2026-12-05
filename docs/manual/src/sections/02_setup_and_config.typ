@@ -136,7 +136,7 @@ StampAlbumGen2 includes a seamless, safe update system designed to keep your sof
 - If you keep the application running continuously, it automatically checks again once every 6 hours. Results are cached so it never slows down your album work.
 - When an update is detected, a pulsating yellow badge appears on the main toolbar: *✨ Update to v1.15.11 Available*.
 
-=== The Update Preview Dialog
+=== 2.2.1 The Update Preview Dialog
 
 Clicking the update badge opens the *Software Update Available* modal window. The dialog is presented in a balanced, side-by-side view with clear details on the new release:
 
@@ -171,7 +171,7 @@ Clicking the update badge opens the *Software Update Available* modal window. Th
 )
 #v(8pt)
 
-=== In-Place Automatic Upgrade & Restart
+=== 2.2.2 In-Place Automatic Upgrade & Restart
 
 If you choose to upgrade, click the green *Update & Restart Now* button. Everything happens seamlessly in place:
 
@@ -185,7 +185,7 @@ If you choose to upgrade, click the green *Update & Restart Now* button. Everyth
 2. *Integrity & Safety Check:* The software automatically verifies the SHA-256 cryptographic checksum of the downloaded file before applying it, guaranteeing that the executable is authentic, complete, and uncorrupted.
 3. *In-Place Replacement & Restart:* The existing executable is replaced in place, and the program restarts automatically. Your browser automatically reconnects within seconds—ready to resume work with your databases intact.
 
-=== Configuration File Updates & Compatibility (`config.toml`)
+=== 2.2.3 Configuration File Updates & Compatibility (`config.toml`)
 
 When a new software version introduces new album styling options, margin controls, or layout flags, StampAlbumGen2 checks whether your existing `config.toml` includes those new settings immediately upon startup and restart.
 
@@ -223,7 +223,7 @@ If newer options are available, a dedicated *Configuration Update Notification* 
 )
 #v(8pt)
 
-=== Confirming Your Active Software Version
+=== 2.2.4 Confirming Your Active Software Version
 
 Once restarted, you have two immediate visual confirmations that you are running the latest version:
 
@@ -251,7 +251,7 @@ Once restarted, you have two immediate visual confirmations that you are running
 - *Update Button Disappears:* Because your system is fully up to date, the yellow update badge is automatically removed from the action button row.
 - *Page Footer Indicator:* You can always verify your active version at a glance. The bottom of every screen permanently displays the current version string (e.g. *Stamp Album Generator 2 | Version 1.15.11*).
 
-=== Manual Downloads & Cryptographic Checksums (GitHub Releases)
+=== 2.2.5 Manual Downloads & Cryptographic Checksums (GitHub Releases)
 
 If you prefer not to use the automated in-app updater, or if your computer is on an air-gapped network without a direct internet connection, you can always download releases manually:
 
@@ -309,7 +309,7 @@ If you prefer not to use the automated in-app updater, or if your computer is on
 
 Once you click *Open Review* on your chosen country, you enter the convenient side-by-side workspace.
 
-=== Country Review Session Header & Quick-Jump Controls
+=== 2.3.1 Country Review Session Header & Quick-Jump Controls
 
 At the very top of the Review Screen, a clear navigation bar and color-coded session summary card keep your bearings and give you one-click access to every area of the workspace:
 
@@ -341,7 +341,7 @@ At the very top of the Review Screen, a clear navigation bar and color-coded ses
   width_val: 62%,
 )
 
-=== Session Setup & Data Sources
+=== 2.3.2 Session Setup & Data Sources
 
 Clicking *Jump To Session Setup* (or expanding the *Session Setup & Data Sources* bar below the session header) reveals the four workspace cards that prepare your country's configuration, catalog imports, and database backups:
 
@@ -352,7 +352,7 @@ Clicking *Jump To Session Setup* (or expanding the *Session Setup & Data Sources
 )
 
 #pagebreak()
-==== Configuration (Per-Country Settings & Override Editor)
+==== 2.3.2.1 Configuration (Per-Country Settings & Override Editor)
 
 #block(
   breakable: false,
@@ -524,7 +524,88 @@ The side-by-side visual guide below walks through the *Configuration* card and e
 )
 
 #pagebreak()
-=== Side-by-Side Stamp Matching
+==== 2.3.2.2 Import Colnect - User Created Files
+
+Need richer stamp metadata—such as cross-catalog numbers (Scott, Michel, Stanley Gibbons, Yvert), designers, paper type, print runs, or unlisted varieties? Use the *Import Colnect - User Created Files* card to bring your downloaded Colnect CSV exports (or your own custom CSV stamp sheets) straight into the active country's database.
+
+#config_row(
+  "Import Colnect - User Created Files Card",
+  "Figure 2.7p: The Import Colnect card showing Browse & Copy, Import, Refresh, live file count, destination folder, and status banner.",
+  "../images/fig2_7p_colnect_import_card.png",
+  img_width: 46%,
+  [
+    - *Browse & Copy Colnect File…:* Opens your computer's file browser so you can pick a downloaded Colnect CSV export or a custom CSV file and copy it into this country's album folder automatically.
+    - *Import Colnect - User Created Files:* Reads all CSV files inside this country's `colnect` folder and imports their stamp records directly into this country's database.
+    - *Refresh Colnect:* Reloads the Colnect file list and candidate panel immediately if newly imported stamps do not appear right away.
+    - *Files Counter & Destination Box:* Shows how many CSV files are stored for this country along with the exact destination folder (`<YourFolder>/StampAlbumGen2/Albums/<Country>/colnect`).
+  ],
+)
+
+#config_row(
+  "Step 1: Choose Your Country CSV File",
+  "Figure 2.7q: The 'Select Colnect CSV for current country' file dialog.",
+  "../images/fig2_7q_select_colnect_csv_dialog.png",
+  img_width: 48%,
+  [
+    - Clicking *Browse & Copy Colnect File…* opens a standard file chooser titled *Select Colnect CSV for current country*.
+    - Navigate to where you saved your downloaded Colnect export or custom stamp CSV file. Colnect downloads usually include both the *country* and the *year* in the filename (for example `en_stamps_csv_list_country_151-Netherlands_year_1972.csv`).
+    - Select the file and click *OK*—Stamp Album Generator 2 automatically copies it straight into this country's `colnect` folder (or click *Cancel* to close without copying).
+  ],
+)
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#F8FAFC"),
+  stroke: 0.6pt + rgb("#CBD5E1"),
+  radius: 5pt,
+  inset: 8pt,
+  [
+    #grid(
+      columns: (44%, 1fr),
+      gutter: 10pt,
+      align: top,
+      [
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 5pt,
+          width: 100%,
+          [#align(center)[#image("../images/fig2_7r_colnect_file_count.png", width: 72%)]],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.8pt, fill: rgb("#475569"), style: "italic")[Figure 2.7r: Updated total file count beside Refresh Colnect.]]
+        #v(6pt)
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 4pt,
+          width: 100%,
+          [#image("../images/fig2_7s_colnect_copied_filename.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.8pt, fill: rgb("#475569"), style: "italic")[Figure 2.7s: Confirmation banner displaying the copied filename.]]
+      ],
+      [
+        #text(size: 9.8pt, weight: "bold", fill: rgb("#1B365D"))[Steps 2 & 3: Import Into Database & Confirm Feedback]
+        #v(3pt)
+        #set text(size: 8.6pt, fill: rgb("#1F2A37"))
+        #set par(justify: false, leading: 0.55em)
+        - *Automatic Copy & Live Confirmation:* Once you click *OK*, the file is automatically copied into the *Destination* folder displayed on the card (`<YourFolder>/StampAlbumGen2/Albums/<Country>/colnect`). The *Files* counter increments to show the total number of files ready (Figure 2.7r), and the green status banner displays the exact filename that was copied (Figure 2.7s).
+        - *Step 2 — Import Into Database:* Click *Import Colnect - User Created Files*. Stamp Album Generator 2 automatically imports the CSV records into this country's SQLite database so every stamp is immediately available for matching or adding to your album.
+        - *Step 3 — Refresh If Needed:* If your newly imported candidates do not show up immediately in the right-hand panel below, click *Refresh Colnect* to reload the candidate list right away.
+      ],
+    )
+  ],
+)
+#v(6pt)
+
+#pagebreak()
+=== 2.3.3 Side-by-Side Stamp Matching
 
 #ui_box(
   "Figure 2.8: Side-by-Side Stamp Review & Candidate Matching",
@@ -560,7 +641,7 @@ Every stamp collector knows that stamps need comfortable mounts. If you use *Sho
 - You can freely type exact measurements in millimetres (like `26.5` wide by `31.0` high).
 - You can customize the caption printed underneath the stamp (such as `\"Scott #1040\\nMint Never Hinged\\nPerf 11\"`).
 
-=== Per-Stamp Native PDF Styling ("Stamp Style…")
+=== 2.5.1 Per-Stamp Native PDF Styling ("Stamp Style…")
 
 When using the built-in *Native PDF* engine, you can go beyond global album defaults and customize the look of any individual stamp—or apply your custom style to every stamp in the same series with one click!
 
@@ -608,4 +689,4 @@ At the bottom of the Review screen, you have full control over generating your a
 You never need to edit configuration text files by hand unless you want to. Both the startup dashboard (*Edit Config* for global defaults applied to all countries) and every country review session (*Session Setup & Data Sources -> Edit Local Config* for country-specific overrides) open the same interactive 353-field Config Editor with plain-English descriptions and instant keyword search.
 
 - *Global vs. Country Override Lookup Order:* Stamp Album Generator 2 always loads your main `config.toml` first and then applies any extra values saved in the active country's override `.toml` file on top.
-- *Full Illustrated Walkthrough:* See *Section 2.3 -> Session Setup & Data Sources -> Configuration* (Figures 2.7e through 2.7o) for a section-by-section visual tour of every setting group, including *Startup Quick Settings*, *Page & Borders*, *Title & Header*, *Footer*, *Stamps & Native Layout*, *Cover, Images & Templates*, *Data Sources & Application*, *Additional & Preserved Settings*, and saving or resetting album overrides.
+- *Full Illustrated Walkthrough:* See *Section 2.3.2.1 (Configuration)* (Figures 2.7e through 2.7o) for a section-by-section visual tour of every setting group, including *Startup Quick Settings*, *Page & Borders*, *Title & Header*, *Footer*, *Stamps & Native Layout*, *Cover, Images & Templates*, *Data Sources & Application*, *Additional & Preserved Settings*, and saving or resetting album overrides.

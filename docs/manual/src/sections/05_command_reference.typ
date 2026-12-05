@@ -74,7 +74,7 @@ Album page borders provide visual structure and elegance. StampAlbumGen2 offers 
   [Borderless / Omitted], [`ALBUM_PAGES_BORDER (0.0 0.0 0.0 0.0)`], [Disables border strokes entirely for modern full-bleed or minimalist page designs.],
 )
 
-=== Automatic Content Inset Calculation
+=== 5.4.1 Automatic Content Inset Calculation
 The vector engine dynamically computes the total border occupancy inset ($"occupancy"_"mm"$) reserving spacing only for active border rules:
 $ "occupancy" = w_"outer" + sum_(i in {"inner"_1, "inner"_2}, w_i > 0) (w_i + "gap") $
 This mathematical guarantee ensures that title blocks, header captions, and stamp mounts never encroach upon or collide with page border strokes.

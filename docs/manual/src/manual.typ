@@ -113,7 +113,7 @@
 #outline(
   title: none,
   indent: 1.5em,
-  depth: 2,
+  depth: 4,
 )
 
 // --- Modular Section Imports ---
