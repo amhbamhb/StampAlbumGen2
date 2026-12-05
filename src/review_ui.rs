@@ -757,11 +757,12 @@ fn find_global_config_path() -> Option<std::path::PathBuf> {
     search_dirs.into_iter().find(|p| p.exists())
 }
 
-fn save_runtime_string_setting(key: &str, value: Option<&str>) -> Result<(), String> {
-    ensure_runtime_startup_files()?;
-    let config_path =
-        find_global_config_path().ok_or_else(|| "could not locate config.toml".to_string())?;
-    let content = fs::read_to_string(&config_path)
+fn save_runtime_string_setting_to_path(
+    config_path: &Path,
+    key: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
+    let content = fs::read_to_string(config_path)
         .map_err(|e| format!("failed to read {}: {}", config_path.display(), e))?;
     let mut root_table = toml::from_str::<toml::Table>(&content)
         .map_err(|e| format!("invalid TOML in {}: {}", config_path.display(), e))?;
@@ -776,20 +777,21 @@ fn save_runtime_string_setting(key: &str, value: Option<&str>) -> Result<(), Str
     let runtime_tbl = runtime_entry
         .as_table_mut()
         .ok_or_else(|| "failed to access runtime table".to_string())?;
-    match value.map(str::trim).filter(|v| !v.is_empty()) {
-        Some(v) => {
-            runtime_tbl.insert(key.to_string(), toml::Value::String(v.to_string()));
-        }
-        None => {
-            runtime_tbl.remove(key);
-        }
-    }
+    let normalized = value.map(str::trim).unwrap_or("");
+    runtime_tbl.insert(key.to_string(), toml::Value::String(normalized.to_string()));
 
     let rendered = toml::to_string_pretty(&root_table)
         .map_err(|e| format!("failed to render updated config TOML: {}", e))?;
-    fs::write(&config_path, rendered)
+    fs::write(config_path, rendered)
         .map_err(|e| format!("failed to write {}: {}", config_path.display(), e))?;
     Ok(())
+}
+
+fn save_runtime_string_setting(key: &str, value: Option<&str>) -> Result<(), String> {
+    ensure_runtime_startup_files()?;
+    let config_path =
+        find_global_config_path().ok_or_else(|| "could not locate config.toml".to_string())?;
+    save_runtime_string_setting_to_path(&config_path, key, value)
 }
 
 fn ensure_runtime_startup_files() -> Result<(), String> {

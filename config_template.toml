@@ -217,6 +217,16 @@ stamp_heading_size = 6.0
 # ""     = hide the label entirely
 # Any other text value is used verbatim as the heading label.
 stamp_heading_label = "auto"
+# Extra vertical padding (mm) between a stamp heading line and the stamp box below it.
+stamp_heading_padding = 2.5
+# Maximum caption width (mm) before wrapping long stamp captions to additional lines.
+stamp_caption_max_width_mm = 45.0
+# When true, slightly widens captions when needed so a stamp series stays together on one row.
+keep_series_together_widen_captions = true
+# Default stamp sort order when generating album pages.
+# Options: "year_series_date_catalog" (default), "catalog", "year_catalog",
+# "series_catalog", "series_date_catalog", "rowid", "colnect_id".
+stamp_sort_order = "year_series_date_catalog"
 
 ###################################
 # Row spacing, centering, page-fit buffers, and series sorting rules
@@ -261,6 +271,10 @@ enable_row_centering = true
 show_stamps_per_row = true
 # Order strategy for series sorting: first_date, first_sg, first_sg_desc, alpha
 series_order = "first_date"
+# Vertical alignment of stamp rows on each page: "center" (default), "top", "bottom", or "none".
+page_vertical_alignment = "center"
+# When true, distributes spare vertical space evenly between rows on the page.
+page_vertical_equal_spacing = true
 
 ###################################
 # Default colors for page borders, titles, headers, footers, stamp frames, text, and backgrounds
@@ -873,6 +887,8 @@ default_replace_sg_number_checked = true
 # default right unmatched-only checkbox state (show only unmatched right-panel stamps)
 
 default_right_unmatched_only_checked = false  
+# When true, keeps left-side stamps that do not yet have an image visible in the Review UI.
+default_show_imageless_left_rows = true
 
 
 # CATALOG FAMILY OPTIONS
@@ -1112,34 +1128,6 @@ public_note = false
 private_note = false   
 # Free-text description from Colnect page
 description = true     
-
-# Compatibility layout options preserved from earlier configuration files.
-# Controls whether row spacing and headings are included in row-height estimates.
-[colnect.fields.layout]
-# Mirrors layout/pages-vspace behavior
-# When true, stamp row height calculations include the vertical spacing
-# between rows.  This can help avoid row overflow when vspace is non-zero.
-
-pages_vspace_in_row_height = true   
-# Mirrors heading-height inclusion behavior 
-# When true, stamp row height calculations include the vertical space
-# taken up by the heading text.  This can help avoid row overflow when
-# headings are present and vspace is non-zero.
-stamp_heading_in_row_height = true   
-
-# Compatibility diagnostic and date-format options preserved from earlier configuration files.
-[colnect.fields.runtime]
-# These fields control runtime behavior and diagnostics for the generator.
-# optional calibration data file path (CSV) for fine-tuning DPI calculations.
-calibration_csv = ""                 # Optional calibration data file path
-# Date formatting mode for exports.  Allowed values: "commas" (default) or "dashes".
-date_format = "commas"               # Date formatting mode for exports
-# Enables detailed page-fit diagnostics
-detailed_page_fit = false            # Enables detailed page-fit diagnostics
-# Enables detailed page-fit diagnostics for every stamp placement decision
-detailed_page_fit_diagnostics = false # Emits extra page-fit debug diagnostics
-# Enables placeholder-image debug diagnostics
-emit_placeholder_diagnostics = false # Emits placeholder-image debug diagnostics
 
 # Optional alignment-guide settings used only for layout self-tests (not printed on regular album pages).
 # Leave the defaults unchanged unless testing page geometry.

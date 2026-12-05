@@ -450,3 +450,30 @@ fn test_create_bootstrap_country_seeds_starter_placeholder() {
         .expect("count stamps after");
     assert_eq!(stamp_count_after, 1, "Must remain exactly 1 stamp");
 }
+
+#[test]
+fn save_runtime_string_setting_keeps_empty_string_instead_of_deleting_key() {
+    let dir = tempfile::tempdir().expect("temp config directory");
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "[runtime]\nbootstrap_albums_root_path = 'Albums'\npdf_renderer = 'native_pdf'\n",
+    )
+    .expect("write test config");
+
+    super::save_runtime_string_setting_to_path(&path, "bootstrap_albums_root_path", None)
+        .expect("clear bootstrap_albums_root_path");
+
+    let updated = std::fs::read_to_string(&path).expect("read updated config");
+    let table: toml::Table = toml::from_str(&updated).expect("parse updated config");
+    assert_eq!(
+        table["runtime"]["bootstrap_albums_root_path"].as_str(),
+        Some(""),
+        "clearing a runtime string setting must write an empty string instead of deleting the key"
+    );
+    let missing = crate::config::check_config_staleness(&updated);
+    assert!(
+        !missing.contains(&"bootstrap_albums_root_path".to_string()),
+        "check_config_staleness should not re-flag bootstrap_albums_root_path after clearing"
+    );
+}

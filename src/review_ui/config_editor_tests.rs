@@ -353,3 +353,50 @@ fn all_native_pdf_header_and_footer_defaults_coexist_on_one_line() {
     assert!(f_date.lines[0].left_mm < f_text.lines[0].left_mm);
     assert!(f_text.lines[0].left_mm < f_num.lines[0].left_mm);
 }
+
+#[test]
+fn config_template_and_full_example_have_exact_parity_without_dead_mirrors() {
+    let tpl_raw = include_str!("../../config_template.toml");
+    let full_raw = include_str!("../../config_full_example.toml");
+
+    toml::from_str::<toml::Value>(tpl_raw).expect("config_template.toml must be valid TOML");
+    toml::from_str::<toml::Value>(full_raw).expect("config_full_example.toml must be valid TOML");
+
+    let tpl_sections = parse_template_config_sections(tpl_raw);
+    let full_sections = parse_template_config_sections(full_raw);
+
+    let tpl_ids: Vec<String> = tpl_sections
+        .iter()
+        .flat_map(|s| s.fields.iter().map(|f| f.id.clone()))
+        .collect();
+    let full_ids: Vec<String> = full_sections
+        .iter()
+        .flat_map(|s| s.fields.iter().map(|f| f.id.clone()))
+        .collect();
+
+    assert_eq!(
+        tpl_ids, full_ids,
+        "config_template.toml and config_full_example.toml must stay 1:1 in sync"
+    );
+    assert!(
+        !tpl_sections
+            .iter()
+            .any(|s| s.id == "colnect.fields.layout" || s.id == "colnect.fields.runtime"),
+        "dead colnect.fields.layout / colnect.fields.runtime mirror sections must not exist"
+    );
+    for expected in [
+        "stamps.stamp_sort_order",
+        "stamps.stamp_heading_padding",
+        "stamps.stamp_caption_max_width_mm",
+        "stamps.keep_series_together_widen_captions",
+        "layout.page_vertical_alignment",
+        "layout.page_vertical_equal_spacing",
+        "review_ui.default_show_imageless_left_rows",
+    ] {
+        assert!(
+            tpl_ids.iter().any(|id| id == expected),
+            "expected active setting {} in config_template.toml",
+            expected
+        );
+    }
+}

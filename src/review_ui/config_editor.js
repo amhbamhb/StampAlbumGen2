@@ -86,8 +86,6 @@ const NATIVE_PDF_SECTION_GROUPS = [
       "Choose which Colnect details print beneath stamps, caption formatting, and matching options",
     sections: [
       "colnect.fields",
-      "colnect.fields.layout",
-      "colnect.fields.runtime",
       "colnect",
     ],
   },
