@@ -794,75 +794,429 @@ Before you dive into side-by-side matching, the collapsible *Current Review Sess
 #pagebreak()
 == 2.4 Side-by-Side Stamp Matching
 
-#ui_box(
-  "Figure 2.8: Side-by-Side Stamp Review & Candidate Matching",
-  "Figure 2.8: The left panel shows your album stamps in order; the right panel shows online candidate matches.",
+This is the heart of Stamp Album Generator 2—the workspace where you inspect your country's stamps, link them to Colnect or custom CSV records for richer details, edit individual stamp measurements or descriptions, and customize how individual stamps look on your printed album pages.
+
+Think of the screen as two simple halves working together:
+- *Left Side — Your Album Database (Base Stamps):* The stamps that will actually print in your album pages, shown with their current catalog number, photo, measurements, and metadata.
+- *Right Side — Colnect / User-Created Candidates:* Imported candidate records waiting to be matched to a Left-side stamp (or added directly as brand-new stamps).
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#EFF6FF"),
+  stroke: (left: 3pt + rgb("#1D4ED8"), rest: 0.5pt + rgb("#BFDBFE")),
+  radius: 4pt,
+  inset: 8pt,
+  [
+    #text(size: 9.2pt, weight: "bold", fill: rgb("#1E3A8A"))[The 3-Step Everyday Matching Rhythm]
+    #v(2pt)
+    #set text(size: 8.7pt, fill: rgb("#1F2A37"))
+    #set par(justify: false, leading: 0.55em)
+    + *Compare:* Pick a base stamp on the Left and browse the matching candidate on the Right.
+    + *Stage (`Assign Candidate`):* Choose your preferred *Catalog code to assign* (if desired) and click *Assign Candidate*. This *stages* the match safely in memory—nothing changes in your database yet, and the *Pending matches* counter ticks up by 1.
+    + *Save (`Apply Matches To DB`):* Stage one match or a whole series, then click *Apply Matches To DB* to save them all to your country's SQLite database at once (respecting the field checkboxes you chose in Section 2.3.4). If you accidentally try to close or refresh the browser tab with unsaved pending matches, the browser warns you first!
+  ],
 )
-
-- *Collapsible Top Panels:* The *Session Setup & Data Sources* panel (including *Stamp Page Import*), *Album & PDF Generation*, and *Current Review Session Options* all collapse cleanly so you can maximize screen space for comparing stamps. Your open/closed preferences are remembered automatically between sessions.
-- *The Left Panel (Your Base Album Stamp):* Shows each stamp in chronological order with matching height and a 1-to-1 aligned detail table—displaying catalog numbers, year, country, series, themes, issued-on date, stamp type, denomination, color, and current mount box size (e.g. $26 times 29 "mm"$).
-- *The Right Panel (Colnect Candidate Matches):* Shows matching candidate records with photo, physical measurements, themes, and cross-catalog codes aligned row-for-row with the Left panel.
-- *Independent or Synchronized Scrolling:* Moving between stamps keeps your scroll position steady so you never lose your place; enable the *Sync scroll* checkbox whenever you want both tables to scroll together.
-- *Confirming a Match:* Select your preferred catalog code and click *Assign Candidate* followed by *Apply Matches To DB* to link the candidate safely to your base stamp.
-
-== 2.5 Checking Details with the High-Resolution Artwork Zoom
-
-Have two stamps that look almost identical, but one is carmine and the other is scarlet? Or an issue with an overprint or secret mark?
-
-#ui_box(
-  "Figure 2.9: Zooming In on Stamp Artwork",
-  "Figure 2.9: Inspecting high-resolution artwork side-by-side to verify color shades and overprints.",
-)
-
-Clicking on any stamp image opens a crystal-clear zoom inspector. You can examine fine engraving details, check perforation counts, and ensure you have linked the exact variety in your physical collection.
-
-== 2.6 Customizing Stamp Box Sizes & Mount Clearances
-
-Every stamp collector knows that stamps need comfortable mounts. If you use *Showgard*, *Hawid*, or *Scott* mounts, you usually want a box that is about 3 mm larger than the actual stamp paper so it slides in smoothly.
-
-#ui_box(
-  "Figure 2.10: Setting Stamp Dimensions & Mount Clearances",
-  "Figure 2.10: Editing stamp width, height, and mount border clearances in millimetres.",
-)
-
-- You can freely type exact measurements in millimetres (like `26.5` wide by `31.0` high).
-- You can customize the caption printed underneath the stamp (such as `\"Scott #1040\\nMint Never Hinged\\nPerf 11\"`).
-
-=== 2.6.1 Per-Stamp Native PDF Styling ("Stamp Style…")
-
-When using the built-in *Native PDF* engine, you can go beyond global album defaults and customize the look of any individual stamp—or apply your custom style to every stamp in the same series with one click!
+#v(4pt)
 
 #ui_box(
-  "Figure 2.10b: Per-Stamp Style Editor & Live Mini-Preview",
-  "Figure 2.10b: The 'Stamp Style…' modal showing outer/inner border styles, background tint, side labels, and live mini-preview.",
+  "Figure 2.8a: Side-by-Side Matching Action Bars & Navigation Controls",
+  "Figure 2.8a: Top Candidate Management and Match Actions bars, live status strip with Sync Scroll / Scroll Top, Left Manual Base Stamp Tools, and Right Candidate Search & Navigation.",
+  image_path: "../images/fig2_8a_matching_toolbars.png",
+  width_val: 98%,
 )
-
-- *Frame & Border Styling:* Pick outer and inner border styles (`SOLID`, `DASHED`, `DOTTED`, `DOT_DASH`, `CORNER`, or `BLANK` / borderless), custom hex or named border colors, and optional recessed inner frames.
-- *Background & Image Controls:* Add a subtle tinted background inside the stamp box (e.g. `ivory` or `#F8F5EA`), switch specimen images to grayscale, adjust horizontal/vertical image padding, or toggle image visibility.
-- *Top, Bottom & Side Specimen Labels (with Auto-Wrap & Page-Frame Limits):* Add short specimen annotations (such as `"Die I"`, `"Perf 14"`, or `"Watermark Crown"`) or longer collector notes above, below, or alongside any individual stamp box. Above/Below inside labels automatically word-wrap inside the stamp frame, and Left/Right side labels automatically wrap within the remaining space between the stamp box and the page border so they never overflow the page frame.
-- *Auto-Assembled Stamp Units & Dedicated Showcase Row (up to Full Page Margins):* Native PDF treats every customized stamp as a single self-contained layout unit (physical stamp photo, Above/Below inside notes, Left/Right side notes, heading, and full `config.toml` caption). Whenever your custom Above/Below notes exceed the standard stamp box—or wide Left/Right side notes would crowd neighboring stamps—Native PDF automatically expands the frame (up to full usable page margins) on its own centered row (starting a fresh page if needed) while keeping the stamp photo crisp at its true physical size, and safely trims any extreme multi-page overflow at the page border so PDF generation never fails. You can also check *Dedicated Showcase Row* in Tab 1 (*Frame & Background*) to center a stamp alone on its own row even with short notes.
-- *Live `config.toml` Full-Caption Preview & Fit Check:* The *Live Mini-Preview* displays your exact `config.toml`-formatted heading and complete multi-line caption below the stamp (denomination, print run, description, and enabled Colnect details), along with a live green/amber/red fit meter that warns immediately if long text will not fit in a fixed-size box.
-- *Native PDF Feature Only:* Classic AlbumEasy does not support this level of individual per-stamp styling. When you export a `.txt` file, StampAlbumGen2 writes your per-stamp settings only as comments that classic AlbumEasy safely ignores (so `.txt` files still open without errors), and then automatically expands and renders every custom style when generating `.stampalbum` / *Native PDF* albums.
-- *Safe, Opt-In Database Backup & Upgrade:* Per-stamp styles are stored inside your country's SQLite database (`native_style_json`). The first time you save a custom stamp style in an older country database, StampAlbumGen2 displays a friendly *Optional Database Upgrade* notice explaining what is being added, creates an automatic timestamped backup of your `.db` file before modifying anything, and restores automatically if an error ever occurs.
-
-== 2.7 Adding a Missing Stamp ("Add Colnect As Stamp")
-
-What if you have a souvenir sheet, miniature sheet, or local variety that wasn't included in the default country listing?
 
 #ui_box(
-  "Figure 2.11: The 'Add Colnect As Stamp' Dialog",
-  "Figure 2.11: Adding a souvenir sheet or unlisted variety directly into your album with one click.",
+  "Figure 2.8b: Side-by-Side Stamp Comparison Cards",
+  "Figure 2.8b: Left Base Stamp card (StampWorld #944, 1970 Queen Juliana) displayed directly beside a Right Colnect Candidate card with matched image heights and row-by-row metadata.",
+  image_path: "../images/fig2_8b_side_by_side_cards.png",
+  width_val: 94%,
 )
 
-If you find the item in the candidate list on the right, simply click the *Add Colnect As Stamp* button! It immediately creates a new frame on your album page, complete with dimensions, series title, and photo.
+- *Row-by-Row Aligned Fields:* Notice how every metadata row (*Colnect ID*, *Catalog Type*, *Catalog \#*, *Year*, *Issued On*, *Series*, *Description*, *Themes*, *Watermark*, and more) lines up horizontally across both panels so differences jump out instantly.
+- *Direct Colnect Reference Links:* Blue clickable links in the Right card (such as `https://colnect.com/stamps/stamp/1427283`) open the original Colnect listing in a new browser tab anytime you want to double-check a variety online.
+- *Collapsible Top Panels:* Remember that *Session Setup & Data Sources*, *Album & PDF Generation*, and *Current Review Session Options* above all collapse cleanly—and stay collapsed between sessions—to give these two comparison cards maximum screen height.
 
-== 2.8 Generating Your PDF Album Pages ("Generate PDF Now")
+#pagebreak()
+=== 2.4.1 Navigating, Searching & Synced vs. Independent Scrolling
+
+When a country database holds hundreds or thousands of stamps, quick navigation and steady scrolling keep matching comfortable and fast:
+
+- *Live Status Bar:* Right beneath the top action bars, the status strip always tells you exactly where you are—for example `Matching left row 48/110 (SW #944, Year 1970) | Base: 110 | Candidates: 64 | Pending matches: 0 | Matched in DB: 20`—so you can watch your progress grow without losing track.
+- *Step & Jump Buttons (`First`, `-50`, `-10`, `Prev`, `Next`, `+10`, `+50`, `Last`):* Both Left and Right panels have identical step and fast-jump buttons so you can step one stamp at a time or leap ahead across decades in a single click.
+- *Instant Search (`Search Left` & `Search Right`):* Type a catalog number, year, series name, or keyword into either search box to filter that side immediately.
+- *`Filtered by current left row` Badge:* On the Right header bar, this blue badge confirms that the Right candidate list is automatically narrowed to candidates relevant to the Left stamp currently on screen (combined with *right unmatched only* if enabled in Section 2.3.4).
+
+#config_row(
+  "Sync Scroll, Scroll Top & Candidate Counter",
+  "Figure 2.8c: Sync Scroll toggle, one-click Scroll Top button, and live Candidate position counter.",
+  "../images/fig2_8c_sync_scroll_controls.png",
+  img_width: 34%,
+  [
+    - *`Sync Scroll` (Checked):* Locks both Left and Right tables together so scrolling down one side scrolls the other side to the exact same metadata row—ideal for comparing *Perforation*, *Watermark*, *Design*, and *Engraving* line-by-line.
+    - *`Sync Scroll` (Unchecked):* Lets each side scroll independently (shown in Figure 2.8d below) so you can keep the Left stamp's artwork parked at the top while scrolling deep into the Right candidate's extra Colnect metadata.
+    - *`Scroll Top`:* Immediately snaps both Left and Right comparison panels back to the very top.
+    - *Candidate Counter (`Candidate 1/64`):* Shows which candidate you are viewing out of the currently filtered Right-hand list.
+  ],
+)
+
+#ui_box(
+  "Figure 2.8d: Independent Scrolling for Deep Metadata Checks",
+  "Figure 2.8d: With Sync Scroll unchecked, the Left stamp artwork stays visible while the Right panel scrolls down to inspect Colors, Perforation, Print Run, Expiry Date, Variant, Score, and Accuracy.",
+  image_path: "../images/fig2_8d_independent_scroll.png",
+  width_val: 94%,
+)
+
+#pagebreak()
+=== 2.4.2 Picking Your Catalog Code & Matching Workflow
+
+Before clicking *Assign Candidate*, you can tell Stamp Album Generator 2 *which* catalog number from the Right candidate you want to use (such as *Stanley Gibbons*, *Michel*, *Scott*, *Yvert*, or *NVPH*).
+
+#config_row(
+  "Choosing the Catalog Code to Assign",
+  "Figure 2.8e: The 'Catalog code to assign' dropdown puts available codes for the current stamp at the top, followed by all other supported catalogs.",
+  "../images/fig2_8e_catalog_code_dropdown.png",
+  img_width: 30%,
+  [
+    - *`For this stamp` (Top Group):* Automatically highlights every catalog number actually present on the current Right candidate (for example `Michel (MI): NL HB13` and `Stanley Gibbons (SG): NL 939a`) so you can pick your preferred catalog with one click.
+    - *`Other catalogs` & `-- none --`:* Lists all additional catalog families configured in `[review_ui]` (`Yvert`, `Scott`, `Colnect`, `Unificato`, `AFA`, `WNS`, `NVPH`, `Sassone`, `Edifil`, `Sakura`, and more), or pick `-- none --` to link metadata without assigning a catalog code.
+    - *Remembering Your Choice:* Works hand-in-hand with the `replace catalog number` checkbox in Section 2.3.4—when checked, applying the match updates your Left stamp's catalog number to your chosen catalog code.
+  ],
+)
+
+#block[
+#set text(size: 9.3pt)
+#set par(leading: 0.55em)
+*Using the Match Actions Bar:*
+- *`Assign Candidate` (Green):* Stages the displayed Right candidate to the current Left stamp and increments *Pending matches*.
+- *`Clear Assignment` (Amber):* Cancels a *staged (pending)* assignment on the current Left stamp before saving.
+- *`Apply Matches To DB` (Blue):* Saves all staged assignments into SQLite at once, copying only fields checked in Section 2.3.4.
+]
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#FFFBEB"),
+  stroke: (left: 3pt + rgb("#D97706"), rest: 0.5pt + rgb("#FDE68A")),
+  radius: 4pt,
+  inset: 7pt,
+  [
+    #text(size: 9.0pt, weight: "bold", fill: rgb("#92400E"))[Quick Tip: `Clear Assignment` vs. `Clear Colnect Link`]
+    #v(2pt)
+    #set text(size: 8.6pt, fill: rgb("#1F2A37"))
+    #set par(justify: false, leading: 0.55em)
+    - Use *`Clear Assignment`* (top *Match Actions* bar) to undo a *staged* match *before* clicking *Apply Matches To DB*.
+    - Use *`Clear Colnect Link`* (in the Left *Manual Base Stamp Tools* bar) to unlink a Colnect match that was *already saved* into your database (for example, if an earlier import or match landed on the wrong stamp). When a Left stamp has no saved Colnect link yet, *Clear Colnect Link* stays safely greyed out.
+  ],
+)
+
+=== 2.4.3 Managing Candidates (Add, Delete & Undo Delete)
+
+#block[
+#set text(size: 9.3pt)
+#set par(leading: 0.55em)
+At the top-left of the workspace, the *Candidate Management* bar lets you promote missing items from Colnect or tidy up duplicate candidates:
+- *`Add Colnect As Stamp` (Purple):* Found a souvenir sheet, booklet pane, se-tenant pair, or variety on the Right side that was not in your Left base list? Click *Add Colnect As Stamp* to copy it directly into your country's database as a brand-new Left album stamp—complete with catalog code, series, dimensions, and artwork!
+- *`Delete Candidate` (Red):* Removes an unwanted or duplicate Right-hand candidate (warns you first if it is currently staged to a Left stamp).
+- *`Undo Delete` (Blue):* Restores deleted Right-hand candidates one by one in reverse order right back into your candidate pool.
+]
+
+#pagebreak()
+== 2.5 Editing Stamps, Dimensions & Manual Tools ("Edit Current")
+
+Directly above the Left stamp card, the *Manual Base Stamp Tools* bar gives you full hands-on control over your country's album database:
+
+- *`Edit Current` (Blue):* Opens the complete Base Stamp Editor modal (shown in Figures 2.9a and 2.9b below) to edit any field, physical measurement, Colnect metadata value, or attached stamp image.
+- *`Stamp Style…` (Purple):* Opens the per-stamp *Native PDF* styling editor—complete with a live mini-preview, border and background styles, side labels, and one-click *Apply to Entire Series*. The badge number on the button (for example `Stamp Style… 9`) tells you how many custom style overrides are active on the current stamp. See *Section 2.6* for a complete step-by-step walkthrough.
+- *`Add Base / Watermark Item` (Teal):* Opens the editor in *Add* mode so you can create a brand-new stamp, souvenir sheet, or special watermark/perforation variety completely from scratch—even if it does not appear in Colnect or StampWorld.
+- *`Clear Colnect Link` (Amber):* Safely removes a previously saved Colnect link from the current Left stamp so you can re-match it to a different candidate.
+- *`Delete Current` (Red):* Permanently removes the current Left-hand stamp from this country's SQLite database. *(Tip: Remember you can always take a quick one-click safety snapshot in Section 2.3.2.4 Database Backups before doing major cleanup!)*
+
+=== 2.5.1 Base Stamp Details (Catalog \#, Series, Watermark & Perforation)
+
+#ui_box(
+  "Figure 2.9a: Edit Current Modal — Base Stamp Details",
+  "Figure 2.9a: Top half of the Edit Current dialog showing Catalog # / Ref Code, searchable Catalog Type dropdown, Year, Series, Description, Watermark, Design, Engraving, Perforation, and Themes / Context.",
+  image_path: "../images/fig2_9a_edit_current_details.png",
+  width_val: 94%,
+)
+
+- *Catalog \# / Ref Code & Searchable Catalog Type:* Edit the stamp's reference number directly, and use the *Catalog Type Search* box to quickly filter and select the matching catalog family (e.g., *StampWorld (SW)*, *Stanley Gibbons (SG)*, *Scott (SN)*, *Michel (MI)*, or your own custom reference).
+- *Core Album Caption Fields:* Update *Year*, *Series*, *Description*, *Watermark*, *Design*, *Engraving*, *Perforation*, and *Themes / Context* anytime. Changes are saved straight into your country's SQLite database and appear immediately on your next PDF generation.
+
+#pagebreak()
+=== 2.5.2 Stamp Dimensions, Mount Clearances, Colnect Metadata & Images
+
+Scrolling down inside the *Edit Current* modal reveals the physical measurement controls, every extended Colnect metadata field, and image replacement tools:
+
+#ui_box(
+  "Figure 2.9b: Edit Current Modal — Dimensions, Colnect Metadata & Image Handling",
+  "Figure 2.9b: Bottom half of Edit Current showing exact Width/Height in mm, all Colnect/User-Created metadata fields (including Emission, Format, Paper, Gum, Notes), and Image Handling.",
+  image_path: "../images/fig2_9b_edit_current_dimensions_meta.png",
+  width_val: 74%,
+)
+
+- *Physical Dimensions & Mount Clearances (`Width`, `Height`, `Colnect Width`, `Colnect Height`):* Enter exact stamp measurements in millimetres (such as `25` × `36`). Every collector using *Showgard*, *Hawid*, or *Scott* mounts knows a frame needs breathing room—typically around `3 mm` larger than the stamp paper so the mount slides in cleanly. Keep your stamp's true physical measurements here and let your album's global stamp-box padding (Section 2.3.2.1) or per-stamp *Box Size Adjust* (Section 2.6.2) add consistent mount clearance automatically!
+- *Extended Colnect & Collector Metadata:* Edit *Format*, *Emission*, *Printing*, *Paper*, *Gum*, *Face Value*, *Currency*, cross-catalog sort keys (*Ord MI/SN/YT/Catalog*), *Expiry Date*, *Print Run*, *Colors*, *Parent Item*, *Variant*, *Overprint Variant*, *Score*, *Accuracy*, *List*, *Quantity*, *Condition*, *Public Note*, and *Private Note*.
+  - *Collector Tip:* Adding a new label in *Emission* or *Format* here immediately makes it available as a selectable PDF filter category in *Section 2.3.3 (Album & PDF Generation)*!
+- *Image Handling (`Keep current image` / `Upload image`):* Leave *Keep current image* selected to preserve your existing stamp photo, or switch to upload your own scanned stamp image directly into this country's album folder. Click *Save* to update the database or *Cancel* to discard edits.
+
+#pagebreak()
+== 2.6 Per-Stamp Native PDF Styling ("Stamp Style…")
+
+When using Stamp Album Generator 2's built-in *Native PDF* engine, you are never locked into a one-size-fits-all layout. Click the purple *`Stamp Style…`* button on any Left-side stamp to customize that single stamp's frame, background tint, box size, surrounding collector notes, grayscale mode, or image padding—watch every tweak update in real time—and optionally apply your design to the *entire series* in one click!
+
+=== 2.6.1 Opening the Editor, Live Mini-Preview & Copy / Paste / Reset
+
+#ui_box(
+  "Figure 2.10a: Stamp Style — Native PDF Editor (Tab 1: Frame & Background)",
+  "Figure 2.10a: The Stamp Style modal opened on Row #49 (10 Gulden Queen Juliana), showing the Live Mini-Preview, green fit-check meter, Copy/Paste/Reset buttons, and Tab 1 Frame & Background controls.",
+  image_path: "../images/fig2_10a_stamp_style_tab1.png",
+  width_val: 78%,
+)
+
+#block[
+#set text(size: 9.4pt)
+#set par(leading: 0.56em)
+- *Left Column — Always-On Live Mini-Preview & Fit Check:* As you adjust any setting across Tabs 1–3, the left pane updates immediately with your stamp's background, border, labels, grayscale mode, and `config.toml` caption. Directly underneath, the *Fit Check* badge compares your stamp's box size (`25.6×38.7 mm`) against your usable page frame (`193×256 mm`) and turns green, amber, or red if text or padding gets too tight.
+- *`Copy Style`, `Paste Style` & `Reset to Defaults`:* Built a look you love for key values or varieties? Click *Copy Style*, move to another stamp, and click *Paste Style*. Click *Reset to Defaults* anytime to clear all overrides and return to your album's global defaults.
+- *Native PDF Feature Only (Safe `.txt` Compatibility):* Per-stamp styles are saved in SQLite (`stamps.native_style_json`) and rendered automatically in `.stampalbum` / *Native PDF* albums. Classic AlbumEasy `.txt` exports store them harmlessly as comments (never causing errors). On older databases, the first save offers the safe backup-and-upgrade dialog from Section 2.3.2.4.
+]
+
+#pagebreak()
+=== 2.6.2 Tab 1: Frame, Background, Color Picker & Box Sizing
+
+Tab 1 (*1. Frame & Background*) controls the stamp frame's background tint, outer border, optional decorative inner border, box size adjustment, and dedicated showcase row placement.
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#F8FAFC"),
+  stroke: 0.6pt + rgb("#CBD5E1"),
+  radius: 5pt,
+  inset: 8pt,
+  [
+    #grid(
+      columns: (46%, 1fr),
+      gutter: 10pt,
+      align: top,
+      [
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 3pt,
+          width: 100%,
+          [#image("../images/fig2_10b_stamp_style_color_picker.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.7pt, fill: rgb("#475569"), style: "italic")[Figure 2.10b: Interactive color picker with eyedropper and RGB inputs.]]
+        #v(6pt)
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 3pt,
+          width: 100%,
+          [#image("../images/fig2_10c_stamp_style_border_dotted.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.7pt, fill: rgb("#475569"), style: "italic")[Figure 2.10c: Selecting DOTTED outer border style with quick color chips.]]
+      ],
+      [
+        #text(size: 9.8pt, weight: "bold", fill: rgb("#1B365D"))[Picking Backgrounds, Colors & Border Styles]
+        #v(3pt)
+        #set text(size: 8.6pt, fill: rgb("#1F2A37"))
+        #set par(justify: false, leading: 0.55em)
+        - *Stamp Box Background:* Click any quick-pick pastel chip (`white`, `ivory`, `linen`, `beige`, `aliceblue`, `cornsilk`, `mistyrose`), type a CSS name or hex code (like `#FAF6EA`), click the color square to open the visual *Color Picker* (Figure 2.10b) with eyedropper and RGB sliders, or click *Inherit* to return to the album default.
+        - *Outer Frame Border:* Tick *No Frame (`NO_FRAME`)* for a clean borderless look, or pick a *Border Style* (`SOLID`, `DASHED`, `DOTTED`, `DOT_DASH`, `CORNER`, `BLANK`—Figure 2.10c) and color (`black`, `navy`, `darkred`, `darkgreen`, `dimgray`, `gold`, or any custom color).
+        - *Inner Decorative Border:* Check *Enable custom inner border (`STAMP_INNER_BORDER`)* to add a classic recessed inner frame with custom offset (`mm`), line width (`mm`), style, and color.
+      ],
+    )
+  ],
+)
+#v(6pt)
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#F8FAFC"),
+  stroke: 0.6pt + rgb("#CBD5E1"),
+  radius: 5pt,
+  inset: 8pt,
+  [
+    #grid(
+      columns: (24%, 25%, 1fr),
+      gutter: 8pt,
+      align: top,
+      [
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 2pt,
+          width: 100%,
+          [#image("../images/fig2_10d_stamp_style_preview_bg_border.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.4pt, fill: rgb("#475569"), style: "italic")[Figure 2.10d: Live preview after picking `mistyrose` + `DOTTED`.]]
+      ],
+      [
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 2pt,
+          width: 100%,
+          [#image("../images/fig2_10e_stamp_style_preview_box_plus10.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.4pt, fill: rgb("#475569"), style: "italic")[Figure 2.10e: After `Box Size Adjust: +10mm` (`35.6×48.7 mm`) & active pills.]]
+      ],
+      [
+        #text(size: 9.8pt, weight: "bold", fill: rgb("#1B365D"))[Watch the Preview & Box Sizing Update Live]
+        #v(3pt)
+        #set text(size: 8.5pt, fill: rgb("#1F2A37"))
+        #set par(justify: false, leading: 0.55em)
+        - *Instant Visual Feedback:* Picking `mistyrose` + `DOTTED` updates the preview right away (Figure 2.10d).
+        - *`Box Size Adjust (mm)`:* Adds or subtracts millimetres relative to your album's default stamp box (positive values enlarge the box, e.g. `+10` expands `25.6×38.7 mm` to `35.6×48.7 mm` in Figure 2.10e to make generous room for top/bottom notes or oversized mounts; negative values tighten the frame).
+        - *Active Override Pills:* Each non-default choice adds a neat blue summary pill beneath the fit check (`BG: mistyrose`, `Border: DOTTED`, `Box: +10mm`) so you always know exactly what differs from your album defaults.
+        - *Dedicated Showcase Row:* Tick this box at the bottom of Tab 1 whenever you want this stamp centered alone on its own showcase row (even with short notes).
+      ],
+    )
+  ],
+)
+
+#pagebreak()
+=== 2.6.3 Tab 2: Side & Image Labels (Above, Below, Left & Right)
+
+Tab 2 (*2. Side & Image Labels*) makes it effortless to annotate die varieties, watermarks, perforations, or short historical notes right around an individual stamp—arranged visually around a `STAMP` diagram so you never have to guess where each label prints.
+
+#ui_box(
+  "Figure 2.10f: Tab 2 — Visual Label Positions & Label Typography",
+  "Figure 2.10f: Placing Above ('Die 1'), Below ('Issued in the past'), Left ('Perf 12'), and Right ('Wmk Crown') labels with independent font, size, color (#a2073d), and side-label wrapping controls.",
+  image_path: "../images/fig2_10f_stamp_style_tab2_labels.png",
+  width_val: 94%,
+)
+
+- *Four Visual Label Slots:* Type directly into *Above Stamp (inside/top)* (e.g. `Die 1`), *Below Stamp (inside/bottom)* (e.g. `Issued in the past`), *Left Side Label* (e.g. `Perf 12`), and *Right Side Label* (e.g. `Wmk Crown`)—and watch all four appear live in the preview!
+- *Independent Typography Controls:* Customize *Font*, *Size (pt)*, and *Color* separately for *Above / Below Labels* (e.g. `TN (Times Regular)`, `7 pt`, `#a2073d` crimson) and *Left / Right Side Labels* (e.g. `HN (Helvetica Regular)`, `3.5 pt`, `black`), plus optional *Side Label Wrap Width (mm)* and *Side Label Max Lines*.
+- *Smart Auto-Wrap & Self-Contained Showcase Layout:* Above/Below inside labels wrap cleanly inside the stamp box, while Left/Right side labels automatically wrap within the available margin space so they never spill over the page border. If you enter longer notes that need more room than a standard row allows, Native PDF automatically gives the stamp its own centered showcase row (keeping the stamp photo at its true physical size!).
+
+#pagebreak()
+=== 2.6.4 Tab 3: Image Appearance, Padding & Built-In Safety Guard
+
+Tab 3 (*3. Image & Text*) lets you switch individual stamp photos to classic black-and-white, hide an image to print a blank mount box, fine-tune inside image padding, and tweak heading or caption spacing for that single stamp.
+
+#ui_box(
+  "Figure 2.10g: Tab 3 — Image Appearance, Inside Padding & Caption Spacing",
+  "Figure 2.10g: Choosing Force Grayscale (classic B&W), Hide Image, Padding Unit (MM or PERCENT), Stretch Small Images, Aspect Ratio, and Per-Stamp Heading & Caption Spacing.",
+  image_path: "../images/fig2_10g_stamp_style_tab3_image_text.png",
+  width_val: 94%,
+)
+
+- *Stamp Image Appearance:* Set *Color Mode* to *Force Grayscale (classic B&W)* (great for a classic vintage look or saving color ink on reference photos) or tick *Hide Image (blank mount box)* if you prefer an empty frame waiting for your physical stamp.
+- *Image Fit & Inside Padding:* Choose *Padding Unit* (`MM` or `PERCENT`), set *Horizontal Pad* and *Vertical Pad* to control breathing room between the stamp image and its border, and optionally override *Stretch Small Images* or *Aspect Ratio*.
+- *Per-Stamp Heading & Caption Spacing:* Fine-tune *Heading Padding (mm)*, *Caption Alignment*, and *Caption Pad (mm)* for this stamp without altering the rest of your album.
+
+#config_row(
+  "Built-In Live Validation Guard",
+  "Figure 2.10h: Red validation banner preventing invalid percentage padding before saving.",
+  "../images/fig2_10h_stamp_style_padding_warning.png",
+  img_width: 48%,
+  [
+    - *Catches Typos Before Saving:* Because percentage padding is applied to *both* sides of the stamp box (left + right, top + bottom), entering `80%` (as in Figure 2.10g) would exceed `100%` of the frame!
+    - *Plain-English Guidance:* Stamp Album Generator 2 immediately blocks the save and shows a clear red message—*`Percent image padding must be less than 45% (since padding is applied to both sides of the stamp box)`*—so you simply lower the value (for example to `40%`) and save cleanly.
+  ],
+)
+
+#pagebreak()
+=== 2.6.5 Saving, Applying to Entire Series & Final PDF Output
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#F8FAFC"),
+  stroke: 0.6pt + rgb("#CBD5E1"),
+  radius: 5pt,
+  inset: 8pt,
+  [
+    #grid(
+      columns: (45%, 1fr),
+      gutter: 10pt,
+      align: top,
+      [
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 4pt,
+          width: 100%,
+          [#image("../images/fig2_10i_stamp_style_save_actions.png", width: 100%)],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.5pt, fill: rgb("#475569"), style: "italic")[Figure 2.10i: Cancel, Apply to Entire Series, or Save Stamp Style.]]
+        #v(5pt)
+        #block(
+          stroke: 0.5pt + rgb("#CBD5E1"),
+          radius: 4pt,
+          clip: true,
+          fill: rgb("#FFFFFF"),
+          inset: 6pt,
+          width: 100%,
+          [#align(center)[#image("../images/fig2_10j_stamp_style_button_badge.png", width: 58%)]],
+        )
+        #v(2pt)
+        #align(center)[#text(size: 7.5pt, fill: rgb("#475569"), style: "italic")[Figure 2.10j: Purple Stamp Style… button badge displaying active override count (9).]]
+      ],
+      [
+        #text(size: 9.8pt, weight: "bold", fill: rgb("#1B365D"))[Saving One Stamp—or an Entire Series at Once]
+        #v(3pt)
+        #set text(size: 8.6pt, fill: rgb("#1F2A37"))
+        #set par(justify: false, leading: 0.55em)
+        - *`Save Stamp Style` (Blue):* Saves your custom style directly to this single stamp in SQLite.
+        - *`Apply to Entire Series` (Slate):* Want every stamp in the same series (e.g., all values of *1970 Queen Juliana - New Values*) to share your matching frame, background, or grayscale style? Click *Apply to Entire Series* to save your settings across the entire series in one click!
+        - *`Cancel`:* Closes the modal without modifying the database.
+        - *At-a-Glance Badge Counter:* Back on the main review screen, the purple *`Stamp Style…`* button displays a live pill badge (such as `9` in Figure 2.10j) whenever the current stamp has custom Native PDF overrides.
+      ],
+    )
+  ],
+)
+#v(4pt)
+
+#config_row(
+  "Active Style Summary Strip on the Review Card",
+  "Figure 2.10k: Saved Native PDF Style summary pills displayed right beneath the stamp photo, with a quick Edit… button.",
+  "../images/fig2_10k_stamp_style_summary_pills.png",
+  img_width: 50%,
+  [
+    - *Always Visible While Reviewing:* Whenever a Left-side stamp has custom Native PDF styling saved, a compact *`Native PDF Style:`* summary bar appears right underneath its photo listing every active override (`BG: mistyrose`, `Border: DOTTED`, `Box: +10mm`, `Above: "Die 1"`, `Below: "Issued in the past"`, `Left: "Perf 12"`, `Right: "Wmk Crown"`, `Grayscale`, `Img Pad: 40/40%`).
+    - *One-Click Re-Edit:* Click the blue *`Edit…`* button on the right end of the summary bar (or the purple *`Stamp Style…`* button above) anytime to jump straight back into the Style Editor.
+  ],
+)
+
+#pagebreak()
+#block(breakable: false)[
+#ui_box(
+  "Figure 2.10l: Final Native PDF Output — Default vs. Custom-Styled Stamp",
+  "Figure 2.10l: Actual rendered Native PDF album page for '1970 Queen Juliana - New Values' showing the default 5 Gulden stamp right beside the custom-styled 10 Gulden stamp (mistyrose fill, dotted border, +10mm box, 40% image padding, grayscale artwork, and four surrounding labels).",
+  image_path: "../images/fig2_10l_stamp_style_pdf_output.png",
+  width_val: 82%,
+)
+]
+
+== 2.7 Generating Your PDF Album Pages ("Generate PDF Now")
 
 Your complete *Album & PDF Generation* controls—including *Generate PDF Now*, *Preview Last PDF*, *Convert to `.stampalbum`*, *Action Log*, *Stamp Sort Order*, *Year Range*, *Emission & Format* multi-select filters, automatic background backups, and *Always open PDF after generation*—are walked through in full visual detail in *Section 2.3.3 (Album & PDF Generation)* (Figures 2.7x through 2.7z).
 
 - *Import External `.txt` or `.stampalbum` Albums:* From the startup dashboard, the *Import & edit external albums* panel also accepts both legacy AlbumEasy `.txt` files and modern `.stampalbum` files, allowing you to inspect, edit individual pages, and render fresh PDFs without altering your original folder.
 
-== 2.9 Changing Application Settings Right in the Browser
+== 2.8 Changing Application Settings Right in the Browser
 
 You never need to edit configuration text files by hand unless you want to. Both the startup dashboard (*Edit Config* for global defaults applied to all countries) and every country review session (*Session Setup & Data Sources -> Edit Local Config* for country-specific overrides) open the same interactive 353-field Config Editor with plain-English descriptions and instant keyword search.
 
