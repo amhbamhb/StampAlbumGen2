@@ -1195,16 +1195,40 @@ pub fn backup_all_country_databases_for_update(
         format!("pre-update-v{clean_ver}")
     };
 
-    let Ok(country_dirs) = std::fs::read_dir(albums_root) else {
-        return summary;
+    let country_dirs = match std::fs::read_dir(albums_root) {
+        Ok(dirs) => dirs,
+        Err(err) => {
+            warn!(
+                "Pre-update DB backup could not read albums root {}: {}",
+                albums_root.display(),
+                err
+            );
+            summary.failed.push((
+                albums_root.to_path_buf(),
+                format!("Could not read albums directory: {err}"),
+            ));
+            return summary;
+        }
     };
     for entry in country_dirs.flatten() {
         let dir_path = entry.path();
         if !dir_path.is_dir() {
             continue;
         }
-        let Ok(files) = std::fs::read_dir(&dir_path) else {
-            continue;
+        let files = match std::fs::read_dir(&dir_path) {
+            Ok(f) => f,
+            Err(err) => {
+                warn!(
+                    "Pre-update DB backup could not read country folder {}: {}",
+                    dir_path.display(),
+                    err
+                );
+                summary.failed.push((
+                    dir_path.clone(),
+                    format!("Could not read country directory: {err}"),
+                ));
+                continue;
+            }
         };
         for file_entry in files.flatten() {
             let file_path = file_entry.path();

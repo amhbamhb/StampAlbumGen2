@@ -36,9 +36,6 @@ pub(super) fn reflow(globals: &[LayoutCommand], page: LayoutPage) -> Result<Layo
                 "ALBUM_PAGES_MARGINS",
                 "NATIVE_PAGES_MARGINS",
                 "NATIVE_PAGE_MARGINS",
-                "ALBUM_PAGES_MARGINSE",
-                "NATIVE_PAGES_MARGINSE",
-                "NATIVE_PAGE_MARGINSE",
             ],
             "ALBUM_PAGES_MARGINS",
         )?
@@ -171,3 +168,7 @@ pub(super) fn reflow(globals: &[LayoutCommand], page: LayoutPage) -> Result<Layo
     }
     Ok(result)
 }
+
+#[cfg(test)]
+#[path = "reflow_tests.rs"]
+mod tests;

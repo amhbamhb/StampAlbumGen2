@@ -51,9 +51,10 @@ fn center_page(
         .iter()
         .filter(|line| line.starts_with("# ROW_HEIGHT "))
         .count();
-    let is_cover = cleaned
-        .iter()
-        .any(|line| line.starts_with("###") && line.contains("Flag"));
+    let is_cover = cleaned.iter().any(|line| {
+        let trimmed = line.trim();
+        trimmed.starts_with("###") && !trimmed.starts_with("### Page ") && trimmed.contains("Flag")
+    });
     let used = compute_page_used_height(&cleaned, config);
     let extra = (usable_height - used).max(0.0);
 

@@ -237,10 +237,10 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
         (&Method::Post, "import") => {
             let input: ImportRequest = body(request)?;
             let root = root()?;
-            let (cli, timeout) = renderer()?;
             let album_dir = root.join(&input.name);
             start_job(move || {
                 crate::config::with_album_config_override(&album_dir, || {
+                    let (cli, timeout) = renderer()?;
                     external_album::import_album(
                         &root,
                         &input.name,
@@ -255,10 +255,10 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
         (&Method::Post, "retry") => {
             let input: AlbumRequest = body(request)?;
             let root = root()?;
-            let (cli, timeout) = renderer()?;
             let album_dir = root.join(&input.name);
             start_job(move || {
                 crate::config::with_album_config_override(&album_dir, || {
+                    let (cli, timeout) = renderer()?;
                     external_album::retry_album(&root, &input.name, &cli, timeout)
                 })
             })
@@ -273,10 +273,10 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
         (&Method::Post, "edit") => {
             let input: EditRequest = body(request)?;
             let root = root()?;
-            let (cli, timeout) = renderer()?;
             let album_dir = root.join(&input.name);
             start_job(move || {
                 crate::config::with_album_config_override(&album_dir, || {
+                    let (cli, timeout) = renderer()?;
                     external_album::edit_page(
                         &root,
                         &input.name,
