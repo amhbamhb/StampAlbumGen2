@@ -363,8 +363,8 @@ function ensureCopyableAlertDialogCompare() {
         "<h3 id='copyAlertTitleCompare' style='margin:0;'>Message</h3>" +
         "<textarea id='copyAlertTextCompare' readonly style='width:100%;min-height:180px;resize:vertical;padding:8px;border:1px solid #c8d5e2;border-radius:8px;font-family:monospace;font-size:12px;'></textarea>" +
         "<div style='display:flex;gap:8px;justify-content:flex-end;'>" +
-        "<button id='copyAlertCopyBtnCompare'>Copy</button>" +
-        "<button id='copyAlertCloseBtnCompare'>Close</button>" +
+        "<button id='copyAlertCopyBtnCompare' class='btn-refresh'>Copy</button>" +
+        "<button id='copyAlertCloseBtnCompare' class='btn-subtle'>Close</button>" +
         "</div></div>";
     document.body.appendChild(dlg);
     dlg.querySelector('#copyAlertCloseBtnCompare').addEventListener('click', () => dlg.close());
@@ -596,7 +596,8 @@ const checkboxDefaults = {
 };
 const pdfGenerationDefaults = {
     enabledByDefault: payload.albumeasy_auto_generate_pdf_default !== false,
-    cliConfigured: payload.albumeasy_cli_configured !== false
+    cliConfigured: payload.albumeasy_cli_configured !== false,
+    pdfRenderer: String(payload.pdf_renderer || 'native_pdf')
 };
 // The stylesheet defines defaults on body, so set the configured values on
 // body as well; setting them only on html would be shadowed by body values.
@@ -1055,8 +1056,14 @@ function leftSearchText(item) {
         item?.sg_number,
         item?.series,
         item?.description,
+        item?.themes,
         item?.watermark,
         item?.context,
+        item?.country,
+        item?.issued_on,
+        item?.stamp_type,
+        item?.denomination,
+        item?.stamp_color,
         item?.colnect_id,
         item?.colnect_name,
         item?.colnect_catalog_codes,
@@ -1076,8 +1083,10 @@ function rightSearchText(item) {
         item?.series,
         item?.name,
         item?.country,
+        item?.issued_on,
         item?.catalog_codes_text,
         item?.description,
+        item?.themes,
         item?.watermark,
         item?.format,
         item?.emission,
@@ -1242,18 +1251,139 @@ async function ensureRightImageUrl(r) {
     }
 }
 
+function scrollToComparePanels() {
+    const target = document.querySelector('.compareToolbarTop') || document.getElementById('comparePanels');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function dismissStartGuide() {
-    guideDismissed = true;
-    const guide = document.getElementById('startGuide');
-    if (guide) guide.style.display = 'none';
+    // Keep the top Country Review Session bar visible and jump straight to the Left/Right review panels.
+    scrollToComparePanels();
+}
+
+const compareScrollSyncStorageKey = 'reviewui.compare.syncScroll';
+let compareScrollSyncEnabled = false;
+let compareScrollSyncLock = false;
+
+function setCollapsibleSectionState(sectionId, isOpen, persist) {
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    el.classList.toggle('is-collapsed', !isOpen);
+    const btn = el.querySelector('.collapsibleHeaderBtn');
+    if (btn) {
+        btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        const chevron = btn.querySelector('.collapsibleChevron');
+        if (chevron) chevron.innerHTML = isOpen ? '&#9662;' : '&#9656;';
+    }
+    if (persist !== false) {
+        const key = el.getAttribute('data-collapse-key');
+        if (key) {
+            try {
+                localStorage.setItem(key, isOpen ? '1' : '0');
+            } catch (_) {}
+        }
+    }
+}
+
+function toggleCollapsibleSection(sectionId) {
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    const currentlyOpen = !el.classList.contains('is-collapsed');
+    setCollapsibleSectionState(sectionId, !currentlyOpen, true);
+}
+
+function initCollapsibleSections() {
+    document.querySelectorAll('.collapsibleSection[data-collapse-key]').forEach((el) => {
+        const key = el.getAttribute('data-collapse-key');
+        const defaultOpen = el.getAttribute('data-default-open') === '1';
+        let isOpen = defaultOpen;
+        try {
+            const saved = localStorage.getItem(key);
+            if (saved === '1' || saved === '0') {
+                isOpen = saved === '1';
+            }
+        } catch (_) {}
+        setCollapsibleSectionState(el.id, isOpen, false);
+    });
+}
+
+function initCompareScrollSync() {
+    const cb = document.getElementById('syncCompareScroll');
+    let enabled = false;
+    try {
+        enabled = localStorage.getItem(compareScrollSyncStorageKey) === '1';
+    } catch (_) {
+        enabled = false;
+    }
+    compareScrollSyncEnabled = enabled;
+    if (cb) cb.checked = enabled;
+}
+
+function toggleCompareScrollSync() {
+    const cb = document.getElementById('syncCompareScroll');
+    compareScrollSyncEnabled = !!(cb && cb.checked);
+    try {
+        localStorage.setItem(compareScrollSyncStorageKey, compareScrollSyncEnabled ? '1' : '0');
+    } catch (_) {}
+    if (compareScrollSyncEnabled) {
+        const leftBody = document.querySelector('#leftPanel .panelBody');
+        const rightBody = document.querySelector('#rightPanel .panelBody');
+        if (leftBody && rightBody) {
+            compareScrollSyncLock = true;
+            rightBody.scrollTop = leftBody.scrollTop;
+            requestAnimationFrame(() => { compareScrollSyncLock = false; });
+        }
+    }
+}
+
+function scrollComparePanelsToTop() {
+    const leftBody = document.querySelector('#leftPanel .panelBody');
+    const rightBody = document.querySelector('#rightPanel .panelBody');
+    compareScrollSyncLock = true;
+    if (leftBody) leftBody.scrollTop = 0;
+    if (rightBody) rightBody.scrollTop = 0;
+    requestAnimationFrame(() => { compareScrollSyncLock = false; });
+}
+
+function attachComparePanelScrollSync() {
+    const leftBody = document.querySelector('#leftPanel .panelBody');
+    const rightBody = document.querySelector('#rightPanel .panelBody');
+    if (leftBody && !leftBody.dataset.syncBound) {
+        leftBody.dataset.syncBound = '1';
+        leftBody.addEventListener('scroll', () => {
+            if (!compareScrollSyncEnabled || compareScrollSyncLock) return;
+            const other = document.querySelector('#rightPanel .panelBody');
+            if (!other) return;
+            compareScrollSyncLock = true;
+            other.scrollTop = leftBody.scrollTop;
+            requestAnimationFrame(() => { compareScrollSyncLock = false; });
+        }, { passive: true });
+    }
+    if (rightBody && !rightBody.dataset.syncBound) {
+        rightBody.dataset.syncBound = '1';
+        rightBody.addEventListener('scroll', () => {
+            if (!compareScrollSyncEnabled || compareScrollSyncLock) return;
+            const other = document.querySelector('#leftPanel .panelBody');
+            if (!other) return;
+            compareScrollSyncLock = true;
+            other.scrollTop = rightBody.scrollTop;
+            requestAnimationFrame(() => { compareScrollSyncLock = false; });
+        }, { passive: true });
+    }
 }
 
 function scrollToFilters() {
+    setCollapsibleSectionState('filtersCard', true, true);
     document.getElementById('filtersCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+function scrollToSessionSetup() {
+    setCollapsibleSectionState('sessionSetupCard', true, true);
+    document.getElementById('sessionSetupCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function scrollToPanels() {
-    document.getElementById('comparePanels')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollToComparePanels();
 }
 
 async function openCountryFolder() {
@@ -1642,17 +1772,12 @@ function updateGuide() {
     const leftBadge = document.getElementById('statLeftCount');
     const rightBadge = document.getElementById('statRightCount');
     const assignedBadge = document.getElementById('statAssignedCount');
-    if (leftBadge) leftBadge.innerText = `Left: ${leftCount}`;
-    if (rightBadge) rightBadge.innerText = `Candidates: ${rightCount}`;
-    if (assignedBadge) assignedBadge.innerText = `Assigned: ${assignedCount}`;
+    if (leftBadge) leftBadge.innerText = `Album Stamps (for PDF): ${leftCount}`;
+    if (rightBadge) rightBadge.innerText = `Importable Candidates: ${rightCount}`;
+    if (assignedBadge) assignedBadge.innerText = `Pending Matches: ${assignedCount}`;
 
     const guide = document.getElementById('startGuide');
-    if (!guide) return;
-    if (guideDismissed) {
-        guide.style.display = 'none';
-        return;
-    }
-    guide.style.display = '';
+    if (guide) guide.style.display = '';
 }
 
 async function importReviewStampworldFile() {
@@ -1740,7 +1865,7 @@ function initReviewPdfYearInputs() {
     const currentCountry = String(reviewCountryName || currentReviewCountryEls[0]?.textContent || '').trim();
     const reviewPdfBtn = document.getElementById('reviewPdfBtn');
     if (reviewPdfBtn && currentCountry && currentCountry !== 'Unknown') {
-        reviewPdfBtn.title = `Generate the AlbumEasy PDF for ${currentCountry}.`;
+        reviewPdfBtn.title = `Generate the album PDF for ${currentCountry}.`;
     }
     const startYearInput = document.getElementById('reviewPdfStartYear');
     const endYearInput = document.getElementById('reviewPdfEndYear');
@@ -2065,25 +2190,33 @@ function buildRightCatalogSelectOptions(r, selectedCode, selectedType) {
 
 function ordinalValueForCatalog(item, catalogCode) {
     const code = normalizeCatalogCodeForUi(catalogCode);
-    if (code === 'sg') return item?.ord_sg || '';
-    if (code === 'sn') return item?.ord_sn || '';
-    if (code === 'mi') return item?.ord_mi || '';
-    if (code === 'yt') return item?.ord_yt || '';
+    if (code === 'sg') return item?.ord_sg || item?.colnect_ord_sg || '';
+    if (code === 'sn') return item?.ord_sn || item?.colnect_ord_sn || '';
+    if (code === 'mi') return item?.ord_mi || item?.colnect_ord_mi || '';
+    if (code === 'yt') return item?.ord_yt || item?.colnect_ord_yt || '';
     return '';
 }
 
 function render(options) {
     const searchFocusState = captureSearchFocusState();
-    const preserveRightScroll = options && options.preserveRightScroll === true;
+    const resetScroll = options && options.resetScroll === true;
+    const leftPanelBefore = document.getElementById('leftPanel');
+    const leftPanelBodyBefore = leftPanelBefore ? leftPanelBefore.querySelector('.panelBody') : null;
+    const savedLeftScrollTop = (!resetScroll && leftPanelBodyBefore) ? leftPanelBodyBefore.scrollTop : 0;
     const rightPanelBefore = document.getElementById('rightPanel');
     const rightPanelBodyBefore = rightPanelBefore ? rightPanelBefore.querySelector('.panelBody') : null;
-    const savedRightScrollTop = (preserveRightScroll && rightPanelBodyBefore) ? rightPanelBodyBefore.scrollTop : 0;
+    const savedRightScrollTop = (!resetScroll && rightPanelBodyBefore) ? rightPanelBodyBefore.scrollTop : 0;
 
-    function restoreRightPanelScrollIfNeeded() {
-        if (!preserveRightScroll) return;
+    function restorePanelScrollPositions() {
+        const leftPanelAfter = document.getElementById('leftPanel');
+        const leftPanelBodyAfter = leftPanelAfter ? leftPanelAfter.querySelector('.panelBody') : null;
         const rightPanelAfter = document.getElementById('rightPanel');
         const rightPanelBodyAfter = rightPanelAfter ? rightPanelAfter.querySelector('.panelBody') : null;
+        compareScrollSyncLock = true;
+        if (leftPanelBodyAfter) leftPanelBodyAfter.scrollTop = savedLeftScrollTop;
         if (rightPanelBodyAfter) rightPanelBodyAfter.scrollTop = savedRightScrollTop;
+        attachComparePanelScrollSync();
+        requestAnimationFrame(() => { compareScrollSyncLock = false; });
     }
 
     updateGuide();
@@ -2099,7 +2232,7 @@ function render(options) {
         </div>
         <p class='leftActionText'>Add a base/reference item here before matching Colnect data, or create one directly.${showImagelessLeftRowsDefault ? ' Image-less rows are currently visible.' : ''}</p>
         <div class='leftActionBtns'>
-            <button class='warn' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
+            <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
         </div>`;
     document.getElementById('leftPanel').innerHTML = rightAll.length
         ? `<div class='imgph' style='text-align:left; padding:16px;'>
@@ -2109,8 +2242,18 @@ function render(options) {
            </div>`
         : '<div class="imgph">No StampWorld rows with real images found</div>';
 
+    document.getElementById('rightActionBanner').innerHTML = `
+        <div class='rightActionTop'>
+            <strong>Candidate Search And Navigation</strong>
+            <span class='badge'>${rightAll.length} candidate(s) loaded</span>
+        </div>
+        <p class='leftActionText'>${rightAll.length ? 'Add a base stamp on the left to begin comparing and linking these Colnect candidates.' : 'No Colnect candidates loaded yet. Open Session Setup &amp; Data Sources above to import Colnect files.'}</p>`;
     if (!rightAll.length) {
-        document.getElementById('rightPanel').innerHTML = '<div class="imgph">No candidates</div>';
+        document.getElementById('rightPanel').innerHTML = `
+            <div class='panelCard'>
+                <div class='panelHead'><strong>No Colnect Candidates</strong></div>
+                <div class='panelBody'><div class='imgbox'><div class='imgph'>Colnect candidate image<br/>No candidates loaded</div></div></div>
+            </div>`;
     } else {
         document.getElementById('rightPanel').innerHTML = `
             <div class='panelCard'>
@@ -2123,13 +2266,13 @@ function render(options) {
                         <div><strong>Total candidates loaded:</strong> ${rightAll.length}</div>
                         <p style='margin-top:8px;'>Colnect stamps were imported successfully! To begin matching and linking them, add at least one base stamp on the left.</p>
                         <div style='margin-top:14px;'>
-                            <button class='warn' onclick='openLeftEditor("add")'>Add First Base Stamp Now</button>
+                            <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add First Base Stamp Now</button>
                         </div>
                     </div>
                 </div>
             </div>`;
     }
-    restoreRightPanelScrollIfNeeded();
+    restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
     return;
   }
@@ -2140,12 +2283,18 @@ function render(options) {
   }
 
   const l = left[leftIdx];
+    const effectiveCatalogCode = getEffectiveDefaultCatalogCode();
+    const effectiveCatalogCodeUpper = String(effectiveCatalogCode || '').toUpperCase();
+    const effectiveCatalogOrdLabel = `Ord Current Catalog (${effectiveCatalogCodeUpper || 'N/A'})`;
+    const leftEffectiveCatalogOrdValue = ordinalValueForCatalog(l, effectiveCatalogCode);
     const leftCatalogCode = effectiveCatalogCodeForItem(l);
     const leftCatalogLabel = catalogDisplayName(leftCatalogCode);
     const leftCatalogTypeLabel = leftCatalogCode
         ? `${leftCatalogLabel} (${String(leftCatalogCode).toUpperCase()})`
         : leftCatalogLabel;
   const leftImg = b(l.image_abs) ? `/image?path=${encodeURIComponent(l.image_abs)}` : l.stampworld_image_url;
+  const leftStyleObj = parseStampNativeStyle(l.native_style_json);
+  const leftStylePills = summarizeStampStylePills(leftStyleObj);
   document.getElementById('leftPos').innerText = `Left ${leftIdx + 1}/${left.length} (rowid=${l.rowid})`;
   document.getElementById('leftActionBanner').innerHTML = `
         <div class='leftActionTop'>
@@ -2157,10 +2306,11 @@ function render(options) {
         </div>
         <p class='leftActionText'>Use these when the StampWorld base row is wrong, when a watermark/reference image should live on the left, or when a Colnect import landed on the wrong base row.${showImagelessLeftRowsDefault ? ' Image-less rows are visible in this session.' : ' New left items need an image to remain visible here.'}</p>
         <div class='leftActionBtns'>
-            <button class='EditCurrentBaseStamp' onclick='openLeftEditor("edit")'>Edit Current</button>
-            <button class='warn' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
-            <button onclick='clearCurrentLeftColnectLink()' ${b(l.colnect_id) ? '' : 'disabled'}>Clear Colnect Link</button>
-            <button class='DeleteCurrentCandidateButton' onclick='deleteCurrentLeft()'>Delete Current</button>
+            <button class='btn-info EditCurrentBaseStamp' onclick='openLeftEditor("edit")'>Edit Current</button>
+            <button id='stampStyleOpenBtn' class='btn-config' onclick='openStampStyleModal()' title='Customize per-stamp Native PDF frame, background, side/image labels, and image display (saved in SQLite)'>&#x1F3A8; Stamp Style&#8230;${leftStylePills.length ? `<span class='stampStyleBtnBadge'>${leftStylePills.length}</span>` : ''}</button>
+            <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
+            <button class='warn' onclick='clearCurrentLeftColnectLink()' ${b(l.colnect_id) ? '' : 'disabled'}>Clear Colnect Link</button>
+            <button class='danger DeleteCurrentCandidateButton' onclick='deleteCurrentLeft()'>Delete Current</button>
         </div>
         <div class='leftSearchRow'>
             <label for='leftSearchInput'>Search Left</label>
@@ -2189,18 +2339,21 @@ function render(options) {
             </div>
             <div class='panelBody'>
                 ${imageBox(leftImg, 'StampWorld image')}
+                ${renderStampStylePillsHtml(leftStylePills)}
                 <table class='kv'>
                     ${row('Colnect ID', l.colnect_id)}
                     ${row('Catalog Type', leftCatalogTypeLabel)}
                     ${row('Catalog #', l.sg_number)}
                     ${row('Catalog Codes Text', l.colnect_catalog_codes)}
                     ${row('Year', l.year)}
-                    ${row('Country', l.colnect_country)}
+                    ${row('Issued On', l.issued_on)}
+                    ${row('Country', l.colnect_country || l.country)}
                     ${row('Series', l.series)}
                     ${row('Page URL', l.colnect_page_url)}
                     ${row('Image URL', l.colnect_image_url)}
                     ${row('Name', l.colnect_name)}
                     ${row('Description', l.description)}
+                    ${row('Themes', l.themes || l.context)}
                     ${row('Watermark', l.watermark)}
                     ${row('Format', l.colnect_format)}
                     ${row('Emission', l.colnect_emission)}
@@ -2209,17 +2362,18 @@ function render(options) {
                     ${row('Gum', l.colnect_gum)}
                     ${row('Width', l.colnect_width)}
                     ${row('Height', l.colnect_height)}
-                    ${row('Face Value', l.colnect_face_value)}
-                    ${row('Currency', l.colnect_currency)}
-                    ${row('Colors', l.colnect_colors)}
+                    ${row('Face Value', l.colnect_face_value || l.denomination)}
+                    ${row('Currency', l.colnect_currency || l.currency)}
+                    ${row('Colors', l.colnect_colors || l.stamp_color)}
                     ${row('Design', l.design)}
                     ${row('Engraving', l.engraving)}
                     ${row('Perforation', l.perforation)}
+                    ${row(effectiveCatalogOrdLabel, leftEffectiveCatalogOrdValue)}
                     ${row('ORD MI', l.colnect_ord_mi)}
                     ${row('ORD SN', l.colnect_ord_sn)}
                     ${row('ORD YT', l.colnect_ord_yt)}
                     ${row('ORD SG', l.colnect_ord_sg)}
-                    ${row('Print Run', l.colnect_print_run)}
+                    ${row('Print Run', l.colnect_print_run || l.stamps_issued)}
                     ${row('Expiry Date', l.colnect_expiry_date)}
                     ${row('Parent Item', l.colnect_parent_item)}
                     ${row('Variant', l.colnect_variant)}
@@ -2232,6 +2386,10 @@ function render(options) {
                     ${row('Public Note', l.colnect_public_note)}
                     ${row('Private Note', l.colnect_private_note)}
                     ${row('Context', l.context)}
+                    ${row('Stamp Type', l.stamp_type)}
+                    ${row('Denomination', l.denomination)}
+                    ${row('StampWorld Color', l.stamp_color)}
+                    ${row('Stamps Issued', l.stamps_issued)}
                     ${row('Image Path', l.image_path)}
                     ${row('StampWorld URL', l.stampworld_image_url)}
                     ${allDbRows(l.all_db_fields)}
@@ -2269,6 +2427,24 @@ function render(options) {
     }
 
     document.getElementById('rightPos').innerText = 'No available candidate';
+    document.getElementById('rightActionBanner').innerHTML = rightAll.length
+        ? `<div class='rightActionTop'>
+                <strong>Candidate Search And Navigation</strong>
+                <span class='badge'>Filtered by current left row</span>
+           </div>
+           <div class='rightBottomBlock'>
+                <div class='rightSearchRow'>
+                    <label for='rightSearchInput'>Search Right</label>
+                    <input id='rightSearchInput' type='text' placeholder='ID, catalog #, name, series...' oninput='onRightSearchInput()' value='${html(rightSearchQuery)}'/>
+                    <span id='rightSearchStatus' class='badge'>Matches: 0/0</span>
+                </div>
+                <p class='leftActionText'>${html(reason)}</p>
+           </div>`
+        : `<div class='rightActionTop'>
+                <strong>Candidate Search And Navigation</strong>
+                <span class='badge'>0 candidates loaded</span>
+           </div>
+           <p class='leftActionText'>No Colnect candidates are loaded for this country yet. Expand <strong>Session Setup &amp; Data Sources</strong> above to import Colnect files.</p>`;
     document.getElementById('rightPanel').innerHTML = `
         <div class='panelCard'>
             <div class='panelHead'>
@@ -2287,7 +2463,7 @@ function render(options) {
         </div>
     `;
         updateRightSearchStatus();
-    restoreRightPanelScrollIfNeeded();
+    restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
     return;
   }
@@ -2297,9 +2473,6 @@ function render(options) {
         updateRightSearchStatus();
     ensureRightImageUrl(r);
   const rightImg = b(r.image_abs) ? `/image?path=${encodeURIComponent(r.image_abs)}` : r.image_url;
-        const effectiveCatalogCode = getEffectiveDefaultCatalogCode();
-        const effectiveCatalogCodeUpper = String(effectiveCatalogCode || '').toUpperCase();
-        const effectiveCatalogOrdLabel = `Ord Current Catalog (${effectiveCatalogCodeUpper || 'N/A'})`;
         const effectiveCatalogOrdValue = ordinalValueForCatalog(r, effectiveCatalogCode);
     const rightCatalogType = inferCatalogTypeForNumber(
         r.catalog_codes_text,
@@ -2349,7 +2522,7 @@ function render(options) {
   document.getElementById('rightPanel').innerHTML = `
         <div class='panelCard'>
             <div class='panelHead'>
-              
+                <strong>Colnect Candidate</strong> ${html(rightCatalogTypeLabel)} #=${html(fmt(r.sg_number))} | Year=${html(fmt(r.year))} | Series=${html(fmt(r.series))}
             </div>
             <div class='panelBody'>
                 ${imageBox(rightImg, 'Colnect candidate image')}
@@ -2359,12 +2532,14 @@ function render(options) {
                     ${row('Catalog #', r.sg_number)}
                     ${row('Catalog Codes Text', r.catalog_codes_text)}
                     ${row('Year', r.year)}
+                    ${row('Issued On', r.issued_on)}
                     ${row('Country', r.country)}
                     ${row('Series', r.series)}
                     ${row('Page URL', r.page_url)}
                     ${row('Image URL', r.image_url)}
                     ${row('Name', r.name)}
                     ${row('Description', r.description)}
+                    ${row('Themes', r.themes || r.context)}
                     ${row('Watermark', r.watermark)}
                     ${row('Format', r.format)}
                     ${row('Emission', r.emission)}
@@ -2411,7 +2586,7 @@ function render(options) {
         }
     }
 
-    restoreRightPanelScrollIfNeeded();
+    restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
 }
 
@@ -2911,7 +3086,7 @@ function openLeftEditor(mode) {
     document.getElementById('leftEditorDesign').value = base?.design || '';
     document.getElementById('leftEditorEngraving').value = base?.engraving || '';
     document.getElementById('leftEditorPerforation').value = base?.perforation || '';
-    document.getElementById('leftEditorContext').value = base?.context || '';
+    document.getElementById('leftEditorContext').value = base?.context || base?.themes || '';
     document.getElementById('leftEditorWidth').value = base?.width || base?.colnect_width || '';
     document.getElementById('leftEditorHeight').value = base?.height || base?.colnect_height || '';
     document.getElementById('leftEditorColnectPageUrl').value = base?.colnect_page_url || '';
@@ -3084,8 +3259,8 @@ function confirmDestructiveActionCompare(message, title = 'Permanent deletion wa
             "<div class='destructiveConfirmHead'></div>" +
             "<div class='destructiveConfirmBody'></div>" +
             "<div class='destructiveConfirmActions'>" +
-            "<button type='button' class='neutral'>Cancel</button>" +
-            "<button type='button' class='destructiveConfirmDelete'></button>" +
+            "<button type='button' class='btn-subtle destructiveConfirmCancel'>Cancel</button>" +
+            "<button type='button' class='danger destructiveConfirmDelete'></button>" +
             "</div>";
         dlg.querySelector('.destructiveConfirmHead').textContent = String(title || '');
         dlg.querySelector('.destructiveConfirmBody').textContent = String(message || '');
@@ -3098,8 +3273,8 @@ function confirmDestructiveActionCompare(message, title = 'Permanent deletion wa
             dlg.remove();
             resolve(confirmed);
         };
-        dlg.querySelector('.neutral').addEventListener('click', () => finish(false));
-        dlg.querySelector('.destructiveConfirmDelete').addEventListener('click', () => finish(true));
+        dlg.querySelector('.destructiveConfirmCancel')?.addEventListener('click', () => finish(false));
+        dlg.querySelector('.destructiveConfirmDelete')?.addEventListener('click', () => finish(true));
         dlg.addEventListener('cancel', event => {
             event.preventDefault();
             finish(false);
@@ -3120,8 +3295,8 @@ async function deleteCurrentLeft() {
     }
 
     const warning = currentLeft.colnect_id
-        ? `Deleting this row will also return linked Colnect candidate ${currentLeft.colnect_id} to the right side.\n\nContinue?`
-        : 'Delete this left-side base/reference row? This can not be recovered and is permanent!';
+        ? `Deleting this left-side base stamp is permanent and cannot be recovered.\n\nLinked Colnect candidate ${currentLeft.colnect_id} will be returned to the right side.\n\nContinue?`
+        : 'Delete this left-side base/reference row? This cannot be recovered and is permanent!';
     if (!await confirmDestructiveActionCompare(warning)) return;
 
     const response = await fetch('/delete-left-stamp', {
@@ -3154,7 +3329,11 @@ async function clearCurrentLeftColnectLink() {
         document.getElementById('status').innerText = 'Current left stamp has no linked Colnect data';
         return;
     }
-    if (!confirm(`Clear linked Colnect data from rowid=${currentLeft.rowid} and return ${currentLeft.colnect_id} to the candidate list?`)) return;
+    if (!await confirmDestructiveActionCompare(
+        `Clear linked Colnect data from rowid=${currentLeft.rowid} and return ${currentLeft.colnect_id} to the candidate list?`,
+        'Clear Colnect link warning',
+        'Clear Colnect link'
+    )) return;
 
     const response = await fetch('/clear-left-colnect-link', {
         method: 'POST',
@@ -3320,36 +3499,48 @@ async function closeReviewUi() {
     // Show a 3-button modal: Generate & Close | Close Only | Cancel
     const CLOSE_PDF_PREF_KEY = 'stampAlbumReviewUiClosePdfEnabled';
     const choice = await new Promise(resolve => {
-        const configDefault = pdfGenerationDefaults.enabledByDefault && pdfGenerationDefaults.cliConfigured;
+        const isNativePdf = pdfGenerationDefaults.pdfRenderer === 'native_pdf';
+        const pdfEngineReady = isNativePdf || pdfGenerationDefaults.cliConfigured;
+        const configDefault = pdfGenerationDefaults.enabledByDefault && pdfEngineReady;
         // Persist the user's last preference across sessions; fall back to config default on first use.
         const savedPref = localStorage.getItem(CLOSE_PDF_PREF_KEY);
-        const pdfChecked = pdfGenerationDefaults.cliConfigured &&
+        const pdfChecked = pdfEngineReady &&
             (savedPref !== null ? savedPref === 'true' : configDefault);
+        const pdfLabelText = isNativePdf
+            ? '<span>Generate PDF with built-in <strong>Native PDF</strong> renderer and open it after generation</span>'
+            : '<span>Generate PDF with AlbumEasy CLI <code>-c</code> and open it after generation</span>';
         const pdfOptionHtml =
             '<label style="display:flex;align-items:flex-start;gap:0.65em;margin:0 0 1.1em;text-align:left;font-size:0.95em;line-height:1.4">' +
-            `<input id="_dlg_pdf" type="checkbox" ${pdfChecked ? 'checked' : ''} ${pdfGenerationDefaults.cliConfigured ? '' : 'disabled'} style="margin-top:0.2em" />` +
-            '<span>Generate PDF with AlbumEasy CLI <code>-c</code> and open it after generation</span>' +
+            `<input id="_dlg_pdf" type="checkbox" ${pdfChecked ? 'checked' : ''} ${pdfEngineReady ? '' : 'disabled'} style="margin-top:0.2em" />` +
+            pdfLabelText +
             '</label>' +
-            (pdfGenerationDefaults.cliConfigured
+            (pdfEngineReady
                 ? ''
-                : '<div style="margin:-0.45em 0 1.1em;text-align:left;color:#8a3b12;font-size:0.9em">AlbumEasy CLI is not configured. Set runtime.albumeasy_cli_path in config.toml to enable this.</div>');
+                : '<div style="margin:-0.45em 0 1.1em;text-align:left;color:#8a3b12;font-size:0.9em">AlbumEasy CLI is not configured. Set runtime.albumeasy_cli_path in config.toml or switch runtime.pdf_renderer = "native_pdf" to enable this.</div>');
         const dlg = document.createElement('dialog');
         dlg.style.cssText = [
             'padding:1.8em 2.2em',
             'border-radius:10px',
             'font-family:sans-serif',
             'border:1px solid #bbb',
-            'min-width:320px',
+            'min-width:360px',
+            'max-width:520px',
             'text-align:center',
             'box-shadow:0 4px 24px rgba(0,0,0,.25)',
         ].join(';');
         dlg.innerHTML =
-            '<p style="margin:0 0 1.2em;font-size:1.05em;font-weight:500">Close Review UI?</p>' +
+            '<h3 style="margin:0 0 0.45em;font-size:1.15em;color:#1b365d">Close Review UI &amp; Exit Program?</h3>' +
+            '<p style="margin:0 0 1.0em;font-size:0.92em;color:#475467;line-height:1.45">Choose how you would like to finish your session. Any matches already applied to your database are safely saved.</p>' +
             pdfOptionHtml +
+            '<ul style="margin:0 0 1.2em;padding:0.7em 0.9em 0.7em 1.8em;text-align:left;font-size:0.86em;line-height:1.5;color:#344054;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px">' +
+            '<li><strong>Generate &amp; Close:</strong> Builds your updated album files (and creates/opens the PDF if checked above), then exits the program.</li>' +
+            '<li><strong>Close Without Generating:</strong> Exits the program immediately without generating new album files.</li>' +
+            '<li><strong>Cancel:</strong> Closes this window and returns to your review session.</li>' +
+            '</ul>' +
             '<div style="display:flex;gap:0.6em;justify-content:center;flex-wrap:wrap">' +
-            '<button id="_dlg_gen"  style="padding:0.5em 1.1em;background:#1a73e8;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:.95em">Generate &amp; Close</button>' +
-            '<button id="_dlg_cls"  style="padding:0.5em 1.1em;background:#555;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:.95em">Close / End</button>' +
-            '<button id="_dlg_cxl" style="padding:0.5em 1.1em;background:#e9e9e9;color:#333;border:none;border-radius:5px;cursor:pointer;font-size:.95em">Cancel</button>' +
+            '<button id="_dlg_gen" class="btn-pdf">Generate &amp; Close</button>' +
+            '<button id="_dlg_cls" class="danger">Close Without Generating</button>' +
+            '<button id="_dlg_cxl" class="btn-subtle">Cancel</button>' +
             '</div>';
         document.body.appendChild(dlg);
         dlg.showModal();
@@ -3414,7 +3605,7 @@ async function closeReviewUi() {
         if (j.generated_pdf_path) {
             parts.push(`\nPDF: ${j.generated_pdf_path}`);
         } else {
-            parts.push('\nPDF generation was requested but no PDF was produced. Check that AlbumEasy CLI is configured and the output file is valid.');
+            parts.push('\nPDF generation was requested but no PDF was produced. Check the PDF renderer settings and runtime logs.');
         }
     }
     alert(parts.join(''));
@@ -3515,6 +3706,84 @@ if (document.body) {
     setTimeout(() => document.body.classList.remove('pageEnter'), 260);
 }
 
+
+const pdfActionLogEntries = [];
+
+function formatActionTimeNow() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function updatePdfActionLogUi() {
+    const panel = document.getElementById('reviewPdfActionLogPanel');
+    const btn = document.getElementById('reviewPdfActionLogBtn');
+    const box = document.getElementById('reviewPdfActionLog');
+    const badge = document.getElementById('reviewPdfRendererBadge');
+    if (badge) {
+        badge.innerText = 'Renderer: ' + (pdfGenerationDefaults.pdfRenderer || 'native_pdf');
+    }
+    if (box) {
+        box.value = pdfActionLogEntries.join('\n');
+        box.scrollTop = box.scrollHeight;
+    }
+    const isOpen = panel && !panel.classList.contains('initiallyHidden') && panel.style.display !== 'none';
+    if (btn) {
+        const countSuffix = pdfActionLogEntries.length > 0 ? ` (${pdfActionLogEntries.length})` : '';
+        btn.innerText = (isOpen ? 'Hide Action Log' : 'Action Log') + countSuffix;
+    }
+}
+
+function togglePdfActionLogPanel(forceOpen) {
+    const panel = document.getElementById('reviewPdfActionLogPanel');
+    if (!panel) return;
+    const currentlyHidden = panel.classList.contains('initiallyHidden') || panel.style.display === 'none';
+    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : currentlyHidden;
+    if (shouldOpen) {
+        panel.classList.remove('initiallyHidden');
+        panel.style.display = 'block';
+    } else {
+        panel.classList.add('initiallyHidden');
+        panel.style.display = 'none';
+    }
+    updatePdfActionLogUi();
+}
+
+function appendPdfActionLog(line) {
+    const text = String(line || '').trim();
+    if (!text) return;
+    const stamped = text.startsWith('[') ? text : `[${formatActionTimeNow()}] ${text}`;
+    pdfActionLogEntries.push(stamped);
+    while (pdfActionLogEntries.length > 300) pdfActionLogEntries.shift();
+    updatePdfActionLogUi();
+}
+
+function appendPdfActionLogLines(lines) {
+    if (!Array.isArray(lines) || lines.length === 0) return;
+    for (const line of lines) {
+        const text = String(line || '').trim();
+        if (!text) continue;
+        pdfActionLogEntries.push(text);
+    }
+    while (pdfActionLogEntries.length > 300) pdfActionLogEntries.shift();
+    updatePdfActionLogUi();
+}
+
+function clearPdfActionLog() {
+    pdfActionLogEntries.length = 0;
+    updatePdfActionLogUi();
+}
+
+async function copyPdfActionLog() {
+    const statusEl = document.getElementById('pdfStatus');
+    try {
+        await copyTextToClipboardCompare(pdfActionLogEntries.join('\n'));
+        if (statusEl) statusEl.innerText = 'Action Log copied to clipboard.';
+    } catch (e) {
+        if (statusEl) statusEl.innerText = 'Failed to copy Action Log: ' + e;
+    }
+}
+
 async function generatePdfNowReview() {
     const statusWrap = document.getElementById('pdfStatusWrap');
     const spinnerEl = document.getElementById('pdfStatusSpinner');
@@ -3548,6 +3817,8 @@ async function generatePdfNowReview() {
     }
 
     window.__reviewPdfRequestInFlight = true;
+    appendPdfActionLog(`--- Starting Generate PDF Now (renderer: ${pdfGenerationDefaults.pdfRenderer}) ---`);
+    appendPdfActionLog('Refreshing country PDF filters...');
     setPdfUiState(true, 'Refreshing country PDF filters...');
     try {
         await reviewPdfFilters.refresh();
@@ -3565,10 +3836,13 @@ async function generatePdfNowReview() {
     const endYear      = endYearVal   ? parseInt(endYearVal, 10)   : null;
     const yearDesc     = (startYear || endYear) ? ` (years ${startYear || 'start'}–${endYear || 'end'})` : '';
     if (statusEl) statusEl.classList.remove('pdfStatusDone', 'pdfStatusFail');
+    const renderStepLabel = pdfGenerationDefaults.pdfRenderer === 'native_pdf'
+        ? 'Rendering PDF with Native PDF engine'
+        : 'Running AlbumEasy CLI';
     const phases = [
         'Preparing PDF request',
         'Generating album text',
-        'Running AlbumEasy CLI',
+        renderStepLabel,
         'Finalizing PDF output'
     ];
     let phaseIdx = 0;
@@ -3583,6 +3857,7 @@ async function generatePdfNowReview() {
     try {
         const sortSelect = document.getElementById('reviewPdfSortMode');
         const sortMode = sortSelect ? sortSelect.value : (pdfSortMode || 'year_series_date_catalog');
+        appendPdfActionLog(`Sending /generate-pdf-now request (sort: ${sortMode}${yearDesc})...`);
         const res = await fetch('/generate-pdf-now', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3595,7 +3870,11 @@ async function generatePdfNowReview() {
             })
         });
         const j = await res.json();
+        appendPdfActionLogLines(j.action_log);
+        if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
         if (!j.ok) {
+            appendPdfActionLog('FAILED: ' + (j.message || 'PDF generation failed.'));
+            togglePdfActionLogPanel(true);
             if (statusEl) statusEl.classList.add('pdfStatusFail');
             setPdfUiState(false, j.message || 'PDF generation failed.');
             persistPdfUiState(j.message || 'PDF generation failed.', 'fail');
@@ -3607,6 +3886,7 @@ async function generatePdfNowReview() {
 
         if (statusEl) statusEl.classList.add('pdfStatusDone');
         if (reviewLastGeneratedPdfPath.trim()) {
+            appendPdfActionLog('Completed: ' + (j.message || 'PDF generated successfully.'));
             const openedTxt = alwaysOpenPdfEl?.checked
                 ? 'Opened automatically. Use Preview Last PDF to open it again.'
                 : 'Use Preview Last PDF to open it.';
@@ -3614,6 +3894,8 @@ async function generatePdfNowReview() {
             setPdfUiState(false, finalMsg);
             persistPdfUiState(finalMsg, 'done');
         } else {
+            appendPdfActionLog('WARNING: ' + (j.message || 'No PDF was produced.'));
+            togglePdfActionLogPanel(true);
             const finalMsg = j.message || 'PDF generation completed, but no PDF was produced.';
             setPdfUiState(false, finalMsg);
             persistPdfUiState(finalMsg, 'fail');
@@ -3629,6 +3911,303 @@ async function generatePdfNowReview() {
         window.__reviewPdfRestoreTimer = null;
     }
 }
+
+async function convertToStampalbumReview() {
+    const btn = document.getElementById('reviewConvertStampalbumBtn');
+    const statusWrap = document.getElementById('pdfStatusWrap');
+    const spinnerEl = document.getElementById('pdfStatusSpinner');
+    const statusEl = document.getElementById('pdfStatus');
+    if (btn) btn.disabled = true;
+    if (statusWrap) statusWrap.style.display = 'flex';
+    if (spinnerEl) spinnerEl.style.display = 'inline-block';
+    if (statusEl) {
+        statusEl.classList.remove('pdfStatusDone', 'pdfStatusFail');
+        statusEl.innerText = 'Converting album .txt to .stampalbum...';
+    }
+    try {
+        appendPdfActionLog('--- Starting Convert to .stampalbum ---');
+        const res = await fetch('/convert-to-stampalbum', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        const j = await res.json();
+        appendPdfActionLogLines(j.action_log);
+        if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
+        if (!j.ok) togglePdfActionLogPanel(true);
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add(j.ok ? 'pdfStatusDone' : 'pdfStatusFail');
+            statusEl.innerText = j.message || (j.ok ? 'Converted to .stampalbum.' : 'Conversion failed.');
+        }
+        if (typeof persistPdfUiState === 'function') {
+            persistPdfUiState(
+                j.message || (j.ok ? 'Converted to .stampalbum.' : 'Conversion failed.'),
+                j.ok ? 'done' : 'fail'
+            );
+        }
+        if (typeof logRuntimeCompare === 'function') {
+            logRuntimeCompare('convert-to-stampalbum: ' + (j.message || 'done'));
+        }
+        openConvertStampalbumModal(j);
+    } catch (e) {
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add('pdfStatusFail');
+            statusEl.innerText = 'Convert to .stampalbum failed: ' + e;
+        }
+        openConvertStampalbumModal({
+            ok: false,
+            message: 'Convert to .stampalbum request failed: ' + e,
+            source_path: null,
+            output_path: null,
+            total_lines: 0,
+            supported_commands: 0,
+            unsupported_commands: [],
+            validated_pages: null,
+            changes: [],
+            issues: [{
+                severity: 'error',
+                line: null,
+                command: null,
+                message: 'Could not reach the Review UI conversion endpoint: ' + e,
+                suggestion: 'Make sure the Review UI server is still running and try clicking Convert to .stampalbum again.'
+            }]
+        });
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+window.__lastConvertStampalbumReport = null;
+
+function convertEscapeHtml(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function closeConvertStampalbumModal() {
+    const backdrop = document.getElementById('convertStampalbumModalBackdrop');
+    if (backdrop) backdrop.style.display = 'none';
+}
+
+function generatePdfFromConvertModal() {
+    closeConvertStampalbumModal();
+    if (typeof generatePdfNowReview === 'function') {
+        generatePdfNowReview();
+    }
+}
+
+function buildConvertSummaryPlainText(report) {
+    const r = report || {};
+    const lines = [];
+    lines.push('StampAlbumGen2 — Convert to .stampalbum Summary');
+    lines.push('Status: ' + (r.message || (r.ok ? 'Converted' : 'Failed')));
+    if (r.source_path) lines.push('Source (.txt preserved): ' + r.source_path);
+    if (r.output_path) lines.push('Output (.stampalbum): ' + r.output_path);
+    lines.push(
+        'Stats: ' +
+        (r.supported_commands || 0) + ' commands ready, ' +
+        (r.validated_pages != null ? r.validated_pages + ' validated page(s)' : 'dry-run not passed') + ', ' +
+        ((r.changes && r.changes.length) || 0) + ' change(s), ' +
+        ((r.issues && r.issues.length) || 0) + ' issue(s)'
+    );
+    const issues = Array.isArray(r.issues) ? r.issues : [];
+    if (issues.length > 0) {
+        lines.push('');
+        lines.push('Validation & Suggestions:');
+        for (const item of issues) {
+            const loc = (item.line != null ? 'Line ' + item.line : 'General') +
+                (item.command ? ' (' + item.command + ')' : '');
+            lines.push('- [' + String(item.severity || 'warning').toUpperCase() + '] ' + loc + ': ' + (item.message || ''));
+            if (item.suggestion) lines.push('  Suggestion: ' + item.suggestion);
+        }
+    }
+    const changes = Array.isArray(r.changes) ? r.changes : [];
+    if (changes.length > 0) {
+        lines.push('');
+        lines.push('Changes Made:');
+        for (const ch of changes) {
+            lines.push('- Line ' + ch.line + ' [' + ch.kind + ']: ' + (ch.note || ''));
+            if (ch.before != null) lines.push('  Before: ' + ch.before);
+            if (ch.after != null) lines.push('  After:  ' + ch.after);
+        }
+    }
+    return lines.join('\n');
+}
+
+async function copyConvertSummaryReport() {
+    const text = buildConvertSummaryPlainText(window.__lastConvertStampalbumReport);
+    const btn = document.getElementById('convertModalCopyBtn');
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+        }
+        if (btn) {
+            const prev = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = prev || 'Copy Report'; }, 1500);
+        }
+    } catch (_) {
+        // Clipboard may be unavailable in restricted contexts
+    }
+}
+
+function openConvertStampalbumModal(report) {
+    window.__lastConvertStampalbumReport = report || {};
+    const backdrop = document.getElementById('convertStampalbumModalBackdrop');
+    if (!backdrop) return;
+    const issues = Array.isArray(report && report.issues) ? report.issues : [];
+    const changes = Array.isArray(report && report.changes) ? report.changes : [];
+    const errorCount = issues.filter(i => String(i.severity || '').toLowerCase() === 'error').length;
+    const warnCount = issues.length - errorCount;
+
+    const badge = document.getElementById('convertModalStatusBadge');
+    if (badge) {
+        badge.classList.remove('ok', 'warn', 'err');
+        if (!report.ok || errorCount > 0) {
+            badge.classList.add('err');
+            badge.textContent = 'Needs Attention';
+        } else if (warnCount > 0) {
+            badge.classList.add('warn');
+            badge.textContent = 'Converted with Warnings';
+        } else {
+            badge.classList.add('ok');
+            badge.textContent = 'Ready for Native PDF';
+        }
+    }
+
+    const msgEl = document.getElementById('convertModalSummaryMsg');
+    if (msgEl) msgEl.textContent = report.message || '';
+
+    const filesEl = document.getElementById('convertModalFiles');
+    if (filesEl) {
+        if (report.source_path || report.output_path) {
+            filesEl.style.display = '';
+            filesEl.innerHTML =
+                '<div><strong>Source (.txt preserved):</strong> <code>' + convertEscapeHtml(report.source_path || '—') + '</code></div>' +
+                '<div style="margin-top:3px;"><strong>Output (.stampalbum):</strong> <code>' + convertEscapeHtml(report.output_path || '—') + '</code></div>';
+        } else {
+            filesEl.style.display = 'none';
+            filesEl.innerHTML = '';
+        }
+    }
+
+    const statsEl = document.getElementById('convertModalStats');
+    if (statsEl) {
+        const pagesLabel = report.validated_pages != null ? String(report.validated_pages) : (report.ok ? 'Check failed' : '—');
+        statsEl.innerHTML =
+            '<div class="convertStatCard"><div class="convertStatLabel">Commands Ready</div><div class="convertStatValue">' + convertEscapeHtml(report.supported_commands || 0) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Validated Pages</div><div class="convertStatValue">' + convertEscapeHtml(pagesLabel) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Changes Made</div><div class="convertStatValue">' + convertEscapeHtml(changes.length) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Warnings / Errors</div><div class="convertStatValue">' + convertEscapeHtml(issues.length) + '</div></div>';
+    }
+
+    const issuesCountEl = document.getElementById('convertModalIssuesCount');
+    if (issuesCountEl) issuesCountEl.textContent = String(issues.length);
+
+    const issuesEl = document.getElementById('convertModalIssues');
+    if (issuesEl) {
+        if (issues.length === 0 && report.ok) {
+            const pagesNote = report.validated_pages != null
+                ? ' across ' + report.validated_pages + ' page(s)'
+                : '';
+            issuesEl.innerHTML =
+                '<div class="convertIssueCard ok"><strong>All clear!</strong> Dry-run Native PDF check passed for all ' +
+                convertEscapeHtml(report.supported_commands || 0) + ' commands' + convertEscapeHtml(pagesNote) +
+                '. You can click <strong>Generate PDF Now</strong> to render this album.</div>';
+        } else {
+            issuesEl.innerHTML = issues.map(item => {
+                const isErr = String(item.severity || '').toLowerCase() === 'error';
+                const cls = isErr ? 'err' : 'warn';
+                const pill = isErr ? 'Error' : 'Warning';
+                const loc = (item.line != null ? 'Line ' + item.line : 'Album Check') +
+                    (item.command ? ' • ' + item.command : '');
+                const suggHtml = item.suggestion
+                    ? '<div class="convertSuggestion"><strong>Suggestion:</strong> ' + convertEscapeHtml(item.suggestion) + '</div>'
+                    : '';
+                return '<div class="convertIssueCard ' + cls + '">' +
+                    '<div class="convertIssueHead"><span class="convertStatusPill ' + cls + '">' + pill + '</span><span>' + convertEscapeHtml(loc) + '</span></div>' +
+                    '<div>' + convertEscapeHtml(item.message || '') + '</div>' +
+                    suggHtml +
+                    '</div>';
+            }).join('');
+        }
+    }
+
+    const changesCountEl = document.getElementById('convertModalChangesCount');
+    if (changesCountEl) changesCountEl.textContent = String(changes.length);
+
+    const changesEl = document.getElementById('convertModalChanges');
+    if (changesEl) {
+        if (changes.length === 0) {
+            changesEl.innerHTML =
+                '<div class="convertChangeCard">No line modifications were required — all ' +
+                convertEscapeHtml(report.supported_commands || 0) +
+                ' commands were already in valid <code>.stampalbum</code> format.</div>';
+        } else {
+            const maxShown = 80;
+            const visible = changes.slice(0, maxShown);
+            const cards = visible.map(ch => {
+                const label = ch.kind === 'header_added'
+                    ? 'Header Added'
+                    : (ch.kind === 'upgraded_to_native'
+                        ? 'Upgraded to Native'
+                        : (ch.kind === 'tagged_legacy_comment'
+                            ? 'Tagged Legacy Comment ([LEGACY_INFO])'
+                            : (ch.kind === 'commented_unsupported' ? 'Commented (# NATIVE-TODO)' : ch.kind)));
+                const beforeHtml = ch.before != null
+                    ? '<div class="convertChangeCode before">- ' + convertEscapeHtml(ch.before) + '</div>'
+                    : '';
+                const afterHtml = ch.after != null
+                    ? '<div class="convertChangeCode after">+ ' + convertEscapeHtml(ch.after) + '</div>'
+                    : '';
+                return '<div class="convertChangeCard">' +
+                    '<div class="convertChangeHead">Line ' + convertEscapeHtml(ch.line) + ' &bull; ' + convertEscapeHtml(label) + '</div>' +
+                    '<div>' + convertEscapeHtml(ch.note || '') + '</div>' +
+                    beforeHtml + afterHtml +
+                    '</div>';
+            });
+            if (changes.length > maxShown) {
+                cards.push(
+                    '<div class="convertChangeCard"><em>Showing first ' + maxShown + ' of ' + changes.length +
+                    ' changes. Click Copy Report for the complete list.</em></div>'
+                );
+            }
+            if (changes.length === 1 && changes[0].kind === 'header_added' && (report.supported_commands || 0) > 0) {
+                cards.push(
+                    '<div class="convertChangeCard" style="background:#f8fafc;color:#475569;">All ' +
+                    convertEscapeHtml(report.supported_commands) +
+                    ' album commands were preserved verbatim without changes.</div>'
+                );
+            }
+            changesEl.innerHTML = cards.join('');
+        }
+    }
+
+    const genBtn = document.getElementById('convertModalGeneratePdfBtn');
+    if (genBtn) {
+        genBtn.disabled = !report.ok || errorCount > 0;
+        genBtn.title = genBtn.disabled
+            ? 'Resolve the validation error(s) above before generating the Native PDF.'
+            : 'Close this dialog and generate the PDF now.';
+    }
+
+    backdrop.style.display = 'flex';
+}
+
+document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') {
+        const backdrop = document.getElementById('convertStampalbumModalBackdrop');
+        if (backdrop && backdrop.style.display === 'flex') {
+            closeConvertStampalbumModal();
+        }
+    }
+});
 
 async function importColnectFilesReview() {
     const btn = document.getElementById('importColnectBtn');
@@ -3982,10 +4561,1226 @@ try {
 } catch (_) {}
 applyRuntimeLogVisibilityCompare();
 startRuntimeLogPollingCompare();
+updatePdfActionLogUi();
 startBackendHealthPollingCompare();
 document.getElementById('reviewSwStartYear')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwEndYear')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwPreset')?.addEventListener('change', updateReviewStampWorldCommand);
 document.getElementById('reviewSwExtraFlags')?.addEventListener('input', updateReviewStampWorldCommand);
+
+// === Per-Stamp Native PDF Style Modal (UI-07) ===
+let copiedStampStyle = null;
+let stampStyleCurrentRowid = null;
+let stampStyleActiveTab = 'frame';
+let stampStyleCurrentImageSrc = '';
+let stampStyleCurrentMeta = { heading: '', denom: '', rightCol: '', desc: '' };
+
+function defaultStampLabelStyle() {
+    return { text: '', font: '', size_pt: null, color: '' };
+}
+
+function defaultStampNativeStyle() {
+    return {
+        background_color: '',
+        border_color: '',
+        border_style: '',
+        no_frame: false,
+        inner_border_enabled: false,
+        inner_border_offset_mm: null,
+        inner_border_width_mm: null,
+        inner_border_style: '',
+        inner_border_color: '',
+        box_size_adjust_mm: null,
+        feature_box_auto_expand: false,
+        label_above: defaultStampLabelStyle(),
+        label_below: defaultStampLabelStyle(),
+        label_left: defaultStampLabelStyle(),
+        label_right: defaultStampLabelStyle(),
+        side_label_wrap_width_mm: null,
+        side_label_max_lines: null,
+        grayscale: null,
+        hide_image: false,
+        padding_unit: '',
+        padding_h: null,
+        padding_v: null,
+        stretch_small: null,
+        aspect_ratio: '',
+        heading_padding_mm: null,
+        footer_text_align: '',
+        footer_text_pad_mm: null,
+    };
+}
+
+function parseStampNativeStyle(raw) {
+    const base = defaultStampNativeStyle();
+    const txt = String(raw || '').trim();
+    if (!txt) return base;
+    try {
+        const obj = JSON.parse(txt);
+        if (!obj || typeof obj !== 'object') return base;
+        return {
+            ...base,
+            ...obj,
+            label_above: { ...defaultStampLabelStyle(), ...(obj.label_above || {}) },
+            label_below: { ...defaultStampLabelStyle(), ...(obj.label_below || {}) },
+            label_left: { ...defaultStampLabelStyle(), ...(obj.label_left || {}) },
+            label_right: { ...defaultStampLabelStyle(), ...(obj.label_right || {}) },
+        };
+    } catch (_) {
+        return base;
+    }
+}
+
+function summarizeStampStylePills(style) {
+    const s = style || defaultStampNativeStyle();
+    const pills = [];
+    if (String(s.background_color || '').trim()) {
+        pills.push({ text: `BG: ${s.background_color}`, swatch: s.background_color });
+    }
+    if (s.no_frame) {
+        pills.push({ text: 'No Frame' });
+    } else {
+        const bParts = [String(s.border_style || '').trim(), String(s.border_color || '').trim()].filter(Boolean);
+        if (bParts.length) {
+            pills.push({ text: `Border: ${bParts.join(' ')}`, swatch: String(s.border_color || '').trim() || '' });
+        }
+    }
+    if (s.inner_border_enabled) {
+        const ibColor = String(s.inner_border_color || '').trim();
+        pills.push({ text: `Inner Border${ibColor ? ` (${ibColor})` : ''}`, swatch: ibColor });
+    }
+    if (s.box_size_adjust_mm !== null && s.box_size_adjust_mm !== undefined && s.box_size_adjust_mm !== '') {
+        pills.push({ text: `Box: ${s.box_size_adjust_mm > 0 ? '+' : ''}${s.box_size_adjust_mm}mm` });
+    }
+    if (s.feature_box_auto_expand) {
+        pills.push({ text: 'Dedicated Feature (Auto-Expand)' });
+    }
+    const clipLbl = (t) => {
+        const clean = String(t || '').trim();
+        return clean.length > 26 ? `${clean.slice(0, 23)}…` : clean;
+    };
+    if (String(s.label_above?.text || '').trim()) pills.push({ text: `Above: "${clipLbl(s.label_above.text)}"` });
+    if (String(s.label_below?.text || '').trim()) pills.push({ text: `Below: "${clipLbl(s.label_below.text)}"` });
+    if (String(s.label_left?.text || '').trim()) pills.push({ text: `Left: "${clipLbl(s.label_left.text)}"` });
+    if (String(s.label_right?.text || '').trim()) pills.push({ text: `Right: "${clipLbl(s.label_right.text)}"` });
+    if (s.grayscale === true) pills.push({ text: 'Grayscale' });
+    else if (s.grayscale === false) pills.push({ text: 'Full Color' });
+    if (s.hide_image) pills.push({ text: 'Blank Mount' });
+    if (s.padding_h !== null || s.padding_v !== null) {
+        const u = s.padding_unit === 'PERCENT' ? '%' : 'mm';
+        pills.push({ text: `Img Pad: ${s.padding_h ?? 0}/${s.padding_v ?? s.padding_h ?? 0}${u}` });
+    }
+    if (s.stretch_small === true) pills.push({ text: 'Stretch Small' });
+    else if (s.stretch_small === false) pills.push({ text: 'No Stretch' });
+    if (String(s.aspect_ratio || '').trim()) pills.push({ text: `Aspect: ${s.aspect_ratio}` });
+    if (s.heading_padding_mm !== null && s.heading_padding_mm !== undefined && s.heading_padding_mm !== '') {
+        pills.push({ text: `Head Pad: ${s.heading_padding_mm}mm` });
+    }
+    if (String(s.footer_text_align || '').trim()) pills.push({ text: `Caption: ${s.footer_text_align}` });
+    if (s.footer_text_pad_mm !== null && s.footer_text_pad_mm !== undefined && s.footer_text_pad_mm !== '') {
+        pills.push({ text: `Caption Pad: ${s.footer_text_pad_mm}mm` });
+    }
+    return pills;
+}
+
+function renderStampStylePillsHtml(pills) {
+    if (!pills || !pills.length) return '';
+    const chips = pills.map(p => {
+        const sw = p.swatch
+            ? `<span class='stampStylePillSwatch' style='background:${html(p.swatch)};'></span>`
+            : '';
+        return `<span class='stampStylePill'>${sw}${html(p.text)}</span>`;
+    }).join('');
+    return `<div class='stampStylePillsRow'>
+        <span class='stampStylePillsLabel'>Native PDF Style:</span>
+        ${chips}
+        <button type='button' class='stampStylePillEditBtn' onclick='openStampStyleModal()'>Edit&#8230;</button>
+    </div>`;
+}
+
+function parseOptNumInput(id) {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const raw = String(el.value || '').trim();
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+}
+
+function parseOptIntInput(id) {
+    const n = parseOptNumInput(id);
+    if (n === null) return null;
+    const i = Math.round(n);
+    return i >= 1 ? i : null;
+}
+
+function parseOptBoolSelect(id) {
+    const val = String(document.getElementById(id)?.value || '').trim().toLowerCase();
+    if (val === 'true') return true;
+    if (val === 'false') return false;
+    return null;
+}
+
+function setStampStyleStatus(msg, kind) {
+    const el = document.getElementById('stampStyleModalStatus');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.classList.remove('is-error', 'is-ok');
+    if (kind === 'error') el.classList.add('is-error');
+    else if (kind === 'ok') el.classList.add('is-ok');
+}
+
+function syncColorPickerFromText(textId, pickerId) {
+    const txt = String(document.getElementById(textId)?.value || '').trim();
+    const picker = document.getElementById(pickerId);
+    if (!picker) return;
+    if (/^#[0-9a-fA-F]{6}$/.test(txt)) {
+        picker.value = txt.toLowerCase();
+    }
+}
+
+function setStampStyleColor(inputId, value) {
+    const el = document.getElementById(inputId);
+    if (el) el.value = value || '';
+    onStampStyleFieldInput();
+}
+
+function applyStampStyleColorPicker(inputId, hexValue) {
+    const el = document.getElementById(inputId);
+    if (el) el.value = hexValue || '';
+    onStampStyleFieldInput();
+}
+
+function switchStampStyleTab(tabName) {
+    stampStyleActiveTab = tabName || 'frame';
+    ['frame', 'labels', 'image'].forEach(name => {
+        const btn = document.getElementById(`ssTabBtn_${name}`);
+        const pane = document.getElementById(`stampStyleTab_${name}`);
+        const active = name === stampStyleActiveTab;
+        if (btn) {
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+        if (pane) pane.classList.toggle('is-active', active);
+    });
+}
+
+function readStampStyleForm() {
+    const val = id => String(document.getElementById(id)?.value || '').trim();
+    const checked = id => !!document.getElementById(id)?.checked;
+
+    const tbFont = val('ssLabelTBFont');
+    const tbSize = parseOptNumInput('ssLabelTBSize');
+    const tbColor = val('ssLabelTBColor');
+    const lrFont = val('ssLabelLRFont');
+    const lrSize = parseOptNumInput('ssLabelLRSize');
+    const lrColor = val('ssLabelLRColor');
+
+    const aboveText = val('ssLabelAboveText');
+    const belowText = val('ssLabelBelowText');
+    const leftText = val('ssLabelLeftText');
+    const rightText = val('ssLabelRightText');
+
+    const innerEnabled = checked('ssInnerBorderEnabled');
+    return {
+        background_color: val('ssBackgroundColor'),
+        border_color: val('ssBorderColor'),
+        border_style: val('ssBorderStyle'),
+        no_frame: checked('ssNoFrame'),
+        inner_border_enabled: innerEnabled,
+        inner_border_offset_mm: innerEnabled ? parseOptNumInput('ssInnerBorderOffset') : null,
+        inner_border_width_mm: innerEnabled ? parseOptNumInput('ssInnerBorderWidth') : null,
+        inner_border_style: innerEnabled ? val('ssInnerBorderStyle') : '',
+        inner_border_color: innerEnabled ? val('ssInnerBorderColor') : '',
+        box_size_adjust_mm: parseOptNumInput('ssBoxSizeAdjust'),
+        feature_box_auto_expand: checked('ssFeatureBoxAutoExpand'),
+        label_above: aboveText ? { text: aboveText, font: tbFont, size_pt: tbSize, color: tbColor } : defaultStampLabelStyle(),
+        label_below: belowText ? { text: belowText, font: tbFont, size_pt: tbSize, color: tbColor } : defaultStampLabelStyle(),
+        label_left: leftText ? { text: leftText, font: lrFont, size_pt: lrSize, color: lrColor } : defaultStampLabelStyle(),
+        label_right: rightText ? { text: rightText, font: lrFont, size_pt: lrSize, color: lrColor } : defaultStampLabelStyle(),
+        side_label_wrap_width_mm: parseOptNumInput('ssSideLabelWrapWidth'),
+        side_label_max_lines: parseOptIntInput('ssSideLabelMaxLines'),
+        grayscale: parseOptBoolSelect('ssGrayscale'),
+        hide_image: checked('ssHideImage'),
+        padding_unit: val('ssPaddingUnit'),
+        padding_h: parseOptNumInput('ssPaddingH'),
+        padding_v: parseOptNumInput('ssPaddingV'),
+        stretch_small: parseOptBoolSelect('ssStretchSmall'),
+        aspect_ratio: val('ssAspectRatio'),
+        heading_padding_mm: parseOptNumInput('ssHeadingPadding'),
+        footer_text_align: val('ssFooterTextAlign'),
+        footer_text_pad_mm: parseOptNumInput('ssFooterTextPad'),
+    };
+}
+
+function populateStampStyleForm(style) {
+    const s = style || defaultStampNativeStyle();
+    const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = (v === null || v === undefined) ? '' : String(v);
+    };
+    const setChk = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = !!v;
+    };
+
+    setVal('ssBackgroundColor', s.background_color || '');
+    setVal('ssBorderColor', s.border_color || '');
+    const normBorderStyle = (v) => {
+        const u = String(v || '').toUpperCase();
+        if (u === 'DOUBLE') return 'SOLID';
+        return ['SOLID', 'DOTTED', 'DASHED', 'DOT_DASH', 'BLANK', 'CORNER'].includes(u) ? u : '';
+    };
+    const normFooterAlign = (v) => {
+        const u = String(v || '').toUpperCase();
+        if (u === 'CENTRE') return 'CENTER';
+        if (u === 'CNR_CENTRE') return 'CNR_CENTER';
+        if (u === 'LEFT' || u === 'RIGHT') return 'ALIGN';
+        return ['ALIGN', 'CENTER', 'CNR_CENTER'].includes(u) ? u : '';
+    };
+    setVal('ssBorderStyle', normBorderStyle(s.border_style));
+    setChk('ssNoFrame', s.no_frame);
+    setChk('ssInnerBorderEnabled', s.inner_border_enabled);
+    setVal('ssInnerBorderOffset', s.inner_border_offset_mm);
+    setVal('ssInnerBorderWidth', s.inner_border_width_mm);
+    setVal('ssInnerBorderStyle', normBorderStyle(s.inner_border_style));
+    setVal('ssInnerBorderColor', s.inner_border_color || '');
+    setVal('ssBoxSizeAdjust', s.box_size_adjust_mm);
+    setChk('ssFeatureBoxAutoExpand', s.feature_box_auto_expand);
+
+    const primaryTB = (s.label_above && s.label_above.text) ? s.label_above : (s.label_below || defaultStampLabelStyle());
+    const primaryLR = (s.label_left && s.label_left.text) ? s.label_left : (s.label_right || defaultStampLabelStyle());
+    setVal('ssLabelAboveText', s.label_above?.text || '');
+    setVal('ssLabelBelowText', s.label_below?.text || '');
+    setVal('ssLabelTBFont', primaryTB.font || '');
+    setVal('ssLabelTBSize', primaryTB.size_pt);
+    setVal('ssLabelTBColor', primaryTB.color || '');
+    setVal('ssLabelLeftText', s.label_left?.text || '');
+    setVal('ssLabelRightText', s.label_right?.text || '');
+    setVal('ssLabelLRFont', primaryLR.font || '');
+    setVal('ssLabelLRSize', primaryLR.size_pt);
+    setVal('ssLabelLRColor', primaryLR.color || '');
+    setVal('ssSideLabelWrapWidth', s.side_label_wrap_width_mm);
+    setVal('ssSideLabelMaxLines', s.side_label_max_lines);
+
+    setVal('ssGrayscale', s.grayscale === true ? 'true' : (s.grayscale === false ? 'false' : ''));
+    setChk('ssHideImage', s.hide_image);
+    setVal('ssPaddingUnit', s.padding_unit || '');
+    setVal('ssPaddingH', s.padding_h);
+    setVal('ssPaddingV', s.padding_v);
+    setVal('ssStretchSmall', s.stretch_small === true ? 'true' : (s.stretch_small === false ? 'false' : ''));
+    setVal('ssAspectRatio', s.aspect_ratio || '');
+    setVal('ssHeadingPadding', s.heading_padding_mm);
+    setVal('ssFooterTextAlign', normFooterAlign(s.footer_text_align));
+    setVal('ssFooterTextPad', s.footer_text_pad_mm);
+
+    syncColorPickerFromText('ssBackgroundColor', 'ssBackgroundColorPicker');
+    syncColorPickerFromText('ssBorderColor', 'ssBorderColorPicker');
+    syncColorPickerFromText('ssInnerBorderColor', 'ssInnerBorderColorPicker');
+    syncColorPickerFromText('ssLabelTBColor', 'ssLabelTBColorPicker');
+    syncColorPickerFromText('ssLabelLRColor', 'ssLabelLRColorPicker');
+}
+
+function mapPdfBorderStyleToCss(styleToken) {
+    const t = String(styleToken || '').toUpperCase();
+    if (t === 'DASHED' || t === 'DOT_DASH') return 'dashed';
+    if (t === 'DOTTED') return 'dotted';
+    if (t === 'CORNER') return 'corner';
+    if (t === 'BLANK') return 'none';
+    return 'solid';
+}
+
+function buildCornerMarksBackground(color) {
+    const c = color || '#111827';
+    return [
+        `linear-gradient(to right, ${c} 2px, transparent 2px) 0 0 / 12px 12px no-repeat`,
+        `linear-gradient(to bottom, ${c} 2px, transparent 2px) 0 0 / 12px 12px no-repeat`,
+        `linear-gradient(to left, ${c} 2px, transparent 2px) 100% 0 / 12px 12px no-repeat`,
+        `linear-gradient(to bottom, ${c} 2px, transparent 2px) 100% 0 / 12px 12px no-repeat`,
+        `linear-gradient(to right, ${c} 2px, transparent 2px) 0 100% / 12px 12px no-repeat`,
+        `linear-gradient(to top, ${c} 2px, transparent 2px) 0 100% / 12px 12px no-repeat`,
+        `linear-gradient(to left, ${c} 2px, transparent 2px) 100% 100% / 12px 12px no-repeat`,
+        `linear-gradient(to top, ${c} 2px, transparent 2px) 100% 100% / 12px 12px no-repeat`,
+    ].join(', ');
+}
+
+function applyLabelFontToPreviewEl(el, fontCode, sizePt, color) {
+    if (!el) return;
+    const fc = String(fontCode || 'HN').toUpperCase();
+    if (fc.startsWith('T')) el.style.fontFamily = 'Georgia, "Times New Roman", serif';
+    else if (fc.startsWith('C')) el.style.fontFamily = '"Courier New", monospace';
+    else el.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+    el.style.fontWeight = (fc.endsWith('B') || fc.endsWith('S')) ? '700' : '400';
+    el.style.fontStyle = (fc.endsWith('I') || fc.endsWith('S')) ? 'italic' : 'normal';
+    const px = sizePt && Number.isFinite(sizePt) ? Math.max(9, Math.min(20, sizePt * 1.6)) : 11;
+    el.style.fontSize = `${px.toFixed(1)}px`;
+    el.style.color = color || '#0f172a';
+}
+
+function updateStampStylePreview() {
+    const s = readStampStyleForm();
+    const innerWrap = document.getElementById('ssInnerBorderFields');
+    if (innerWrap) innerWrap.classList.toggle('is-disabled', !s.inner_border_enabled);
+
+    const box = document.getElementById('stampStylePrevBox');
+    const inner = document.getElementById('stampStylePrevInner');
+    const img = document.getElementById('stampStylePrevImg');
+    const noImg = document.getElementById('stampStylePrevNoImg');
+
+    if (box) {
+        const bgCol = s.background_color || '#ffffff';
+        box.style.background = bgCol;
+        if (s.no_frame || s.border_style === 'BLANK') {
+            box.style.border = '1px dashed rgba(148,163,184,0.45)';
+        } else {
+            const bCss = mapPdfBorderStyleToCss(s.border_style);
+            const bCol = s.border_color || '#111827';
+            if (bCss === 'corner') {
+                box.style.border = '1px dashed rgba(148,163,184,0.28)';
+                box.style.background = `${buildCornerMarksBackground(bCol)}, ${bgCol}`;
+            } else {
+                box.style.border = `2px ${bCss} ${bCol}`;
+            }
+        }
+        const adj = Number(s.box_size_adjust_mm || 0);
+        box.classList.toggle('is-auto-expanded', !!s.feature_box_auto_expand);
+        const boxW = Math.max(92, Math.min(184, 132 + adj * 4));
+        const boxH = Math.max(104, Math.min(196, 148 + adj * 4));
+        box.style.width = `${boxW.toFixed(0)}px`;
+        box.style.height = `${boxH.toFixed(0)}px`;
+        const padH = s.padding_h != null ? Number(s.padding_h) : 2.0;
+        const padV = s.padding_v != null ? Number(s.padding_v) : 2.0;
+        const padPxH = Math.max(2, Math.min(18, 3 + padH * 1.6));
+        const padPxV = Math.max(2, Math.min(18, 3 + padV * 1.6));
+        box.style.padding = `${padPxV.toFixed(1)}px ${padPxH.toFixed(1)}px`;
+    }
+
+    if (inner) {
+        inner.style.background = 'transparent';
+        if (s.inner_border_enabled) {
+            const ibCss = mapPdfBorderStyleToCss(s.inner_border_style);
+            const ibColor = s.inner_border_color || s.border_color || '#334155';
+            if (ibCss === 'none') {
+                inner.style.border = '0 solid transparent';
+            } else if (ibCss === 'corner') {
+                inner.style.border = '0 solid transparent';
+                inner.style.background = buildCornerMarksBackground(ibColor);
+            } else {
+                inner.style.border = `1.5px ${ibCss} ${ibColor}`;
+            }
+            const offPx = Math.max(2, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3));
+            inner.style.padding = `${offPx.toFixed(1)}px`;
+        } else {
+            inner.style.border = '0 solid transparent';
+            inner.style.padding = '2px';
+        }
+    }
+
+    const showImage = !s.hide_image && b(stampStyleCurrentImageSrc);
+    if (img && noImg) {
+        if (showImage) {
+            img.src = stampStyleCurrentImageSrc;
+            img.style.display = 'block';
+            img.style.filter = s.grayscale === true ? 'grayscale(100%)' : 'none';
+            img.style.objectFit = s.aspect_ratio === 'FIT' ? 'fill' : 'contain';
+            noImg.style.display = 'none';
+        } else {
+            img.style.display = 'none';
+            noImg.style.display = 'block';
+            noImg.textContent = s.hide_image ? 'Hidden (Blank Mount Box)' : 'No Image Available';
+        }
+    }
+
+    const aboveEl = document.getElementById('stampStylePrevAbove');
+    const belowEl = document.getElementById('stampStylePrevBelow');
+    const leftEl = document.getElementById('stampStylePrevLeft');
+    const rightEl = document.getElementById('stampStylePrevRight');
+
+    if (aboveEl) {
+        const txt = String(s.label_above.text || '').trim();
+        aboveEl.textContent = txt;
+        aboveEl.style.display = txt ? 'block' : 'none';
+        applyLabelFontToPreviewEl(aboveEl, s.label_above.font, s.label_above.size_pt, s.label_above.color);
+    }
+    if (belowEl) {
+        const txt = String(s.label_below.text || '').trim();
+        belowEl.textContent = txt;
+        belowEl.style.display = txt ? 'block' : 'none';
+        applyLabelFontToPreviewEl(belowEl, s.label_below.font, s.label_below.size_pt, s.label_below.color);
+    }
+
+    const headEl = document.getElementById('stampStylePrevHeading');
+    if (headEl) {
+        headEl.textContent = stampStyleCurrentMeta.heading || '';
+        headEl.style.display = stampStyleCurrentMeta.heading ? 'block' : 'none';
+        const headPadPx = Math.max(0, Math.min(16, 2 + Number(s.heading_padding_mm || 0) * 2.5));
+        headEl.style.marginBottom = `${headPadPx.toFixed(1)}px`;
+    }
+
+    const capEl = document.getElementById('stampStylePrevCaption');
+    if (capEl) {
+        const capPadPx = Math.max(0, Math.min(16, 2 + Number(s.footer_text_pad_mm || 0) * 2.5));
+        capEl.style.marginTop = `${capPadPx.toFixed(1)}px`;
+        const alignMode = String(s.footer_text_align || 'ALIGN').toUpperCase();
+        const denom = stampStyleCurrentMeta.denom || '';
+        const rightCol = stampStyleCurrentMeta.rightCol || '';
+        const desc = stampStyleCurrentMeta.desc || '';
+        if (!denom && !rightCol && !desc) {
+            capEl.style.display = 'none';
+            capEl.innerHTML = '';
+        } else {
+            capEl.style.display = 'block';
+            let rowHtml = '';
+            if (denom || rightCol) {
+                if (alignMode === 'CENTER') {
+                    rowHtml = `<div style='text-align:center;font-weight:600;white-space:pre-line;'>${html([denom, rightCol].filter(Boolean).join(' · '))}</div>`;
+                } else if (alignMode === 'CNR_CENTER') {
+                    rowHtml = `<div class='stampStylePrevCapRow' style='padding:0 10px;'><span>${html(denom)}</span><span>${html(rightCol)}</span></div>`;
+                } else {
+                    rowHtml = `<div class='stampStylePrevCapRow'><span>${html(denom)}</span><span>${html(rightCol)}</span></div>`;
+                }
+            }
+            const descHtml = desc ? `<div class='stampStylePrevCapDesc'>${html(desc)}</div>` : '';
+            capEl.innerHTML = rowHtml + descHtml;
+        }
+    }
+    if (leftEl) {
+        leftEl.textContent = s.label_left.text || '';
+        applyLabelFontToPreviewEl(leftEl, s.label_left.font, s.label_left.size_pt, s.label_left.color);
+    }
+    if (rightEl) {
+        rightEl.textContent = s.label_right.text || '';
+        applyLabelFontToPreviewEl(rightEl, s.label_right.font, s.label_right.size_pt, s.label_right.color);
+    }
+    updateStampStyleFitIndicator(s);
+
+    const pills = summarizeStampStylePills(s);
+    const badge = document.getElementById('stampStyleOverrideCountBadge');
+    if (badge) {
+        badge.textContent = pills.length
+            ? `${pills.length} Override${pills.length === 1 ? '' : 's'} Active`
+            : 'Using Album Defaults';
+        badge.classList.toggle('has-overrides', pills.length > 0);
+    }
+    const pillsWrap = document.getElementById('stampStyleModalSummaryPills');
+    if (pillsWrap) {
+        pillsWrap.innerHTML = pills.length
+            ? pills.map(p => {
+                const sw = p.swatch
+                    ? `<span class='stampStylePillSwatch' style='background:${html(p.swatch)};'></span>`
+                    : '';
+                return `<span class='stampStylePill'>${sw}${html(p.text)}</span>`;
+            }).join('')
+            : `<span style='font-size:11.5px;color:#64748b;'>Inherits all defaults from your album config.</span>`;
+    }
+}
+
+function onStampStyleFieldInput() {
+    updateStampStylePreview();
+}
+
+let stampStylePreviewData = null;
+
+function estimateWrappedLabelHeightMm(text, sizePt, slotWidthMm) {
+    const clean = String(text || '').trim();
+    if (!clean) return { lines: 0, heightMm: 0 };
+    const pt = (sizePt && Number.isFinite(sizePt) && sizePt > 0) ? Number(sizePt) : 6.0;
+    const charW = Math.max(0.8, pt * 0.195);
+    const maxChars = Math.max(1, Math.floor(Math.max(4, slotWidthMm) / charW));
+    let totalLines = 0;
+    for (const para of clean.split('\n')) {
+        const words = para.trim().split(/\s+/).filter(Boolean);
+        if (!words.length) {
+            totalLines += 1;
+            continue;
+        }
+        let lineLen = 0;
+        let pLines = 1;
+        for (const w of words) {
+            if (lineLen === 0) {
+                if (w.length > maxChars) {
+                    pLines += Math.ceil(w.length / maxChars) - 1;
+                    lineLen = w.length % maxChars || maxChars;
+                } else {
+                    lineLen = w.length;
+                }
+            } else if (lineLen + 1 + w.length <= maxChars) {
+                lineLen += 1 + w.length;
+            } else {
+                pLines += 1;
+                lineLen = w.length > maxChars ? (w.length % maxChars || maxChars) : w.length;
+                if (w.length > maxChars) pLines += Math.ceil(w.length / maxChars) - 1;
+            }
+        }
+        totalLines += pLines;
+    }
+    const lineAdvance = pt * 0.352778 * 1.18;
+    return { lines: totalLines, heightMm: totalLines * lineAdvance };
+}
+
+function updateStampStyleFitIndicator(s) {
+    const el = document.getElementById('stampStyleFitStatus');
+    if (!el) return;
+    const pv = stampStylePreviewData;
+    const adj = Number(s.box_size_adjust_mm || 0);
+    const baseW = pv ? Number(pv.base_box_width_mm || 38) : 38;
+    const baseH = pv ? Number(pv.base_box_height_mm || 28) : 28;
+    const estW = pv ? Number(pv.est_width_mm || 36) : 36;
+    const estH = pv ? Number(pv.est_height_mm || 25) : 25;
+    const pageW = pv ? Number(pv.usable_page_width_mm || 185.9) : 185.9;
+    const pageH = pv ? Number(pv.usable_page_height_mm || 249.4) : 249.4;
+    const boxW = Math.max(10, baseW + adj);
+    const boxH = Math.max(10, baseH + adj);
+    const innerInset = s.inner_border_enabled ? (Number(s.inner_border_offset_mm ?? 1.0) + Number(s.inner_border_width_mm ?? 0.2) + 0.4) : 0.7;
+    const slotW = Math.max(6, boxW - 2 * innerInset);
+    const tbSize = s.label_above?.size_pt || s.label_below?.size_pt || 6.0;
+    const aboveEst = estimateWrappedLabelHeightMm(s.label_above?.text, tbSize, slotW);
+    const belowEst = estimateWrappedLabelHeightMm(s.label_below?.text, tbSize, slotW);
+    const insideTextH = (aboveEst.heightMm > 0 ? aboveEst.heightMm + 1.0 : 0) + (belowEst.heightMm > 0 ? belowEst.heightMm + 1.0 : 0);
+    const minPhotoH = s.hide_image ? 0 : 8.0;
+    const availInsideH = Math.max(0, boxH - 2 * innerInset);
+    const hasSide = !!(String(s.label_left?.text || '').trim() || String(s.label_right?.text || '').trim());
+    const reqSideW = Number(s.side_label_wrap_width_mm || 14.0);
+
+    el.classList.remove('is-ok', 'is-warn', 'is-error');
+    const sideReserve = hasSide ? Math.min(reqSideW, pageW * 0.28) + 2.0 : 0;
+    const expandedSlotW = Math.max(12, pageW - 2 * sideReserve - 2 * innerInset);
+    const expandedAbove = estimateWrappedLabelHeightMm(s.label_above?.text, tbSize, expandedSlotW);
+    const expandedBelow = estimateWrappedLabelHeightMm(s.label_below?.text, tbSize, expandedSlotW);
+    const expandedInsideH = (expandedAbove.heightMm > 0 ? expandedAbove.heightMm + 1.0 : 0)
+        + (expandedBelow.heightMm > 0 ? expandedBelow.heightMm + 1.0 : 0);
+    const fullPageTextBudgetH = Math.max(10, pageH - estH - 40);
+
+    if (expandedInsideH > fullPageTextBudgetH) {
+        el.classList.add('is-warn');
+        el.textContent = `Full-page limit reached: Above/Below text (~${expandedInsideH.toFixed(0)} mm even at full page width) exceeds a single page. Native PDF will expand to page margins and trim overflow lines with "..." — shorten text or reduce font size to keep every line.`;
+        return;
+    }
+
+    if (s.feature_box_auto_expand) {
+        const sideNote = hasSide
+            ? ` Side notes auto-wrap cleanly inside the usable page frame.`
+            : '';
+        el.classList.add('is-ok');
+        el.textContent = `Dedicated Showcase Row active: placed alone on its own centered row and auto-expanded up to ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm page margins while keeping the stamp photo at ~${estW.toFixed(0)}×${estH.toFixed(0)} mm.${sideNote}`;
+        return;
+    }
+
+    if (insideTextH > 0 && (insideTextH + minPhotoH) > availInsideH) {
+        const sideNote = hasSide ? ' Left/Right side notes stay inside the page border.' : '';
+        el.classList.add('is-ok');
+        el.textContent = `Auto-assembled unit on PDF: Above/Below text exceeds the standard ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box, so Native PDF will automatically expand this stamp on its own centered row (up to ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm) while keeping the stamp photo at ~${estW.toFixed(0)}×${estH.toFixed(0)} mm.${sideNote}`;
+        return;
+    }
+
+    const sideMarginAvail = Math.max(0, (pageW - boxW) / 2 - 1.0);
+    if (hasSide && reqSideW > sideMarginAvail) {
+        el.classList.add('is-warn');
+        el.textContent = `Fits inside ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box. Side labels will automatically clamp to ${sideMarginAvail.toFixed(1)} mm so they stay inside the page border.`;
+        return;
+    }
+
+    el.classList.add('is-ok');
+    el.textContent = `Fits cleanly inside ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm box (usable page frame: ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm).`;
+}
+
+async function fetchStampPreviewText(rowid) {
+    try {
+        const res = await fetch(`/api/stamp-preview-text?rowid=${encodeURIComponent(rowid)}`);
+        const data = await res.json();
+        if (!data || !data.ok || !data.preview) return;
+        if (String(stampStyleCurrentRowid) !== String(rowid)) return;
+        stampStylePreviewData = data.preview;
+        stampStyleCurrentMeta = {
+            heading: data.preview.heading || '',
+            denom: data.preview.left || '',
+            rightCol: data.preview.right || '',
+            desc: data.preview.centre || '',
+        };
+        updateStampStylePreview();
+    } catch (_) {
+        // Keep fast local fallback preview if endpoint is unavailable
+    }
+}
+
+function openStampStyleModal() {
+    const l = left[leftIdx];
+    if (!l) {
+        alert('No base stamp is currently selected on the left.');
+        return;
+    }
+    stampStyleCurrentRowid = l.rowid;
+    stampStyleCurrentImageSrc = b(l.image_abs)
+        ? `/image?path=${encodeURIComponent(l.image_abs)}`
+        : (l.stampworld_image_url || '');
+    const rawDesc = String(l.colnect_name || l.description || '').trim();
+    const shortDesc = rawDesc.length > 54 ? `${rawDesc.slice(0, 51)}…` : rawDesc;
+    const catNum = String(l.sg_number || '').trim();
+    const denomVal = String(l.denomination || l.colnect_face_value || '').trim();
+    const rightVal = String(l.year || '').trim();
+    stampStyleCurrentMeta = {
+        heading: catNum ? `#${catNum}` : '',
+        denom: denomVal,
+        rightCol: rightVal,
+        desc: shortDesc,
+    };
+
+    const infoEl = document.getElementById('stampStyleStampInfo');
+    if (infoEl) {
+        const cat = fmt(l.sg_number);
+        const yr = fmt(l.year);
+        const ser = fmt(l.series);
+        infoEl.textContent = `Row #${l.rowid} | Catalog #${cat} | Year: ${yr} | Series: ${ser}`;
+    }
+
+    const applySeriesBtn = document.getElementById('stampStyleApplySeriesBtn');
+    const hasSeries = !!String(l.series || '').trim();
+    if (applySeriesBtn) {
+        applySeriesBtn.disabled = !hasSeries;
+        applySeriesBtn.title = hasSeries
+            ? `Apply this style to every stamp in series "${l.series}"`
+            : 'This stamp does not have a series name';
+    }
+
+    const pasteBtn = document.getElementById('stampStylePasteBtn');
+    if (pasteBtn) pasteBtn.disabled = !copiedStampStyle;
+
+    stampStylePreviewData = null;
+    populateStampStyleForm(parseStampNativeStyle(l.native_style_json));
+    switchStampStyleTab('frame');
+    updateStampStylePreview();
+    fetchStampPreviewText(l.rowid);
+    setStampStyleStatus('Ready — changes are previewed live and saved to SQLite.', '');
+
+    updateStampStyleDbUpgradeNotice();
+    const backdrop = document.getElementById('stampStyleBackdrop');
+    if (backdrop) backdrop.style.display = 'flex';
+}
+
+function closeStampStyleModal() {
+    const backdrop = document.getElementById('stampStyleBackdrop');
+    if (backdrop) backdrop.style.display = 'none';
+}
+
+function resetStampStyleForm() {
+    populateStampStyleForm(defaultStampNativeStyle());
+    updateStampStylePreview();
+    setStampStyleStatus('Reset to album defaults — click Save Stamp Style to apply.', '');
+}
+
+function copyStampStyle() {
+    copiedStampStyle = JSON.parse(JSON.stringify(readStampStyleForm()));
+    const pasteBtn = document.getElementById('stampStylePasteBtn');
+    if (pasteBtn) pasteBtn.disabled = false;
+    setStampStyleStatus('Copied current style — navigate to another stamp and click Paste Style.', 'ok');
+}
+
+function pasteStampStyle() {
+    if (!copiedStampStyle) return;
+    populateStampStyleForm(copiedStampStyle);
+    updateStampStylePreview();
+    setStampStyleStatus('Pasted copied style — click Save Stamp Style to store.', 'ok');
+}
+
+async function saveStampStyle(applyToSeries) {
+    const l = left.find(item => String(item.rowid) === String(stampStyleCurrentRowid)) || left[leftIdx];
+    if (!l) {
+        setStampStyleStatus('No stamp selected.', 'error');
+        return;
+    }
+    const stylePayload = readStampStyleForm();
+    if (applyToSeries) {
+        const seriesName = String(l.series || '').trim();
+        if (!seriesName) {
+            setStampStyleStatus('Cannot apply to series: this stamp has no series name.', 'error');
+            return;
+        }
+        const seriesCount = left.filter(item => String(item.series || '').trim() === seriesName && Number(item.year || 0) === Number(l.year || 0)).length;
+        const ok = confirm(
+            `Apply these Native PDF style settings to ALL stamps in series "${seriesName}"` +
+            (seriesCount > 0 ? ` (${seriesCount} loaded stamps)` : '') +
+            '?\n\nThis overwrites per-stamp Native PDF style overrides for every stamp in that series in SQLite.'
+        );
+        if (!ok) return;
+    }
+
+    const saveBtn = document.getElementById('stampStyleSaveBtn');
+    const seriesBtn = document.getElementById('stampStyleApplySeriesBtn');
+    if (saveBtn) saveBtn.disabled = true;
+    if (seriesBtn) seriesBtn.disabled = true;
+    setStampStyleStatus('Saving style to SQLite...', '');
+
+    try {
+        const res = await fetch('/save-stamp-style', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                rowid: Number(l.rowid),
+                style: stylePayload,
+                apply_to_series: !!applyToSeries,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            if (data.upgrade_required) {
+                setStampStyleStatus('Optional database update required before saving — opening backup & update dialog...', 'error');
+                await checkDbUpgradeStatus(false);
+                openDbUpgradeDialog();
+                return;
+            }
+            setStampStyleStatus(data.message || 'Failed to save stamp style.', 'error');
+            return;
+        }
+        const affected = new Set((data.affected_rowids || [l.rowid]).map(id => String(id)));
+        const nextJson = String(data.native_style_json || '');
+        for (const item of left) {
+            if (affected.has(String(item.rowid))) {
+                item.native_style_json = nextJson;
+            }
+        }
+        const statusEl = document.getElementById('status');
+        if (statusEl) statusEl.innerText = data.message || 'Saved stamp style.';
+        render();
+        closeStampStyleModal();
+    } catch (err) {
+        setStampStyleStatus(`Save failed: ${err}`, 'error');
+    } finally {
+        if (saveBtn) saveBtn.disabled = false;
+        if (seriesBtn) seriesBtn.disabled = !String(l.series || '').trim();
+    }
+}
+
+document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+        const backdrop = document.getElementById('stampStyleBackdrop');
+        if (backdrop && backdrop.style.display === 'flex') {
+            closeStampStyleModal();
+        }
+    }
+});
+
+
+// === Optional Database Update Dialog with Auto-Backup & Auto-Restore (DB-01) ===
+window._dbUpgradeStatus = null;
+
+function updateStampStyleDbUpgradeNotice() {
+    const notice = document.getElementById('stampStyleDbUpgradeNotice');
+    if (!notice) return;
+    const needs = !!(window._dbUpgradeStatus && window._dbUpgradeStatus.needs_upgrade);
+    notice.style.display = needs ? 'flex' : 'none';
+}
+
+async function checkDbUpgradeStatus(allowAutoOpen) {
+    try {
+        const res = await fetch('/api/db-upgrade-status');
+        if (!res.ok) return;
+        const data = await res.json();
+        window._dbUpgradeStatus = data;
+        const badge = document.getElementById('btnDbUpgradeBadge');
+        if (data && data.needs_upgrade && Array.isArray(data.upgrades) && data.upgrades.length > 0) {
+            if (badge) {
+                badge.style.display = 'inline-block';
+                badge.textContent = `🗄️ Optional DB Update (${data.upgrades.length})`;
+            }
+            updateStampStyleDbUpgradeNotice();
+            if (allowAutoOpen) {
+                const ids = data.upgrades.map(u => u.id).join(',');
+                const dismissKey = `stamp_dismissed_db_upgrade_${data.db_path || ''}`;
+                let alreadyDismissed = false;
+                try {
+                    alreadyDismissed = (localStorage.getItem(dismissKey) === ids);
+                } catch (_) {}
+                const configDialog = document.getElementById('configStaleDialog');
+                const configDialogOpen = !!(configDialog && configDialog.open);
+                if (!alreadyDismissed && !configDialogOpen) {
+                    openDbUpgradeDialog();
+                }
+            }
+        } else {
+            if (badge) badge.style.display = 'none';
+            updateStampStyleDbUpgradeNotice();
+        }
+    } catch (_) {
+        // Silently ignore transient startup errors
+    }
+}
+
+function openDbUpgradeDialog() {
+    const dialog = document.getElementById('dbUpgradeDialog');
+    if (!dialog) return;
+    const data = window._dbUpgradeStatus;
+    const subtext = document.getElementById('dbUpgradeSubtext');
+    const metaLine = document.getElementById('dbUpgradeMetaLine');
+    const listEl = document.getElementById('dbUpgradeList');
+    const statusBox = document.getElementById('dbUpgradeStatusBox');
+    const btnDo = document.getElementById('btnDoDbUpgrade');
+    const btnDismiss = document.getElementById('btnDbUpgradeDismiss');
+
+    if (statusBox) statusBox.style.display = 'none';
+    if (btnDo) {
+        btnDo.disabled = false;
+        btnDo.style.display = '';
+    }
+    if (btnDismiss) btnDismiss.textContent = 'Not Now (Keep Current Database)';
+
+    if (data) {
+        const country = data.album_name || reviewCountryName || 'this country';
+        const stampCount = Number(data.stamp_count || 0);
+        if (subtext) {
+            subtext.textContent = `An optional update is available for your ${country} stamp database. Your database works normally as-is, or you can back it up and update now.`;
+        }
+        if (metaLine) {
+            metaLine.innerHTML = `<strong>Database:</strong> <code>${html(data.db_path || '(current database)')}</code> &bull; <strong>Current stamps:</strong> ${html(String(stampCount))} (all preserved)`;
+        }
+        if (listEl) {
+            const upgrades = Array.isArray(data.upgrades) ? data.upgrades : [];
+            listEl.innerHTML = upgrades.map(u => `
+                <div style='padding:8px 10px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;'>
+                    <div style='display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;'>
+                        <strong>${html(u.title || u.id)}</strong>
+                        <span style='font-size:11px;padding:1px 7px;border-radius:999px;background:#dbeafe;color:#1d4ed8;font-weight:700;'>Optional</span>
+                    </div>
+                    <div style='color:#334155;line-height:1.45;'>${html(u.summary || '')}</div>
+                    <div style='margin-top:4px;font-size:11px;color:#64748b;'>Table: <code>${html(u.table || 'stamps')}</code> &bull; Column(s): <code>${html((u.columns || []).join(', '))}</code></div>
+                </div>
+            `).join('');
+        }
+    }
+
+    if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+    } else {
+        dialog.style.display = 'block';
+    }
+}
+
+function closeDbUpgradeDialog() {
+    const dialog = document.getElementById('dbUpgradeDialog');
+    if (!dialog) return;
+    if (typeof dialog.close === 'function') {
+        if (dialog.open) dialog.close();
+    } else {
+        dialog.style.display = 'none';
+    }
+}
+
+function dismissDbUpgradeDialog(dontAskAgain) {
+    if (dontAskAgain && window._dbUpgradeStatus && Array.isArray(window._dbUpgradeStatus.upgrades)) {
+        const ids = window._dbUpgradeStatus.upgrades.map(u => u.id).join(',');
+        const dismissKey = `stamp_dismissed_db_upgrade_${window._dbUpgradeStatus.db_path || ''}`;
+        try {
+            localStorage.setItem(dismissKey, ids);
+        } catch (_) {}
+    }
+    closeDbUpgradeDialog();
+}
+
+async function executeDbUpgrade() {
+    const btnDo = document.getElementById('btnDoDbUpgrade');
+    const btnDismiss = document.getElementById('btnDbUpgradeDismiss');
+    const statusBox = document.getElementById('dbUpgradeStatusBox');
+    const statusMsg = document.getElementById('dbUpgradeStatusMsg');
+
+    if (btnDo) btnDo.disabled = true;
+    if (statusBox) {
+        statusBox.style.display = 'block';
+        statusBox.style.background = '#eff6ff';
+        statusBox.style.borderColor = '#bfdbfe';
+        statusBox.style.color = '#1e3a8a';
+    }
+    if (statusMsg) {
+        statusMsg.innerHTML = '⏳ Creating verified timestamped database backup, applying optional update, and verifying all stamp rows...';
+    }
+
+    try {
+        const res = await fetch('/api/db-upgrade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            if (statusBox) {
+                statusBox.style.background = '#fef2f2';
+                statusBox.style.borderColor = '#fecaca';
+                statusBox.style.color = '#991b1b';
+            }
+            if (statusMsg) {
+                statusMsg.innerHTML = `❌ <strong>${html(data.message || 'Database update failed.')}</strong>` +
+                    (data.backup_path ? `<br/><small>Backup location: <code>${html(data.backup_path)}</code></small>` : '');
+            }
+            if (btnDo) btnDo.disabled = false;
+            return;
+        }
+
+        if (statusBox) {
+            statusBox.style.background = '#f0fdf4';
+            statusBox.style.borderColor = '#bbf7d0';
+            statusBox.style.color = '#166534';
+        }
+        if (statusMsg) {
+            statusMsg.innerHTML = `✅ <strong>${html(data.message || 'Database updated safely!')}</strong>` +
+                (data.backup_path ? `<br/><small>Automatic backup saved at: <code>${html(data.backup_path)}</code></small>` : '') +
+                `<br/><small>Verified ${html(String(data.stamp_count_after ?? 0))} / ${html(String(data.stamp_count_before ?? 0))} stamps intact. Per-stamp Native PDF styling is now ready to save!</small>`;
+        }
+        window._dbUpgradeStatus = { ...(window._dbUpgradeStatus || {}), needs_upgrade: false, upgrades: [] };
+        const badge = document.getElementById('btnDbUpgradeBadge');
+        if (badge) badge.style.display = 'none';
+        updateStampStyleDbUpgradeNotice();
+        if (btnDo) btnDo.style.display = 'none';
+        if (btnDismiss) btnDismiss.textContent = 'Done';
+        const topStatus = document.getElementById('status');
+        if (topStatus) topStatus.innerText = data.message || 'Database updated safely.';
+        loadDbBackupsStatus();
+    } catch (err) {
+        if (statusBox) {
+            statusBox.style.background = '#fef2f2';
+            statusBox.style.borderColor = '#fecaca';
+            statusBox.style.color = '#991b1b';
+        }
+        if (statusMsg) {
+            statusMsg.innerHTML = `❌ Request failed: ${html(String(err))}`;
+        }
+        if (btnDo) btnDo.disabled = false;
+    }
+}
+
+// ---------- Manual Database Backup & Safe Restore (db_backups/) ----------
+window._dbBackupsCache = [];
+window._dbBackupsDir = '';
+
+function formatBackupSize(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatBackupTimestamp(epochSecs) {
+    const sec = Number(epochSecs || 0);
+    if (!sec) return 'Unknown date';
+    try {
+        return new Date(sec * 1000).toLocaleString();
+    } catch (_) {
+        return String(sec);
+    }
+}
+
+function updateDbBackupsUi(data) {
+    const backups = Array.isArray(data && data.backups) ? data.backups : [];
+    window._dbBackupsCache = backups;
+    if (data && data.backups_dir) {
+        window._dbBackupsDir = data.backups_dir;
+    }
+
+    const badge = document.getElementById('reviewDbBackupCountBadge');
+    if (badge) badge.textContent = `Backups: ${backups.length}`;
+
+    const dirEl = document.getElementById('reviewDbBackupsDirPath');
+    if (dirEl && window._dbBackupsDir) dirEl.textContent = window._dbBackupsDir;
+
+    const modalDirEl = document.getElementById('dbRestoreFolderPath');
+    if (modalDirEl && window._dbBackupsDir) modalDirEl.textContent = window._dbBackupsDir;
+
+    const modalCountryEl = document.getElementById('dbRestoreCountryName');
+    if (modalCountryEl && payload && payload.album_name) {
+        modalCountryEl.textContent = payload.album_name;
+    }
+
+    renderDbBackupListInModal();
+}
+
+function renderDbBackupListInModal() {
+    const container = document.getElementById('dbBackupListContainer');
+    if (!container) return;
+    const backups = Array.isArray(window._dbBackupsCache) ? window._dbBackupsCache : [];
+    if (!backups.length) {
+        container.innerHTML = `<div style='padding:12px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b;font-size:13px;'>No backups saved yet for this country. Click <strong>Backup Database Now</strong> to save your first verified snapshot.</div>`;
+        return;
+    }
+    container.innerHTML = backups.map((b, idx) => {
+        const legacyNote = b.is_legacy_location ? `<span class='dbBackupReasonPill' style='background:#fef3c7;color:#92400e;'>Legacy folder</span>` : '';
+        return `
+            <div class='dbBackupRow'>
+                <div class='dbBackupMeta'>
+                    <div class='dbBackupName'>${html(b.file_name || '')}</div>
+                    <div class='dbBackupSub'>
+                        <span class='dbBackupReasonPill'>${html(b.reason_label || 'Database backup')}</span>
+                        ${legacyNote}
+                        <span>${html(formatBackupTimestamp(b.modified_epoch_secs))}</span>
+                        <span>&middot;</span>
+                        <span>${html(formatBackupSize(b.size_bytes))}</span>
+                    </div>
+                </div>
+                <button type='button' class='warn' data-backup-idx='${idx}' onclick='restoreSelectedDbBackupByIndex(${idx})'>Restore This Backup</button>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadDbBackupsStatus() {
+    try {
+        const res = await fetch('/api/db-backups', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        updateDbBackupsUi(data);
+    } catch (_) {
+        // Non-fatal
+    }
+}
+
+async function backupDatabaseNow() {
+    const btn = document.getElementById('reviewDbBackupNowBtn');
+    const statusEl = document.getElementById('reviewDbBackupStatus');
+    const modalStatus = document.getElementById('dbRestoreStatusBox');
+    if (btn) btn.disabled = true;
+    if (statusEl) {
+        statusEl.textContent = 'Creating verified database backup\u2026';
+    }
+    try {
+        const res = await fetch('/api/db-backup-now', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        });
+        const data = await res.json();
+        updateDbBackupsUi(data);
+        if (!res.ok || !data.ok) {
+            const msg = (data && data.message) || 'Database backup failed.';
+            if (statusEl) statusEl.textContent = `Backup failed: ${msg}`;
+            if (modalStatus) {
+                modalStatus.style.display = 'block';
+                modalStatus.style.background = '#fef2f2';
+                modalStatus.style.borderColor = '#fecaca';
+                modalStatus.style.color = '#991b1b';
+                modalStatus.textContent = `Backup failed: ${msg}`;
+            }
+            return;
+        }
+        const okMsg = `Verified backup saved (${formatBackupSize(data.size_bytes)}): ${data.file_name}`;
+        if (statusEl) statusEl.textContent = okMsg;
+        const topStatus = document.getElementById('status');
+        if (topStatus) topStatus.innerText = okMsg;
+        if (modalStatus) {
+            modalStatus.style.display = 'block';
+            modalStatus.style.background = '#f0fdf4';
+            modalStatus.style.borderColor = '#bbf7d0';
+            modalStatus.style.color = '#166534';
+            modalStatus.textContent = okMsg;
+        }
+    } catch (err) {
+        if (statusEl) statusEl.textContent = `Backup request failed: ${String(err)}`;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function openDbBackupsFolder() {
+    const statusEl = document.getElementById('reviewDbBackupStatus');
+    try {
+        const res = await fetch('/api/open-db-backups-folder', { method: 'POST' });
+        const data = await res.json();
+        if (data && data.path) {
+            window._dbBackupsDir = data.path;
+            const dirEl = document.getElementById('reviewDbBackupsDirPath');
+            if (dirEl) dirEl.textContent = data.path;
+        }
+        if (statusEl) {
+            statusEl.textContent = (data && data.ok)
+                ? `Opened backups folder: ${data.path || ''}`
+                : ((data && data.message) || 'Could not open backups folder.');
+        }
+    } catch (err) {
+        if (statusEl) statusEl.textContent = `Could not open backups folder: ${String(err)}`;
+    }
+}
+
+async function openDbRestoreModal() {
+    const dlg = document.getElementById('dbBackupRestoreDialog');
+    const modalStatus = document.getElementById('dbRestoreStatusBox');
+    if (modalStatus) {
+        modalStatus.style.display = 'none';
+        modalStatus.textContent = '';
+    }
+    await loadDbBackupsStatus();
+    if (dlg) {
+        if (typeof dlg.showModal === 'function') {
+            if (!dlg.open) dlg.showModal();
+        } else {
+            dlg.setAttribute('open', 'open');
+        }
+    }
+}
+
+function closeDbRestoreModal() {
+    const dlg = document.getElementById('dbBackupRestoreDialog');
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') {
+        if (dlg.open) dlg.close();
+    } else {
+        dlg.removeAttribute('open');
+    }
+}
+
+async function restoreSelectedDbBackupByIndex(idx) {
+    const backups = Array.isArray(window._dbBackupsCache) ? window._dbBackupsCache : [];
+    const entry = backups[idx];
+    if (!entry || !entry.path) return;
+    const confirmed = window.confirm(
+        `Restore database from:\n\n${entry.file_name}\n(${entry.reason_label || 'Database backup'})\n\nA fresh pre-restore safety backup of your current database will be saved automatically in db_backups/ first, and the Review screen will reload.`
+    );
+    if (!confirmed) return;
+
+    const modalStatus = document.getElementById('dbRestoreStatusBox');
+    const statusEl = document.getElementById('reviewDbBackupStatus');
+    if (modalStatus) {
+        modalStatus.style.display = 'block';
+        modalStatus.style.background = '#eff6ff';
+        modalStatus.style.borderColor = '#bfdbfe';
+        modalStatus.style.color = '#1e3a8a';
+        modalStatus.textContent = 'Saving pre-restore safety backup and restoring selected snapshot\u2026';
+    }
+
+    try {
+        const res = await fetch('/api/db-restore-backup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ backup_path: entry.path }),
+        });
+        const data = await res.json();
+        updateDbBackupsUi(data);
+        if (!res.ok || !data.ok) {
+            const msg = (data && data.message) || 'Restore failed.';
+            if (modalStatus) {
+                modalStatus.style.background = '#fef2f2';
+                modalStatus.style.borderColor = '#fecaca';
+                modalStatus.style.color = '#991b1b';
+                modalStatus.textContent = `Restore failed: ${msg}`;
+            }
+            if (statusEl) statusEl.textContent = `Restore failed: ${msg}`;
+            return;
+        }
+        if (modalStatus) {
+            modalStatus.style.background = '#f0fdf4';
+            modalStatus.style.borderColor = '#bbf7d0';
+            modalStatus.style.color = '#166534';
+            modalStatus.textContent = `${data.message || 'Database restored!'} Reloading Review screen\u2026`;
+        }
+        if (statusEl) statusEl.textContent = data.message || 'Database restored cleanly.';
+        setTimeout(() => window.location.reload(), 900);
+    } catch (err) {
+        if (modalStatus) {
+            modalStatus.style.background = '#fef2f2';
+            modalStatus.style.borderColor = '#fecaca';
+            modalStatus.style.color = '#991b1b';
+            modalStatus.textContent = `Restore request failed: ${String(err)}`;
+        }
+    }
+}
+
+initCollapsibleSections();
+initCompareScrollSync();
 render();
+checkDbUpgradeStatus(true);
+loadDbBackupsStatus();
 {footer_year_update_js}

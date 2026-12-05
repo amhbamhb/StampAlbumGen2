@@ -53,34 +53,21 @@
   min-width: 0;
   box-sizing: border-box;
 }
-.reviewSwRunButton {
-  background-color: lightgreen;
-  color: black;
 
-}
-.reviewSwRunButton:hover {
-  background-color: #00b300;
-  color: white;
-  transform: translateY(-1px);
-}
 .reviewPdfSortLabel {
   margin: 0 0 0 0.4em;
   font-size: 0.9em;
 }
-.reviewPdfSortSelect,
-.reviewPdfYearInput {
-  padding: 2px 4px;
-  font-size: 0.9em;
+.reviewPdfSortSelect {
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .reviewPdfYearLine {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.reviewPdfGenerateButton {
-  background-color: mistyrose;
-  color: black;
-}
+
 .reviewPdfYearHint,
 .reviewPdfYearLabel {
   color: steelblue;
@@ -143,28 +130,7 @@
   border-color: #c0c0c0;
   transform: translateY(-1px);
 }
-.DeleteCurrentCandidateButton {
-  background: #f00641;
-  color: #fff;
-  border-color: #fc0404;
-}
-.DeleteCurrentCandidateButton:hover {
-  background: #fc0404;
-  color: #fff;
-  border-color: #f00641;
-  transform: translateY(-1px);
-}
-.EditCurrentBaseStamp {
-  background: lightblue; 
-  color: #000;
-  border-color: #61c6ee;
-}
-.EditCurrentBaseStamp:hover {
-  background: hsl(202, 58%, 66%);
-  color: #000;
-  border-color: #61c6ee;
-  transform: translateY(-1px);
-}
+
 .leftEditorTitle {
   font-size: 3em;
   font-weight: bold;

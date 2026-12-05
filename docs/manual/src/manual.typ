@@ -97,7 +97,7 @@
       )
       #v(10pt)
       #text(size: 9pt, fill: rgb("#64748B"))[
-        Software Version 1.15+ | Document Edition: November 2026 \
+        Software Version 1.16+ (Native PDF Default) | Document Edition: December 2026 \
         Laser Spider LLC | #link("https://stampalbumgenerator2.com")[https://stampalbumgenerator2.com]
       ]
       #v(6pt)
@@ -113,7 +113,7 @@
 #outline(
   title: none,
   indent: 1.5em,
-  depth: 2,
+  depth: 4,
 )
 
 // --- Modular Section Imports ---

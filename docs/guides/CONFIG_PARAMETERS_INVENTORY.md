@@ -2,19 +2,11 @@
 
 ## Complete Config Parameters from config.rs (UPDATED)
 
-### Isolated native PDF configuration
+### Native PDF Configuration (Default Renderer in v1.16.0+)
 
-The native proof now reads a separate, local Git-ignored `config-pdf.toml`,
-copied from `config_template.toml`. This is not a switch in the main application:
-its existing `config.toml` loader and defaults are unchanged. See the
-[manual native proof guide](ALBUMEASY_BASELINE_MANUAL_CLI.md#user-configuration-to-command-state).
+As of **v1.16.0**, the built-in **Native PDF** engine is the **default PDF renderer** in Stamp Album Generator 2 (`[runtime].pdf_renderer = "native_pdf"`). All `[native_pdf.*]` sections below are loaded directly from your global `config.toml` and overridden cleanly by any per-album `Albums/<Country>/config.toml`.
 
-The [native bridge](../../src/native_pdf/config.rs) deliberately does not call
-the global `Config` loader: it reads only the explicit path, retains `f64`
-millimetres, validates required values without silent defaults and never logs
-configuration source/credential values. Both `[page]` and legacy root keys are
-accepted; `[page]` wins with overridden names reported. `[colors]` likewise
-overrides the root `color_album_border` value.
+Both `[page]` and legacy root keys are accepted (`[page]` wins when both are set), `[colors]` overrides root color keys, and colors accept both SVG named colors (e.g. `darkblue`, `ivory`, `black`) and CSS hex colors (`#RGB` / `#RRGGBB`, e.g. `#1E4A7A`). Per-stamp overrides configured in the Review UI's **Stamp Style…** modal are stored in the country SQLite database (`stamps.native_style_json`) and expanded automatically into `NATIVE_STAMP_SETTINGS_SAVE` / `NATIVE_STAMP_*` / `NATIVE_STAMP_SETTINGS_RESTORE` blocks during `.stampalbum` generation.
 
 | Native input | Command | Policy |
 |---|---|---|
@@ -243,11 +235,13 @@ Credential regressions can be checked with
 `cargo test --lib site_accounts -- --test-threads=1` and, when Node.js is
 available, `node --test tests/site_accounts_ui.cjs`.
 
-### AlbumEasy PDF Wait
+### PDF Renderer Selection & AlbumEasy CLI (`[runtime]`)
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `albumeasy_pdf_timeout_secs` | positive integer | 300 | Seconds to wait for a fresh PDF after the AlbumEasy launcher exits |
+| `pdf_renderer` | String | `"native_pdf"` | Active PDF engine: `"native_pdf"` (built-in Rust vector engine, default; no external executable required) or `"albumeasy"` (legacy external AlbumEasy CLI). |
+| `albumeasy_cli_path` | String | `""` | Optional path to the legacy external `AlbumEasy` binary. Only required when `pdf_renderer = "albumeasy"`. |
+| `albumeasy_pdf_timeout_secs` | positive integer | 300 | Seconds to wait for a fresh PDF after the legacy AlbumEasy launcher exits. |
 
 Set this at the root or under `[runtime]` in global or album configuration.
 For large albums on external storage, `600` allows ten minutes. Zero and negative

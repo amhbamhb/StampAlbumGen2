@@ -265,7 +265,7 @@ fn proof_options_are_validated_without_output_or_secret_echoes() -> Result<()> {
         (
             "guide_colour",
             "\"green\"",
-            vec!["false", "\"private-value\"", "\"#F80\""],
+            vec!["false", "\"private-value\"", "\"#12345\"", "\"#GGGGGG\""],
         ),
     ] {
         for value in values {

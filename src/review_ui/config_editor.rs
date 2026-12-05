@@ -88,7 +88,46 @@ fn friendly_config_section_title(section_id: &str) -> String {
         .join(" / ")
 }
 
-fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
+fn split_inline_toml_comment(raw: &str) -> (&str, Option<&str>) {
+    let bytes = raw.as_bytes();
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_double = false;
+            }
+        } else if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+        } else {
+            match b {
+                b'"' => in_double = true,
+                b'\'' => in_single = true,
+                b'#' => {
+                    let value = raw[..idx].trim_end();
+                    let comment = raw[idx + 1..].trim();
+                    let comment_opt = if comment.is_empty() {
+                        None
+                    } else {
+                        Some(comment)
+                    };
+                    return (value, comment_opt);
+                }
+                _ => {}
+            }
+        }
+    }
+    (raw.trim_end(), None)
+}
+
+fn parse_config_key_value_with_comment(line: &str) -> Option<(String, String, Option<String>)> {
     let trimmed = line.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return None;
@@ -98,7 +137,17 @@ fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
     if key.is_empty() || key.starts_with('[') {
         return None;
     }
-    Some((key.to_string(), value.trim().to_string()))
+    let (cleaned, inline_comment) = split_inline_toml_comment(value.trim());
+    Some((
+        key.to_string(),
+        cleaned.to_string(),
+        inline_comment.map(str::to_string),
+    ))
+}
+
+fn parse_config_key_value_line(line: &str) -> Option<(String, String)> {
+    let (key, value, _) = parse_config_key_value_with_comment(line)?;
+    Some((key, value))
 }
 
 fn load_example_config_help_map(path: &str) -> HashMap<String, Vec<String>> {
@@ -134,7 +183,12 @@ fn load_example_config_help_map(path: &str) -> HashMap<String, Vec<String>> {
             continue;
         }
 
-        if let Some((key, _)) = parse_config_key_value_line(trimmed) {
+        if let Some((key, _, inline_comment)) = parse_config_key_value_with_comment(trimmed) {
+            if let Some(comment) = inline_comment
+                && !pending_comments.iter().any(|c| c == &comment)
+            {
+                pending_comments.push(comment);
+            }
             if !pending_comments.is_empty() {
                 let full_id = config_field_id(&current_section_id, &key).to_ascii_lowercase();
                 let key_only = key.to_ascii_lowercase();
@@ -318,6 +372,15 @@ fn enrich_field_help(field: &mut ConfigEditorField, help_map: &HashMap<String, V
         );
     }
 
+    if key_only == "pdf_renderer" {
+        add_unique(
+            "Selects which PDF engine renders album PDFs: 'native_pdf' (built-in Rust renderer, default) or 'albumeasy' (external AlbumEasy CLI).",
+        );
+        add_unique(
+            "Switch freely between 'native_pdf' and 'albumeasy' without clearing albumeasy_cli_path.",
+        );
+    }
+
     if key_only == "albumeasy_cli_path" {
         add_unique(
             "Absolute path to AlbumEasy CLI script/binary used for PDF generation from generated TXT.",
@@ -481,8 +544,13 @@ fn parse_template_config_sections(template_content: &str) -> Vec<ConfigEditorSec
             continue;
         }
 
-        if let Some((key, value)) = parse_config_key_value_line(trimmed) {
-            let field_comments = std::mem::take(&mut pending_comments);
+        if let Some((key, value, inline_comment)) = parse_config_key_value_with_comment(trimmed) {
+            let mut field_comments = std::mem::take(&mut pending_comments);
+            if let Some(comment) = inline_comment
+                && !field_comments.iter().any(|c| c == &comment)
+            {
+                field_comments.push(comment);
+            }
             let section = ensure_config_section(&mut sections, &current_section_id, Vec::new());
             section.fields.push(ConfigEditorField {
                 id: config_field_id(&current_section_id, &key),
@@ -1054,285 +1122,5 @@ pub(super) fn render_config_editor_assets() -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn editor_hides_and_preserves_sensitive_values_in_global_and_album_configs() {
-        let temp = tempfile::tempdir().expect("temporary config directory");
-        let global = temp.path().join("config.toml");
-        let template = temp.path().join("template.toml");
-        let pdf = temp.path().join("pdf.toml");
-        let album = temp.path().join("album");
-        fs::create_dir(&album).expect("album directory");
-        let defaults = "[stampworld]\nusername = \"\"\npassword = \"\"\n[colnect]\npassword = \"\"\n[runtime]\nname = \"\"\n";
-        fs::write(&template, defaults).expect("template");
-        fs::write(&pdf, "").expect("pdf");
-        fs::write(&global, "[stampworld]\nusername = \"user\"\npassword = \"global-one\"\n[colnect]\npassword = \"global-two\"\n[runtime]\nname = \"original\"\n[extra]\napi_key = \"extra-secret\"\n").expect("global");
-        fs::write(
-            album.join("config.toml"),
-            "[stampworld]\npassword = \"album-secret\"\n[colnect]\npassword = \"global-two\"\n[runtime]\nname = \"album\"\n",
-        )
-        .expect("album override");
-        let global_path = global.to_str().expect("global path");
-        let template_path = template.to_str().expect("template path");
-        let pdf_path = pdf.to_str().expect("pdf path");
-        let sections =
-            build_config_editor_data(global_path, template_path, pdf_path).expect("editor");
-        let serialized = serde_json::to_string(&sections).expect("serialize");
-        for secret in ["global-one", "global-two", "extra-secret"] {
-            assert!(!serialized.contains(secret));
-        }
-        let (sections, _) =
-            build_config_editor_data_for_album(global_path, template_path, pdf_path, &album)
-                .expect("album editor");
-        assert!(
-            !serde_json::to_string(&sections)
-                .expect("serialize")
-                .contains("album-secret")
-        );
-        let mut values: HashMap<String, String> = sections
-            .iter()
-            .flat_map(|section| section.fields.iter())
-            .map(|field| (field.id.clone(), field.current_value.clone()))
-            .collect();
-        values.insert("runtime.name".to_string(), "\"changed\"".to_string());
-        save_full_config_values(global_path, template_path, pdf_path, &values)
-            .expect("save global");
-        let saved = load_current_config_values(global_path).expect("saved config");
-        assert_eq!(saved["stampworld.password"], "\"global-one\"");
-        assert_eq!(saved["colnect.password"], "\"global-two\"");
-        assert_eq!(saved["extra.api_key"], "\"extra-secret\"");
-        save_album_config_diff(
-            &album,
-            "Test",
-            global_path,
-            pdf_path,
-            template_path,
-            &values,
-        )
-        .expect("save album");
-        let saved =
-            load_current_config_values(album.join("config.toml").to_str().expect("album path"))
-                .expect("saved album");
-        assert_eq!(saved["stampworld.password"], "\"album-secret\"");
-        assert_eq!(saved["colnect.password"], "\"global-two\"");
-        let injected =
-            HashMap::from([("stampworld.password".to_string(), "\"replace\"".to_string())]);
-        assert!(save_full_config_values(global_path, template_path, pdf_path, &injected).is_err());
-    }
-
-    #[test]
-    fn native_row_alignment_help_reaches_editor_and_matches_example() {
-        let template = parse_template_config_sections(include_str!("../../config_template.toml"));
-        let example =
-            parse_template_config_sections(include_str!("../../config_full_example.toml"));
-        let field = |sections: Vec<ConfigEditorSection>| {
-            sections
-                .into_iter()
-                .find(|s| s.id == "native_pdf.rows")
-                .expect("rows section")
-                .fields
-                .into_iter()
-                .find(|f| f.key == "alignment")
-                .expect("alignment field")
-        };
-        let a = field(template);
-        let b = field(example);
-        assert_eq!(a.comments, b.comments);
-        assert_eq!(a.template_value, b.template_value);
-        for required in [
-            "NEW NATIVE DEFAULT",
-            "including the last row",
-            "minimum",
-            "singleton",
-            "TXT EXPORT CONTRACT",
-            "not implemented",
-        ] {
-            assert!(
-                a.comments.iter().any(|c| c.contains(required)),
-                "missing help: {required}"
-            );
-        }
-    }
-
-    #[test]
-    fn native_stamp_text_template_help_reaches_each_editor_field() {
-        let sections = parse_template_config_sections(include_str!("../../config_template.toml"));
-        let section = sections
-            .iter()
-            .find(|section| section.id == "native_pdf.stamp_text")
-            .expect("native stamp text section");
-        for (key, required) in [
-            ("enabled", "production album generator"),
-            ("width_policy", "expand_footprint"),
-            ("width_policy", "TXT EXPORT CONTRACT"),
-            ("expanded_width_limit", "No fixed line-count limit"),
-            ("expanded_width_value", "33.6 mm text cap"),
-            ("horizontal_padding_mm", "PER SIDE"),
-            ("vertical_padding_mm", "PER EDGE"),
-            ("text_gap_mm", "absent text adds no gap"),
-        ] {
-            let field = section
-                .fields
-                .iter()
-                .find(|field| field.key == key)
-                .expect("field");
-            assert!(
-                field
-                    .comments
-                    .iter()
-                    .any(|comment| comment.contains(required)),
-                "missing help for {key}: {required}"
-            );
-        }
-        let example =
-            parse_template_config_sections(include_str!("../../config_full_example.toml"));
-        let example = example
-            .iter()
-            .find(|section| section.id == "native_pdf.stamp_text")
-            .expect("example section");
-        for field in &section.fields {
-            let other = example
-                .fields
-                .iter()
-                .find(|other| other.key == field.key)
-                .expect("example field");
-            assert_eq!(field.comments, other.comments);
-            assert_eq!(field.template_value, other.template_value);
-        }
-    }
-
-    #[test]
-    fn normalizes_windows_paths_and_preserves_valid_toml_strings() {
-        let template = "\"\"".to_string();
-        let windows = r"C:\Program Files (x86)\AlbumEasy\AlbumEasy.exe";
-        for (input, expected) in [
-            (windows.to_string(), windows),
-            (format!("\"{windows}\""), windows),
-            (format!("'{windows}'"), windows),
-            (
-                r#""C:\\Program Files (x86)\\AlbumEasy\\AlbumEasy.exe""#.to_string(),
-                windows,
-            ),
-            (
-                r#""\\server\share\AlbumEasy.exe""#.to_string(),
-                r"\\server\share\AlbumEasy.exe",
-            ),
-            (
-                "/opt/Album Easy/AlbumEasy".to_string(),
-                "/opt/Album Easy/AlbumEasy",
-            ),
-            ("line\nwith\ttabs".to_string(), "line\nwith\ttabs"),
-        ] {
-            let normalized = normalize_value_for_template(Some(&template), &input);
-            let parsed: toml::Value = toml::from_str(&format!("value = {normalized}"))
-                .expect("normalized string must be valid TOML");
-            assert_eq!(parsed["value"].as_str(), Some(expected), "{input}");
-            assert_eq!(
-                normalize_value_for_template(Some(&template), &normalized),
-                normalized,
-                "reloading and saving must not double-escape"
-            );
-        }
-    }
-
-    #[test]
-    fn renders_global_and_saves_album_config_with_quoted_windows_path() {
-        let temp = tempfile::tempdir().expect("temporary config directory");
-        let global = temp.path().join("config.toml");
-        let template = temp.path().join("template.toml");
-        let pdf = temp.path().join("pdf.toml");
-        let album = temp.path().join("album");
-        let defaults = "[runtime]\nalbumeasy_cli_path = \"\"\n";
-        fs::write(&global, defaults).expect("global config");
-        fs::write(&template, defaults).expect("template config");
-        fs::write(&pdf, "").expect("pdf config");
-        let windows = r"C:\Program Files (x86)\AlbumEasy\AlbumEasy.exe";
-        let values = HashMap::from([(
-            "runtime.albumeasy_cli_path".to_string(),
-            format!("\"{windows}\""),
-        )]);
-
-        assert_eq!(
-            save_album_config_diff(
-                &album,
-                "Test",
-                global.to_str().expect("global path"),
-                pdf.to_str().expect("pdf path"),
-                template.to_str().expect("template path"),
-                &values,
-            )
-            .expect("save album config"),
-            1
-        );
-        let normalized = values
-            .iter()
-            .map(|(key, value)| {
-                (
-                    key.clone(),
-                    normalize_value_for_template(Some(&"\"\"".to_string()), value),
-                )
-            })
-            .collect();
-        let global_content = render_config_from_template_values(defaults, &normalized);
-        let album_content =
-            fs::read_to_string(album.join("config.toml")).expect("saved album config");
-        for content in [global_content, album_content] {
-            let parsed: toml::Value = toml::from_str(&content).expect("valid saved TOML");
-            assert_eq!(
-                parsed["runtime"]["albumeasy_cli_path"].as_str(),
-                Some(windows)
-            );
-        }
-    }
-
-    #[test]
-    fn test_upgrade_global_config_file() {
-        let temp = tempfile::tempdir().expect("temp dir");
-        let global = temp.path().join("config.toml");
-        let template = temp.path().join("config_template.toml");
-        let pdf = temp.path().join("manual.pdf");
-
-        let user_content = "[core]\nalbums_root = \"CustomAlbums\"\n";
-
-        fs::write(&global, user_content).expect("global write");
-        fs::write(&pdf, "").expect("pdf write");
-
-        let global_str = global.to_str().expect("global str");
-        let template_str = template.to_str().expect("template str");
-        let pdf_str = pdf.to_str().expect("pdf str");
-
-        let backup_path = upgrade_global_config_file(global_str, template_str, pdf_str)
-            .expect("upgrade should succeed");
-
-        assert!(
-            std::path::Path::new(&backup_path).exists(),
-            "Backup file must exist"
-        );
-        let backup_content = fs::read_to_string(&backup_path).expect("backup read");
-        assert_eq!(backup_content, user_content);
-
-        let upgraded_content = fs::read_to_string(global_str).expect("upgraded read");
-        assert!(
-            upgraded_content.contains("CustomAlbums"),
-            "Customized value must be preserved"
-        );
-        assert!(
-            upgraded_content.contains("guide_colour"),
-            "New template option must be added"
-        );
-        assert!(
-            upgraded_content.contains("definition_file"),
-            "New template option must be added"
-        );
-
-        // Verify that the upgraded content is no longer stale
-        let missing_after = config::check_config_staleness(&upgraded_content);
-        assert!(
-            missing_after.is_empty(),
-            "Upgraded config should have zero missing options, found: {:?}",
-            missing_after
-        );
-    }
-}
+#[path = "config_editor_tests.rs"]
+mod tests;

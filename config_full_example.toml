@@ -1,532 +1,1385 @@
-# Full example configuration (versioned example).
-# This file was added from the user's provided config. Edit values locally and
-# copy to `config.toml` in your working directory to apply.
+# StampAlbumGen2 — Complete Configuration Reference (config_full_example.toml)
+# This reference file mirrors every active section, key, default value, and
+# collector-friendly description in config_template.toml.
+# Copy settings you wish to customize into your local config.toml (or use the
+# built-in Config Editor inside the Review UI).
 
-# --- Stamp Box Sizing ---
-target_stamp_height_mm = 24.0
-# Fine adjustment applied to each stamp's emitted box size (mm).
-stamp_box_adjust = 0.0
-
-# --- Row & Header Spacing ---
-row_font_spacing = 5.0
-header_font_spacing = 3.0
-
-# --- Reference Page Size ---
-reference_width_mm = 25.0
-reference_height_mm = 30.0
-
-# --- Page layout ---
+###################################
+# Paper size (US Letter or A4), page margins, border line widths, and page spacing
+###################################
+[page]
+# Physical page size and margins (mm)
+# Typical values:
+# - US Letter: 216.0 x 279.4
+# - A4: 210.0 x 297.0
 album_page_width_mm = 216.0
+# Typical values:
+# - US Letter: 216.0 x 279.4
+# - A4: 210.0 x 297.0
 album_page_height_mm = 279.4
+# Margins (mm) around the page content area
 page_top_margin_mm = 10.0
+# Margins (mm) around the page content area
 page_bottom_margin_mm = 10.0
+# Margins (mm) around the page content area
 page_left_margin_mm = 10.0
+# Margins (mm) around the page content area
 page_right_margin_mm = 10.0
-page_border_outer = 0.5
-page_border_inner1 = 0.1
-page_border_inner2 = 0.0
-page_border_spacing = 3.0
-# Horizontal within-page spacing (mm), including left/right content insets.
-album_pages_spacing_h = 0.0
-# Vertical gap between elements (mm), not a page-edge inset.
-album_pages_spacing_v = 0.0
-# Native border colour; legacy root form is supported, [colors] wins if present.
-# Opaque SVG named colours only; required by the native loader.
-color_album_border = "black"
-# Native title font (AlbumEasy token), size (points) and named colour.
-album_pages_title_font = "HN"
-album_pages_title_size = 10.0
-color_album_title = "black"
-album_pages_header_position = "C"
-color_album_header = "black"
-color_album_footer = "black"
-album_pages_footer_number_enabled = true
-album_pages_footer_number_font = "HN"
-album_pages_footer_number_size = 8.0
-album_pages_footer_number_position = "C"
-album_pages_footer_number_start = 1
-album_pages_footer_number_before = "Page "
-album_pages_footer_number_after = " of $PAGES$"
 
-median_width_cap_3 = 36.0
-median_width_cap_4 = 30.0
+# Page border and spacing controls
+# page_border_outer  : outer line thickness
+# page_border_inner1 : first inner line thickness
+# page_border_inner2 : second inner line thickness
+# page_border_spacing: gap between border lines
+page_border_outer = 0.1
+# page_border_inner1  : first inner line thickness
+page_border_inner1 = 0.5
+# page_border_inner2  : second inner line thickness
+page_border_inner2 = 0.1
+# page_border_spacing : gap between border lines
+page_border_spacing = 1.0
+# Horizontal within-page spacing (mm), including left/right content insets
+album_pages_spacing_h = 3.0
+# Vertical gap between elements on a page (mm), not a page-edge inset
+album_pages_spacing_v = 3.0
+# Maximum vertical spacer emitted between sections before a new page is preferred
+max_page_vspace_mm = 10.0
 
-page_fit_conservative_buffer_mm = 11.0
-
-# --- Image / stamp settings ---
-extra_width_mm = 0.0
-extra_height_mm = 0.0
-album_stamp_img_new_setting_preserve_aspect = true
-image_spacing_mm = 2.0
-text_line_height_mm = 3.0
-# Page-fit text heights use the exact emitted line count. This value is a
-# minimum line-height allowance, never smaller than the selected row font.
-# Legacy flags retained for compatibility; headings and spacers are always measured.
-stamp_heading_in_row_height = false
-pages_vspace_in_row_height = false
-# Additional gap between rows of the same series, included in pagination.
-series_row_gap_mm = 0.0
-# Maximum additional top-centering space; zero disables automatic centering.
-max_page_vspace_mm = 60.0
-page_vertical_alignment = "center"
-page_vertical_equal_spacing = true
-
-# --- Header formatting toggles ---
-include_design = true
-include_engraving = true
-include_watermark = true
-include_perforation = true
-include_catalog_numbers = true
-include_series = true
-include_country = true
-include_date = true
-# Stamp row value visibility (beneath each stamp image)
-# Left value: denomination / face-value fallback
-include_denomination = true
-# Centre-top value: print-run / stamps-issued count
-include_stamps_issued = true
-# Centre body text: main stamp description
-include_description = true
-# Centre bottom text: stamp color such as multicoloured
-include_color = true
-# Right first value: mint (or unused fallback)
-include_mint_unused = true
-# Right second value: used value/condition
-include_used = true
-print_flag_cover = false
-
-# --- Stamp heading formatting ---
-# Emitted for each stamp as: STAMP_HEADING(<FONT> <SIZE> "<LABEL> : <SGNUM>")
-# Tune the small heading displayed above/beside each stamp box.
-stamp_heading_font = "HN"
-stamp_heading_size = 10
-stamp_heading_label = "auto"
-stamp_heading_padding = 2.5
-stamp_caption_max_width_mm = 45.0
-keep_series_together_widen_captions = true
-stamp_sort_order = "year_series_date_catalog"
-
-# --- Grouped range handling ---
-expand_grouped_ranges = "placeholders"
-
-# --- Other toggles ---
-detailed_page_fit_diagnostics = true
-fetch_wikipedia = false
-row_start_es_enabled = true
-max_rows_per_page = 4
-allow_single_large_stamp_per_page = true
-single_stamp_threshold_pct = 0.6
-usable_height_padding_mm = 0.0
-header_vspace_before_mm = 8.0
-header_vspace_after_mm = 12.5
-
-# --- Flag cover (image) specific overrides ---
-# These keys control the cover page when a flag image is available.
-# Values are in millimetres (mm) where applicable.
-flag_cover_page_vspace_top = 40.0
-flag_cover_img_w_mm = 160.0
-flag_cover_img_h_mm = 80.0
-flag_cover_image_vspace_after = 12.0
-flag_cover_image_title_font = "HN"
-flag_cover_image_title_size = 32.0
-flag_cover_image_title_scale = 1.0
-
-# --- Flag cover (text-only) overrides ---
-flag_cover_text_only_vspace_top = 24.0
-flag_cover_text_only_title_font = "HN"
-flag_cover_text_only_title_size = 48.0
-flag_cover_text_only_title_scale = 1.0
-flag_cover_text_only_vspace_after = 18.0
-
-# --- Page markers and ROW_START_ES formatting (optional) ---
-# These values control small helper markers emitted into generated AlbumEasy
-# output. They are optional; sensible defaults are used when omitted.
-# page_vspace_marker = "(6)"
-# row_start_es_marker = "ROW_START_ES"
-row_start_js_marker = "ROW_START_JS"
-# row_start_fs_marker = "ROW_START_FS"
-# Default vertical alignment for stamp rows (ROW_ALIGN_TOP, ROW_ALIGN_MIDDLE, ROW_ALIGN_BOTTOM)
-row_align_default = "ROW_ALIGN_TOP"
-
-# historical token is not required; use font/size/spacing settings instead
-# row_start_es_font = "6"
-# row_start_es_size = 0.10
-# row_start_es_vspace = 5.0
-
-# --- PAGE_TEXT templates ---
-# Customize the PAGE_TEXT output formatting. Must contain a single `{}` placeholder.
-page_text_format = 'PAGE_TEXT (HN 10 "{}" 1.0)'
-page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
-page_text_right_format = 'PAGE_TEXT_RIGHT (HN 10 "{}" 1.0)'
-
-# Optional per-field overrides. If provided these are used to synthesize the
-# full template string and are useful when you want to tune font/size/vspace
-# independently without providing a full format string above. Defaults are
-# used when a value is omitted.
-page_text_font = "HN"
-page_text_size = 10.0
-page_text_vspace = 1.0
-
-page_text_centre_font = "TN"
-page_text_centre_size = 8.0
-page_text_centre_vspace = 1.0
-
-# Optional per-type centered text format overrides.
-# Set a *_format_enabled value to true to use its matching format string.
-# Each format must contain exactly one "{}" placeholder for the generated text.
-series_page_text_centre_format_enabled = false
-series_page_text_centre_format = 'PAGE_TEXT_CENTRE (HB 9 "{}" 1.0)'
-date_page_text_centre_format_enabled = false
-date_page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
-watermark_page_text_centre_format_enabled = false
-watermark_page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
-engraving_page_text_centre_format_enabled = false
-engraving_page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
-
-page_text_right_font = "HN"
-page_text_right_size = 10.0
-page_text_right_vspace = 1.0
-
-# --- Stamp-group header date formatting ---
-# `date_pattern` takes precedence over the legacy `date_format` selector.
-# Supported tokens are {year}, {month}, {month_num}, and {day}.
-# Examples:
-#   "{month} {day}, {year}" -> "January 15, 1960"
-#   "{month_num}-{day}-{year}" -> "1-15-1960"
-#   "{year}-{month_num}-{day}" -> "1960-1-15"
-[header_formatting]
-date_pattern = "{month} {day}, {year}"
-date_format = "commas"
-
-# Placeholder overwrite behavior (default: true)
-# When true, placeholders generated with explicit mm/mm_per_px mappings will
-# be recreated/overwritten so their pixel dimensions exactly match the
-# emitted STAMP_ADD_IMG box sizes. When false, existing placeholder files
-# will be preserved if their pixel dimensions already match the desired size.
-placeholder_always_overwrite = true
-
-# --- Runtime / Colnect inbox defaults ---
-# Used when CLI omits --colnect-inbox for --source colnectexport.
-# The directory is auto-created on startup if missing.
-colnect_inbox_path = "samples/colnect_inbox"
-
-# Optional AlbumEasy CLI path used for automatic PDF generation from output TXT.
-# Linux example: "/path/to/AlbumEasy/AlbumEasy.sh"
-albumeasy_cli_path = ""
-
-# Optional persisted Review UI startup Albums root override.
-# Set to either the Albums directory itself, or a parent folder containing Albums.
-# Leave empty to use automatic detection.
-bootstrap_albums_root_path = ""
-
-# --- Site Authentication & Credentials ---
-# NEVER commit real credentials to Git.
-[stampworld]
-# Registration: https://www.stampworld.com/en/profiles/register/
-username = ""
-password = ""
-auto_login = false
-
-[colnect]
-# Registration: https://colnect.com/en/account/create
-username = ""
-password = ""
-auto_login = false
-include_details = true
-
-bootstrap_albums_root_path = ""
-
-# When true, run: <albumeasy_cli_path> -c <generated_txt>
-albumeasy_auto_generate_pdf = false
-
-# Positive seconds to wait for a fresh PDF after the AlbumEasy launcher exits.
-albumeasy_pdf_timeout_secs = 300
-
-# DX/support switch for additional PDF generation diagnostics in Logs/
-pdf_dx_logging = false
-
-# --- Review UI defaults ---
-# Alternating row colors for metadata tables in review mode.
-[review_ui]
-odd_row_color = "#ffffff"
-even_row_color = "#e6eef4"
-first_column_color = "#f2f6fb"
-second_column_color = "#ffffff"
-default_sort_mode = "year_series_date_catalog"
-
-# Default checkbox states for field selection in review mode
-default_series_checked = true
-default_description_checked = true
-default_watermark_checked = false
-default_design_checked = false
-default_engraving_checked = false
-default_perforation_checked = false
-default_context_checked = false
-default_colnect_links_checked = true
-default_colnect_image_url_checked = true
-default_colnect_metadata_checked = true
-default_replace_sg_number_checked = false
-default_right_unmatched_only_checked = false
-default_show_imageless_left_rows = true
-
-# Optional catalog family list for searchable Review UI selectors.
-# Entry format: "code|label|count"
-catalog_family_options = [
-	"sn|Scott Number|814224",
-	"sg|Stanley Gibbons|705728",
-	"mi|Michel|1126331",
-	"yt|Yvert et Tellier|925704",
-
-	"afa|AFA number|116770",
-	"ank|ANK|8320",
-	"un|Unificato|169053",
-	"col|Colnect codes|445975"
-]
-
-# Optional native PDF proof setting only; the main application does not use it.
-# Keep this table after other settings when uncommenting it in this flat example.
+# Optional native PDF proof setting (not yet used by the main application).
+# Uncomment the entire table for explicit even physical-page margins (mm).
+# Without it, every page uses the base margins above; no automatic mirroring.
 # [page.even_margins]
 # left_mm = 10.0
 # right_mm = 10.0
 # top_mm = 10.0
 # bottom_mm = 10.0
 
-# Native diagnostic proof only; not consumed by the main application.
-# All fields are required by the native loader, even when the guide is disabled.
-[native_pdf.proof]
-page_count = 3
-guide_enabled = true
-guide_width_mm = 0.1
-guide_colour = "black" # Opaque SVG named colour, independent of album border colour.
+###################################
+# Page title font/size and which series details appear above each stamp issue
+###################################
+[header]
+# Font token for the page title area (for example HN, HB, TN)
+album_pages_title_font = "HN"
+# Title font size in points
+album_pages_title_size = 10.0
+# Title position: L (left), C (center), R (right)
+album_pages_header_position = "C"
 
-# Native per-line colours override the shared color_album_border setting.
-# All three are required when this table is present.
+# Stamp Header content toggles
+# include the designer credit in the header (if available)
+include_design = true
+# Include the stamp engraver in the header (if available)
+include_engraving = true
+# Include the stamp watermark in the header (if available)
+include_watermark = true
+# Include the stamp perforation in the header (if available)
+include_perforation = true
+# Include the stamp catalog number in the header (if available)
+include_catalog_numbers = true
+# Include the stamp series in the header (if available)
+include_series = true
+# Include the stamp country in the header (if available)
+include_country = true
+# Include the stamp issue date in the header (if available)
+include_date = true
+
+# Spacing around section headers (mm)
+# Space before each section heading
+header_vspace_before_mm = 1.0
+# Space after each section heading
+header_vspace_after_mm = 2.0
+
+# Page numbering format, font, position, and before/after text in the bottom margin.
+[footer]
+# Enable/disable page number footer
+album_pages_footer_number_enabled = true
+# Font token for the page number footer (for example HN, HB, TN)
+album_pages_footer_number_font = "HN"
+# Font size in points for the page number footer
+album_pages_footer_number_size = 8.0
+# Position: L, C, R, LR (odd-left/even-right), RL (reverse physical parity)
+album_pages_footer_number_position = "C"
+# Starting page number
+album_pages_footer_number_start = 1
+# Prefix/suffix around the page counter token
+album_pages_footer_number_before = "Page "
+# Suffix around the page counter token
+album_pages_footer_number_after = " of $PAGES$"
+
+###################################
+# Stamp box sizes, mount clearances, rows per page, and which captions print under each stamp
+###################################
+[stamps]
+# Base sizing (mm)
+# Base width reference used when real dimensions are unavailable
+reference_width_mm = 19.0
+# Base height reference used when real dimensions are unavailable
+reference_height_mm = 25.0
+# Target box height for stamp image rows
+target_stamp_height_mm = 25.0
+# Fine adjustment applied on top of each stamp's emitted box size.
+stamp_box_adjust = 0.0
+
+# Packing limits
+# Hard cap of stamps placed in one row
+max_stamps_per_row = 5
+# Hard cap of rows per page
+max_rows_per_page = 5
+# Extra horizontal safety space to reduce clipping/overflows
+packing_horizontal_safety_mm = 8.0
+# Extra vertical safety space to reduce clipping/overflows
+packing_vertical_safety_mm = 1.0
+# Additional vertical gap between distinct series rows
+series_row_gap_mm = 0.0
+
+# Stamp details layout
+# - inline: details inside stamp text fields
+# - separate_rows: details in dedicated row/box area
+# - minimal: no detail metadata
+stamp_detail_layout = "separate_rows"
+# Font size (in points) used for the separate detail row emitted below each stamp
+# when stamp_detail_layout = "separate_rows". This controls the text size for
+# description, catalog codes, color, and other metadata displayed beneath stamps.
+# Default: 6 (small enough to fit several lines without pushing stamps apart)
+stamp_detail_font_size = 6
+# Vertical spacing (mm) used as the vspace in the ROW_START_ES command that opens
+# the detail row. This controls the gap between the stamp image row and the detail
+# text row below it. Only applies when stamp_detail_layout = "separate_rows".
+# Default: 3.5 mm
+stamp_detail_vspace = 3.5
+
+# Stamp row value visibility (under each image)
+# Left value: denomination / face value fallback
+include_denomination = true
+# Center top value: print-run / stamps-issued count
+include_stamps_issued = true
+# Center body text: main stamp description
+include_description = true
+# Center bottom text: stamp color such as multicoloured
+include_color = true
+# Right first value: mint condition (falls back to unused when mint is empty)
+include_mint_unused = true
+# Right second value: used value/condition
+include_used = true
+
+# Large-stamp behavior
+# Allow one oversized stamp to consume most of a page
+allow_single_large_stamp_per_page = true
+# Fraction of usable width/height at which a stamp is considered "large"
+single_stamp_threshold_pct = 0.7
+# Extra usable page height padding when fitting rows
+usable_height_padding_mm = 1.0
+
+# Row text/image metrics
+# Estimated text line height used for spacing calculations
+text_line_height_mm = 2.6
+# Gap between image and text blocks inside stamp rows
+image_spacing_mm = 1.0
+
+# Global stamp image sizing offsets (mm)
+# Width/height offsets applied after base dimension estimation
+extra_width_mm = 3.0
+# Height offset applied after base dimension estimation
+extra_height_mm = 3.0
+# Keep source image proportions when true
+album_stamp_img_new_setting_preserve_aspect = true
+# Legacy/global aspect-ratio guard (keep true in most cases)
+preserve_aspect = true
+# Legacy/global aspect-ratio guard (keep true in most cases)
+album_stamp_img_aspect_ratio = true
+
+# Global scale multiplier applied to ALL size/spacing values before rendering.
+# Use to uniformly scale an entire layout up or down without editing each field.
+# 1.0 = no scaling.  Example: 0.9 shrinks everything 10 %.
+global_scale = 1.0
+
+# Row-height accounting
+# Legacy compatibility setting: visible headings are always measured.
+stamp_heading_in_row_height = false
+# Legacy compatibility setting: explicit vertical spacing is always measured.
+pages_vspace_in_row_height = false
+
+# Stamp heading style
+# Default catalog family used when choosing a catalog number from Colnect.
+# Examples:
+# - sn = Scott
+# - sg = Stanley Gibbons
+# - mi = Michel
+# - yt = Yvert
+# - afa = AFA
+# - ank = ANK
+# - nvp = NVPH
+# - un = Unificato
+# - col = Colnect codes
+# - wad = WNS (WADP Numbering System)
+# Tip: this should usually match one of the catalog codes listed in
+#      [review_ui].catalog_family_options.
+default_catalog_code = "sn"
+# Font token for the heading line above each stamp entry
+stamp_heading_font = "HN"
+# Heading font size in points
+stamp_heading_size = 6.0
+# "auto" = use the display name for default_catalog_code
+# ""     = hide the label entirely
+# Any other text value is used verbatim as the heading label.
+stamp_heading_label = "auto"
+# Extra vertical padding (mm) between a stamp heading line and the stamp box below it.
+stamp_heading_padding = 2.5
+# Maximum caption width (mm) before wrapping long stamp captions to additional lines.
+stamp_caption_max_width_mm = 45.0
+# When true, slightly widens captions when needed so a stamp series stays together on one row.
+keep_series_together_widen_captions = true
+# Default stamp sort order when generating album pages.
+# Options: "year_series_date_catalog" (default), "catalog", "year_catalog",
+# "series_catalog", "series_date_catalog", "rowid", "colnect_id".
+stamp_sort_order = "year_series_date_catalog"
+
+###################################
+# Row spacing, centering, page-fit buffers, and series sorting rules
+###################################
+[layout]
+# Extra inter-character spacing for row text
+row_font_spacing = 0.1
+# Extra spacing around header text blocks
+header_font_spacing = 2.0
+# Conservative page-fit padding before forcing a new page
+# Default vertical alignment for stamp rows (ROW_ALIGN_TOP, ROW_ALIGN_MIDDLE, ROW_ALIGN_BOTTOM)
+# row_align_default = "ROW_ALIGN_TOP"
+
+page_fit_conservative_buffer_mm = 2.0
+
+# Legacy marker setting. Header spacing now always uses configured numeric
+# header_vspace_before_mm / header_vspace_after_mm values.
+page_vspace_marker = ""
+
+# ROW_START_ES behavior
+# Diagnostic marker row emitted before each series row group
+row_start_es_enabled = true
+# Font token for the ROW_START_ES marker line
+row_start_es_font = "HN"
+# Font size (points) for the ROW_START_ES marker line
+row_start_es_size = 6.0
+# Extra horizontal spacing (mm) around the ROW_START_ES marker line
+row_start_es_spacing = 0.1
+# Extra vertical spacing (mm) above the ROW_START_ES marker line
+row_start_es_vspace = 6.0
+# Custom marker string emitted for ROW_START_ES lines in album output.
+row_start_es_marker = "ROW_START_ES"
+row_start_js_marker = "ROW_START_JS"
+row_start_fs_marker = "ROW_START_FS"
+
+# Row packing diagnostics / centering
+# NOTE: enable_row_centering is accepted by the config parser but is NOT
+# currently applied — row centering is a prototype feature that has not been
+# implemented in the layout engine.  Leave true for future compatibility.
+enable_row_centering = true
+# Emit diagnostics for stamps-per-row decisions
+show_stamps_per_row = true
+# Order strategy for series sorting: first_date, first_sg, first_sg_desc, alpha
+series_order = "first_date"
+# Vertical alignment of stamp rows on each page: "center" (default), "top", "bottom", or "none".
+page_vertical_alignment = "center"
+# When true, distributes spare vertical space evenly between rows on the page.
+page_vertical_equal_spacing = true
+
+###################################
+# Default colors for page borders, titles, headers, footers, stamp frames, text, and backgrounds
+###################################
+[colors]
+# AlbumEasy color values:
+# - Named HTML/CSS colors (examples):
+#   black, white, red, blue, darkblue, navy, green, darkgreen,
+#   teal, purple, maroon, olive, gray, silver, orange, gold,
+#   brown, cyan, magenta, yellow
+# - Native page borders use opaque SVG named colors (case-insensitive).
+# - AlbumEasy 4.5 border probes rejected bare and quoted hex forms.
+#   Use named colors here; hex/RGB functions/transparency are not supported
+#   by the native COLOUR_ALBUM_BORDER command.
+#
+# Tips:
+# - Keep quotes around values in TOML.
+# - Native color_album_border is active; other native color commands are pending.
+# - Start with border/text colors first, then tune title/header/footer.
+# Shared legacy colour; native per-line settings below take precedence.
+color_album_border = "black"
+## Album title, header, footer, and margin text colors
+color_album_footer = "black"
+# Album page header text color 
+color_album_header = "black"
+# Album title text color
+color_album_title = "black"
+# Album margin text color
+color_album_margin_txt = "darkblue"
+# Stamp page Border color
+color_stamp_border = "black"
+# Stamp page heading  color
+color_stamp_heading = "black"
+# Stamp page text color
+color_stamp_text = "black"
+# Stamp page background color
+color_stamp_background = "black"
+
+###################################
+# Optional country title cover page with national flag, coat of arms, and title banner
+###################################
+[flag_cover]
+# Cover page behavior:
+# - When true, prepend a dedicated cover page before stamp pages.
+# - If a flag image is found, use the image-based layout.
+# - If no flag image is found, use the text-only layout values below.
+print_flag_cover = true
+# Preferred rendered flag image size on the cover (mm).
+# Typical ranges:
+# - width : 120.0 .. 180.0
+# - height: 60.0  .. 110.0
+# Keep the width/height ratio close to the source flag to avoid distortion.
+# Preferred width rendered flag image size on the cover (mm).
+flag_cover_img_w_mm = 160.0
+# Preferred height rendered flag image size on the cover (mm).
+flag_cover_img_h_mm = 80.0
+
+# Cover page background color (see [colors] section for supported values).
+# Leave empty to use the default white/unset background.
+flag_cover_background_color = ""
+
+# Cover element rendering order.
+# List which elements appear on the cover and in what order.
+# Recognized values: "coat" (coat of arms), "flag", "name" (country name text).
+# Remove an entry to omit that element from the cover entirely.
+flag_cover_elements = ["coat", "flag", "name"]
+
+# Coat-of-arms image size on the cover (mm).
+# Used when a coat_of_arms image is included in the cover layout.
+flag_cover_coat_img_w_mm = 80.0
+flag_cover_coat_img_h_mm = 80.0
+
+# IMAGE-BASED COVER LAYOUT
+# Top spacing from page content area to the first cover element.
+flag_cover_page_vspace_top = 20.0
+# Vertical gap between the flag image and title text (mm).
+flag_cover_image_vspace_after = 12.0
+# Font token for title shown under/near the flag image.
+# NOTE: flag_cover_image_title_font is accepted but NOT currently applied —
+# the font for image-based cover titles is hardcoded to "TB" internally.
+flag_cover_image_title_font = "HN"
+# Title size (points) for image-based cover.
+flag_cover_image_title_size = 32.0
+# Additional scale multiplier for image-based title text.
+# 1.0 = no scaling, >1.0 larger, <1.0 smaller.
+flag_cover_image_title_scale = 1.0
+
+# TEXT-ONLY COVER LAYOUT (used when no flag image is available)
+# Top spacing from page content area to title (mm).
+flag_cover_text_only_vspace_top = 24.0
+# Font token for title in text-only mode.
+# NOTE: flag_cover_text_only_title_font is accepted but NOT currently applied —
+# the font for text-only cover titles is hardcoded to "TB" internally.
+flag_cover_text_only_title_font = "HN"
+# Title size (points) for text-only cover.
+flag_cover_text_only_title_size = 48.0
+# Additional scale multiplier for text-only title text.
+# Useful when you want coarse adjustment without changing base size.
+flag_cover_text_only_title_scale = 1.0
+# Extra space after text-only title block (mm).
+# Increase this if first content on next section appears too tight.
+flag_cover_text_only_vspace_after = 18.0
+
+###################################
+# Optional Wikipedia historical notes and grouped-issue range handling
+###################################
+[data_sources]
+# Wikipedia source behavior:
+# - `fetch_wikipedia` controls whether online fetch/cache is attempted.
+# - `include_wikipedia_content` controls whether fetched content is rendered
+#   into album output pages.
+# - `wikipedia_ingest_*` controls fallback DB-row insertion when scraping
+#   returns little/no stamp data.
+#
+# Typical setups:
+# - Scrape-only (fast/minimal): fetch=false, include=false
+# - Enriched pages           : fetch=true,  include=true
+# - Fallback assist only     : fetch=true,  include=false, ingest_enable=true
+#
+# Note: network fetch may slow generation on first run; cached content reduces
+#       repeated fetch cost on later runs.
+
+# When true, attempt to fetch/cache Wikipedia content during generation
+fetch_wikipedia = false
+# When true, include fetched Wikipedia paragraphs/sections in output pages
+include_wikipedia_content = false
+# SQLite cache file for fetched Wikipedia snippets/articles
+# - Relative path is resolved from runtime working directory
+# - You may use an absolute path if you want a shared cache location
+wikipedia_cache_db_path = "wikipedia_cache.db"
+# When true, insert fallback rows into album DB when scrape has no hits
+# (or too few useful rows), using Wikipedia-derived metadata
+wikipedia_ingest_enable = true
+# Maximum number of fallback ingest rows inserted per run
+# Typical range: 5..30 (lower = safer/manual, higher = more auto-fill)
+wikipedia_ingest_max_entries = 12
+# Series label prefix applied to ingested fallback rows
+# Example output series: "Wikipedia import - Postal history"
+wikipedia_ingest_series_prefix = "Wikipedia import"
+# Behavior for grouped/range-like stamp references:
+# - placeholders: keep compact placeholders for grouped ranges (default)
+# - expand      : expand grouped ranges into individual row candidates
+# - keep        : preserve grouped source form as-is
+expand_grouped_ranges = "placeholders"
+
+###################################
+# Typography, padding, and page-break styling for optional Wikipedia history sections
+###################################
+[wikipedia]
+# Wikipedia page rendering controls (applies when Wikipedia content is included)
+#
+# Tuning workflow (recommended):
+# 1) Set fonts/sizes for readability.
+# 2) Adjust paragraph padding + spacing.
+# 3) Pick pagination strategy.
+# 4) Optionally enable centering/math spacing tweaks.
+
+# Base font for high-level Wikipedia content blocks
+# NOTE: content_wiki_font and content_wiki_font_size are legacy fields
+# superseded by wikipedia_paragraph_font and wikipedia_paragraph_font_size
+# below.  They are accepted for backward compatibility but are NOT read
+# by the rendering pipeline — update wikipedia_paragraph_font instead.
+content_wiki_font = "HN"
+# Base size (points) for content-level text
+content_wiki_font_size = 12
+
+# Body paragraph font and size (points)
+wikipedia_paragraph_font = "HN"
+wikipedia_paragraph_font_size = 11
+
+# Paragraph alignment options: JUSTIFIED | LEFT | RIGHT | CENTER
+wikipedia_paragraph_alignment = "JUSTIFIED"
+
+# Left and right inner paragraph padding (mm)
+# Typical range: 4.0 .. 12.0
+wikipedia_paragraph_padding = 8.0
+# Left padding (mm) for Wikipedia paragraphs
+wikipedia_paragraph_left_padding = 8.0
+# Right padding (mm) for Wikipedia paragraphs
+wikipedia_paragraph_right_padding = 8.0
+
+# Paragraph vertical spacing (mm). Controls the gap between paragraphs.
+# Typical range: 1.0 .. 3.5
+# Lower = denser text, higher = more breathing room
+wikipedia_paragraph_vspace = 2.0
+
+# Section title font/size and spacing
+wikipedia_section_title_font = "HB"
+# Section title font size (points)
+wikipedia_section_title_font_size = 13
+# Gap after section title before paragraph text (mm)
+wikipedia_section_title_spacing = 4.0
+
+# Pagination strategy:
+# - balanced     : packs content efficiently while keeping reasonable spacing
+# - conservative : leaves extra safety space to reduce overflow risk
+wikipedia_pagination_strategy = "balanced"
+
+# Conservative-mode free-space fraction kept on each page
+# Typical range: 0.70 .. 0.90
+# Higher value = more free space, fewer paragraphs per page
+wikipedia_pagination_conservative_fraction = 0.80
+
+# Center the Wikipedia text block horizontally within available content area
+wikipedia_center_content = false
+
+# Add wider spacing around inline math-like fragments/symbols
+# Helpful for readability in mixed text/math passages
+wikipedia_use_math_spacing = true
+
+###################################
+# Stamp photo resolution (DPI), sizing mode, and placeholder image refresh options
+###################################
+[images]
+# Image and DPI settings are critical because they control how pixel-based
+# source images are translated into real-world print dimensions (mm/inches).
+# If these values are mis-tuned, stamps can look too large/small, rows may
+# overflow page bounds, and placeholder boxes can drift from real image sizes.
+
+# Target DPI used in rendering math and dimension conversions.
+# Why important:
+# - DPI is the bridge between pixels and physical print size.
+# - A stable DPI keeps generated AlbumEasy layout consistent across systems.
+# - Changing this can affect computed stamp/image dimensions and pagination.
+force_dpi = 96.0
+
+# If true, keep real measured dimensions when available.
+# sizing_mode: "real_world" emits physical DPI-derived sizes as-is.
+# "fit_box" clamps stamp height to target_stamp_height_mm.
+# Keep fit_box here so fresh installs do not render StampWorld imports oversized.
+sizing_mode = "fit_box"
+
+# Rebuild placeholder image files if sizing changes.
+# Why important:
+# - Prevents stale placeholders from masking updated sizing logic.
+# - Keeps fallback visuals aligned with current layout calculations.
+# - Especially useful while tuning dimensions or after changing DPI/offsets.
+placeholder_always_overwrite = true
+
+###################################
+# Custom text formatting templates and fonts for series headers, dates, and issue notes
+###################################
+[text_templates]
+# This section controls how reusable text macros are emitted into AlbumEasy
+# commands (font, size, alignment, and vertical spacing behavior).
+#
+# Why this section is important:
+# - Keeps typography consistent across page labels and metadata lines.
+# - Allows global style tuning without changing generator code.
+# - Helps avoid layout drift when switching fonts/sizes between systems.
+#
+# Tuning workflow (recommended):
+# 1) Adjust the format templates only if you need custom AlbumEasy syntax.
+# 2) Tune fallback font/size/vspace values for readability and spacing.
+# 3) Tune specialized templates (series/date/watermark/engraving) last.
+#
+# CORE FORMAT TEMPLATES
+# These are full template strings used when explicit formatted output is needed.
+# Requirement: each template must include exactly one "{}" placeholder.
+# The placeholder is replaced with generated text content at runtime.
+#
+# Why important:
+# - Wrong syntax or missing placeholder can break text emission.
+# - This is the highest-control override layer for page text rendering.
+page_text_format = 'PAGE_TEXT (HN 10 "{}" 1.0)'
+# Specialized templates for centered  text
+page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
+# Specialized templates for right-aligned text
+page_text_right_format = 'PAGE_TEXT_RIGHT (HN 10 "{}" 1.0)'
+
+# BASE FALLBACKS (GENERAL PAGE TEXT)
+# Used when a full format template is not explicitly overridden.
+#
+# Why important:
+# - Acts as safe defaults for consistent output.
+# - Simplifies style changes (adjust once, apply in many places).
+page_text_font = "HN"
+# Base font size (points) for generic page text
+# Typical range: 8.0 .. 12.0
+page_text_size = 10.0
+# Base vertical spacing (mm) for generic page text
+# Typical range: 0.5 .. 2.0
+page_text_vspace = 1.0
+
+# CENTER TEXT FALLBACKS (GENERIC)
+# Default centered text style for non-specialized centered lines.
+# Center font
+# font token for generic centered text (for example HN, HB, TN)
+page_text_centre_font = "HN"
+# Base font size (points) for generic centered text
+# Typical range: 8.0 .. 12.0
+page_text_centre_size = 8.0
+# Base vertical spacing (mm) for generic centered text
+# Typical range: 0.5 .. 2.0
+page_text_centre_vspace = 1.0
+
+# SPECIALIZED CENTER TEXT FALLBACKS
+# These allow independent styling for specific metadata classes.
+# Keep these aligned unless you intentionally want visual differentiation.
+
+# Series line centered text (for series labels/headings)
+# font token for series-centered text (for example HN, HB, TN)
+series_page_text_centre_font = "HN"
+# Base font size (points) for series-centered text
+# Typical range: 8.0 .. 12.0
+series_page_text_centre_size = 8.0
+# Base vertical spacing (mm) for series-centered text
+# Typical range: 0.5 .. 2.0
+series_page_text_centre_vspace = 1.0
+
+# Date line centered text
+# font token for date-centered text (for example HN, HB, TN)
+date_page_text_centre_font = "TN"
+# Base font size (points) for date-centered text
+date_page_text_centre_size = 8.0
+# Base vertical spacing (mm) for date-centered text
+date_page_text_centre_vspace = 1.0
+
+# Watermark line centered text
+# font token for watermark-centered text (for example HN, HB, TN)
+# Base font size (points) for watermark-centered text
+# Typical range: 8.0 .. 12.0
+# Base vertical spacing (mm) for watermark-centered text
+# Typical range: 0.5 .. 2.0
+watermark_page_text_centre_font = "TN"
+# Base font size (points) for watermark-centered text
+# Typical range: 8.0 .. 12.0
+watermark_page_text_centre_size = 8.0
+# Base vertical spacing (mm) for watermark-centered text
+# Typical range: 0.5 .. 2.0
+watermark_page_text_centre_vspace = 1.0
+
+# Engraving line centered text
+# font token for engraving-centered text (for example HN, HB, TN)
+# Base font size (points) for engraving-centered text
+# Typical range: 8.0 .. 12.0
+# Base vertical spacing (mm) for engraving-centered text
+# Typical range: 0.5 .. 2.0
+engraving_page_text_centre_font = "TN"
+# Base font size (points) for engraving-centered text
+# Typical range: 8.0 .. 12.0
+engraving_page_text_centre_size = 8.0
+# Base vertical spacing (mm) for engraving-centered text
+# Typical range: 0.5 .. 2.0
+# The engraving-specific vertical spacing is applied when generating
+# PAGE_TEXT_CENTRE output, unless engraving_page_text_centre_format is set.
+# In that case, the complete custom format takes precedence.
+engraving_page_text_centre_vspace = 1.0
+
+# RIGHT-ALIGNED TEXT FALLBACKS
+# Used for right-anchored page labels/metadata when no full right template
+# override is provided.
+# font token for generic right-aligned text (for example HN, HB, TN)
+page_text_right_font = "HN"
+# Base font size (points) for generic right-aligned text
+# Typical range: 8.0 .. 12.0
+page_text_right_size = 10.0
+# Base vertical spacing (mm) for generic right-aligned text
+# Typical range: 0.5 .. 2.0
+page_text_right_vspace = 1.0
+
+# PER-TYPE FORMAT OVERRIDES
+# Each *_format_enabled switch defaults to false. When true, its matching
+# format string replaces the generated font/size/vspace fallback for that
+# metadata category. When false, the category-specific font/size/vspace
+# settings above remain in effect.
+# Format strings must contain exactly one "{}" placeholder for the text.
+# When true, use the custom format below for series-name header lines.
+# When false, use the series font/size/vspace fallback settings.
+series_page_text_centre_format_enabled = false
+# Custom AlbumEasy PAGE_TEXT_CENTRE command for series-name header lines.
+# Keep exactly one "{}" placeholder; it is replaced with the series name.
+series_page_text_centre_format = 'PAGE_TEXT_CENTRE (HB 9 "{}" 1.0)'
+# When true, use the custom format below for date header lines.
+# When false, use the date font/size/vspace fallback settings.
+date_page_text_centre_format_enabled = false
+# Custom AlbumEasy PAGE_TEXT_CENTRE command for date header lines.
+# Keep exactly one "{}" placeholder; it is replaced with the formatted date.
+date_page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
+# When true, use the custom format below for watermark header lines.
+# When false, use the watermark font/size/vspace fallback settings.
+watermark_page_text_centre_format_enabled = false
+# Custom AlbumEasy PAGE_TEXT_CENTRE command for watermark header lines.
+# Keep exactly one "{}" placeholder; it is replaced with the watermark text.
+watermark_page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
+# When true, use the custom format below for engraving header lines.
+# When false, use the engraving font/size/vspace fallback settings.
+engraving_page_text_centre_format_enabled = false
+# Custom AlbumEasy PAGE_TEXT_CENTRE command for engraving header lines.
+# Keep exactly one "{}" placeholder; it is replaced with the engraving text.
+engraving_page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
+
+###################################
+# Date display pattern and punctuation style for issue headers
+###################################
+[header_formatting]
+# Fine-grained controls for how stamp-group headers are formatted.
+# These fields live in a separate sub-section and are NOT promoted to the
+# top-level config — they must be set here in [header_formatting].
+
+# Date display settings for stamp issue dates shown in group headers.
+# `date_pattern` is preferred for new configurations and takes precedence
+# over the legacy `date_format` option below. It may contain these tokens:
+#   {year}      four-digit year, such as "1960"
+#   {month}     month name from the source, or a name derived from month_num
+#   {month_num} numeric month from "1" through "12"
+#   {day}       day of month, such as "15"
+# Any punctuation, spacing, and token order may be chosen. Examples:
+#   "{month} {day}, {year}" -> "January 15, 1960"
+#   "{month_num}-{day}-{year}" -> "1-15-1960"
+#   "{year}-{month_num}-{day}" -> "1960-1-15"
+# If date_pattern is omitted, the legacy styles remain available:
+#   "commas" (default) : "Month Day, Year"
+#   "dashes"           : "Month - Day - Year"
+date_pattern = "{month} {day}, {year}"
+date_format = "commas"
+
+###################################
+# Optional layout diagnostics and printer calibration tools for troubleshooting
+###################################
+[diagnostics]
+# These options are off by default and are intended for debugging layout and
+# rendering issues.  Enabling them adds verbose output to the generated album
+# files and/or the terminal log.
+
+# Emit per-stamp PAGE_FIT diagnostics for every stamp placed on a page.
+# Useful when stamps are being cut off or rows overflow unexpectedly.
+# detailed_page_fit is a short alias; detailed_page_fit_diagnostics is the
+# canonical name — both control the same feature.
+detailed_page_fit = false
+# Detailed diagnostics for every stamp placement decision, including row height
+# calculations, image/text sizing, and overflow checks.  This is a more verbose
+# version of detailed_page_fit and is intended for deep debugging of layout issues.
+detailed_page_fit_diagnostics = false
+
+# Emit extra diagnostics for placeholder expansion steps.
+# Helps trace which placeholder tokens are resolved vs left unexpanded.
+emit_placeholder_diagnostics = false
+
+# Path to a DPI calibration CSV file.
+# When set, calibration data from this file is loaded to fine-tune DPI
+# calculations for your specific printer/output environment.
+# Leave empty to skip calibration.
+calibration_csv = ""
+
+###################################
+# PDF renderer choice (Native PDF or AlbumEasy), folder paths, and PDF generation options
+###################################
+[runtime]
+# This section controls how the generator behaves at startup and integrates
+# with external tools (AlbumEasy PDF renderer) and the Review UI.
+#
+# Why this section is important:
+# - Determines where the generator looks for input data (Colnect inbox).
+# - Controls AlbumEasy integration so PDFs can be built automatically.
+# - Allows the Review UI to locate the correct Albums root across different
+#   install locations (especially relevant on Windows with external runtime).
+#
+# Typical setup steps:
+# 1) If using Colnect export, set colnect_inbox_path to your inbox folder.
+# 2) Set albumeasy_cli_path if AlbumEasy is installed (enables PDF generation).
+# 3) Set bootstrap_albums_root_path if auto-detection picks the wrong folder.
+# 4) Optionally enable pdf_dx_logging for troubleshooting PDF failures.
+
+# Show animated progress spinner/messages in terminal runs.
+# Set false to suppress noise in automated/CI environments.
+show_progress_indicator = true
+
+# Directory scanned for Colnect export CSV files when using:
+# --source colnectexport (without an explicit --colnect-inbox argument).
+#
+# Why important:
+# - Without this, the generator has no default place to look for export files.
+# - The directory is auto-created on first startup if it does not exist.
+# - Relative paths are resolved from the runtime working directory.
+colnect_inbox_path = "colnect_inbox"
+
+# PDF rendering engine used to generate album PDFs from generated album files.
+# Allowed values:
+#   "native_pdf" - Built-in Rust PDF renderer (default; requires no external install)
+#   "albumeasy"  - External AlbumEasy CLI (-c); requires albumeasy_cli_path to be set
+pdf_renderer = "native_pdf"
+
+# Path to the AlbumEasy CLI executable for post-generation PDF rendering.
+# Leave empty to disable automatic PDF rendering (manual AlbumEasy use only).
+#
+# Why important:
+# - When set along with albumeasy_auto_generate_pdf = true, the generator
+#   will call AlbumEasy automatically after each album .txt file is written.
+# - Must be the exact path to the executable on your system.
+#
+# Linux example:
+#   albumeasy_cli_path = "/path/to/AlbumEasy/AlbumEasy.sh"
+# Windows examples (TOML escaping required for backslashes):
+#   Single-quoted (no escaping needed):
+#     albumeasy_cli_path = 'C:\Program Files (x86)\AlbumEasy\AlbumEasy.exe'
+#   Double-quoted (escape each backslash with \\):
+#     albumeasy_cli_path = "C:\\Program Files (x86)\\AlbumEasy\\AlbumEasy.exe"
+albumeasy_cli_path = ""
+
+# Optional override for the Albums root directory used by the Review UI at startup.
+#
+# Why important:
+# - The generator normally auto-detects the Albums root from the executable or
+#   working directory location. This can fail when the executable is installed
+#   in a different folder from the Albums data (e.g. external runtime on Windows).
+# - Set this to either:
+#   a) The Albums directory itself  (e.g. "E:\user\Documents\Stampgen\Albums")
+#   b) A parent folder containing Albums (e.g. "E:\user\Documents\Stampgen")
+# - Leave empty to rely on automatic detection.
+bootstrap_albums_root_path = ""
+
+# When true, automatically call AlbumEasy after each .txt file is generated.
+# Requires albumeasy_cli_path to be set to a valid executable.
+# Equivalent to running: <albumeasy_cli_path> -c <generated_txt>
+albumeasy_auto_generate_pdf = false
+
+# Maximum wait for a fresh PDF after the AlbumEasy launcher exits.
+# Positive seconds; increase for large albums or slower storage.
+albumeasy_pdf_timeout_secs = 300
+
+# Enable additional PDF generation diagnostics written to the Logs/ directory.
+#
+# Why important:
+# - Useful when PDFs fail silently, images do not appear, or AlbumEasy exits
+#   with errors that are hard to trace from terminal output alone.
+# - Keep false in normal use; set true only when troubleshooting PDF issues.
+pdf_dx_logging = false
+
+###################################
+# Row colors, default sort order, and visible detail columns in the browser Review UI
+###################################
+[review_ui]
+# This section configures the built-in web-based stamp browser and review tool.
+#
+# Why this section is important:
+# - Controls the visual appearance of the metadata comparison tables.
+# - Sets default checkbox states for which fields appear when reviewing stamps.
+# - Defines the list of stamp catalog families shown in catalog selectors.
+#
+# The Review UI is launched with: stamp_album_gen2 --review-ui
+# It serves a local browser page for inspecting, comparing, and correcting
+# stamp data before generating final album pages.
+
+# TABLE ROW COLORS
+# Alternating background colors for the left/right metadata comparison tables.
+# Use any valid HTML color name or #RRGGBB hex value.
+# Why important:
+# - Makes long metadata rows easier to read at a glance.
+# - Odd = first/third/... rows; Even = second/fourth/... rows.
+# These are row-tint colors applied across both metadata columns.
+odd_row_color = "#ffffff"
+# Even row color (background) for metadata tables in the Review UI.
+even_row_color = "#299af0"
+
+# TABLE COLUMN COLORS
+# These colors identify the two columns in each metadata table:
+# - First column: metadata field name/key.
+# - Second column: metadata value.
+# A subtle row tint is layered over these column colors when rows alternate.
+first_column_color = "#a4f0a8"
+second_column_color = "#ffffff"
+
+# DEFAULT FIELD CHECKBOX STATES
+# These control which metadata fields are pre-selected when the Review UI loads.
+# Users can toggle any field interactively; these are just the startup defaults.
+#
+# Why important:
+# - Reduces noise for common workflows (e.g. hide rarely-used fields by default).
+# - Changes here apply only to the initial state; user selections are not saved.
+# - `default_sort_mode` sets the initial left-panel ordering when Review UI opens.
+#
+# Review UI startup sort order for the left-panel stamp list.
+# Allowed values:
+# - "year_series_date_catalog" : year then issue date in series then catalog number
+# - "catalog"             : catalog number
+# - "year_catalog"        : year then catalog number
+# - "series_catalog"      : series then catalog number
+# - "series_date_catalog" : series then issue date then catalog number
+# - "rowid"          : database row id
+# - "colnect_id"     : Colnect ID
+default_sort_mode = "year_series_date_catalog"
+
+# Stamp metadata fields:
+# Series label (grouping name for the stamp set)
+default_series_checked = true         
+# default description text (from StampWorld/Colnect)
+default_description_checked = true    
+# default watermark text (from StampWorld/Colnect)
+default_watermark_checked = true     
+# default stamp designer/artist credit (from StampWorld/Colnect)
+default_design_checked = true        
+# default engraver credit
+default_engraving_checked = true     
+# default perforation gauge/type (from StampWorld/Colnect)
+default_perforation_checked = true   
+# default content type (e.g. commemorative, definitive, etc.)
+default_context_checked = true       
+# default contextual/historical notes
+default_contextual_notes_checked = true
+
+# Colnect data fields:
+default_colnect_links_checked = true          
+# default Colnect page link for each stamp
+default_colnect_image_url_checked = true      
+# default colnect metadata.
+default_colnect_metadata_checked = true       
+# default replace Catlog numbers with matched values (from Colnect)
+default_replace_sg_number_checked = true     
+# default right unmatched-only checkbox state (show only unmatched right-panel stamps)
+
+default_right_unmatched_only_checked = false  
+# When true, keeps left-side stamps that do not yet have an image visible in the Review UI.
+default_show_imageless_left_rows = true
+
+
+# CATALOG FAMILY OPTIONS
+# List of stamp catalog families shown in the Review UI catalog selectors.
+# These power the "preferred catalog" dropdown and the "Other catalogs" fallback list.
+#
+# Format per entry: "code|label|count"
+# - code  : short identifier used in catalog_codes fields (e.g. "sn", "sg")
+# - label : human-readable name displayed in the selector
+# - count : optional approximate global stamp count (informational only)
+#
+# Why this list matters:
+# - Controls what appears in the catalog selection dropdowns in the UI.
+# - The `code` values must match what is stored in your album DB catalog_codes
+#   fields (sourced from Colnect). Using an unlisted code still works but will
+#   not appear in the selector UI.
+# - Entries are shown in order; put most commonly used catalogs first.
+# - If empty, the UI falls back to built-in defaults (no selector shown).
+#
+# Tip: the `code` here should match [stamps].default_catalog_code so the
+#      preferred catalog is pre-selected in the UI on load.
+#
+# ALL RECOGNIZED CATALOG CODES (as of this version):
+#   sn  = Scott Number (US; widely used in North American collections)
+#   sg  = Stanley Gibbons (UK; standard for Commonwealth/British issues)
+#   mi  = Michel (German; dominant in Europe)
+#   yt  = Yvert et Tellier (French; standard in Francophone collections)
+#   afa = AFA (Scandinavian; used for Nordic countries)
+#   ank = ANK / Ankerbuch (Austrian catalog)
+#   nvp = NVPH (Dutch; Netherlands Philatelic catalog)
+#   un  = Unificato (Italian catalog)
+#   col = Colnect internal codes (unique to the Colnect database)
+#   wad = WADP / WNS Numbering System (UN postal agency standard)
+catalog_family_options = [
+	"sn|Scott Number|814224",
+	"sg|Stanley Gibbons|705728",
+	"mi|Michel|1126331",
+	"yt|Yvert et Tellier|925704",
+	"afa|AFA number|116770",
+	"ank|ANK|8320",
+	"nvp|NVPH|18985",
+	"un|Unificato|169053",
+	"col|Colnect codes|445975",
+	"wad|WADP Numbering System - WNS|91196"
+]
+
+
+###################################
+# Optional StampWorld account settings (never share or commit real passwords)
+###################################
+[stampworld]
+# StampWorld registration link: https://www.stampworld.com/en/profiles/register/
+# Account credentials used for catalog data and image retrieval.
+# Store credentials here or set via STAMPWORLD_USER / STAMPWORLD_PASS env vars.
+# NEVER commit real passwords to Git.
+username = ""
+password = ""
+auto_login = false
+
+
+
+# Colnect CSV detail inclusion settings and optional account credentials.
+[colnect]
+# Colnect registration link: https://colnect.com/en/account/create
+# Account credentials used for Colnect catalog and image searches.
+# Store credentials here or set via COLNECT_USER / COLNECT_PASS env vars.
+# NEVER commit real passwords to Git.
+username = ""
+password = ""
+auto_login = false
+
+###################################
+# Colnect Metadata / Field Selection
+###################################
+# This section controls which stamp metadata fields sourced from Colnect.net
+# are included in generated album pages (under each stamp entry).
+#
+# Why this section is important:
+# - Colnect provides rich stamp metadata (designers, paper type, print run, etc.)
+#   that goes far beyond basic catalog numbers and dates.
+# - Including too many fields creates cluttered, hard-to-read album pages.
+# - Carefully selecting fields lets you tune the level of detail per collection.
+#
+# HOW FIELD SELECTION WORKS (read carefully — two mechanisms interact):
+#
+# Mechanism 1: detail_fields (comma-separated list)
+#   - Simple fallback used only when NO [colnect.fields] value is explicitly set.
+#   - Lists field names in the order you want them displayed.
+#   - Easy to change without touching individual toggles.
+#
+# Mechanism 2: [colnect.fields] per-field toggles
+#   - Takes PRECEDENCE over detail_fields when at least one field is explicitly
+#     set (true or false).
+#   - If any toggle is present, the detail_fields list is ignored.
+#   - This means album overrides can disable a global true field by setting it
+#     to false locally.
+#   - Use this for precise per-field control.
+#
+# Recommended approach:
+# - Use detail_fields for quick experimentation.
+# - Switch to [colnect.fields] toggles once you know which fields you want.
+# - Never mix both active simultaneously (detail_fields will be silently ignored).
+
+# Master toggle: set false to suppress ALL Colnect metadata from album output.
+# Why important:
+# - Provides a single switch to strip all Colnect detail without deleting config.
+# - Useful when generating clean overview pages without metadata clutter.
+include_details = true
+
+# MECHANISM 1: Comma-list field selection (active when no [colnect.fields] values are set)
+#
+# List field names in display order, separated by commas.
+# Only fields listed here will appear in the album output.
+#
+# All available field names:
+#   name           - Colnect item title/name
+#   catalog_codes  — Cross-catalog identifiers (Scott, SG, Michel, etc.)
+#   country        - Country value from Colnect
+#   colnect_link   - Colnect page URL
+#   issued_on      — Official issue date
+#   expiry_date    — Date stamp was withdrawn from sale (if known)
+#   width          - Width only (mm)
+#   height         - Height only (mm)
+#   size           — Physical stamp dimensions (mm)
+#   themes         — Subject/topic tags (e.g. "Animals", "Space", "Royalty")
+#   printing       — Printing process (e.g. recess, lithography, photogravure)
+#   printing_type  — Sub-type of printing method
+#   paper          — Paper type used (e.g. chalk-surfaced, ordinary)
+#   gum            — Gum/adhesive type (e.g. PVA, gum arabic)
+#   designers      — Stamp designer credit(s)
+#   printers       — Printing firm credit(s)
+#   colors         — Color description as listed in catalog
+#   watermark      — Watermark type/orientation
+#   format         — Stamp format (e.g. vertical, horizontal, se-tenant)
+#   emission       — Emission type (e.g. definitive, commemorative, airmail)
+#   perforation    — Perforation gauge(s)
+#   face_value     — Denomination as printed on stamp
+#   currency       - Currency label (e.g. Dutch cent)
+#   print_run      — Known or estimated quantity printed
+#   score          — Colnect community popularity/score value
+#   accuracy       - Colnect confidence/accuracy value
+#   ord_mi         - Michel ordering/ranking value from Colnect
+#   ord_sn         - Scott ordering/ranking value from Colnect
+#   ord_yt         - Yvert ordering/ranking value from Colnect
+#   ord_sg         - SG ordering/ranking value from Colnect
+#   parent_item    - Parent Colnect item ID/reference
+#   variant        - Variant marker
+#   overprint_variant - Overprint variant marker
+#   list           - List metadata from Colnect
+#   quantity       - Quantity metadata from Colnect
+#   condition      - Condition metadata from Colnect
+#   public_note    - Public note text from Colnect
+#   private_note   - Private note text from Colnect
+#   description    — Free-text description from Colnect
+detail_fields = "print_run,themes,designers,printing_type"
+
+# Choose exactly which Colnect details print below each stamp (such as catalog codes,
+# issue date, perforation, designer, paper, or watermark).
+# Turning any toggle on (true) or off (false) here overrides the comma-separated
+# detail_fields list above and makes it easy to customize stamp captions one item at a time.
+[colnect.fields]
+# Colnect item title/name
+name = false           
+# Cross-catalog identifiers (sn:540, sg:824, etc.)
+catalog_codes = true   
+# Country value from Colnect
+country = false
+# Colnect page URL
+colnect_link = false  
+# Official issue/release date
+issued_on = true      
+# Withdrawal-from-sale date (often unknown)
+expiry_date = true  
+# Width only, in mm   
+width = false  
+# Height only, in mm        
+height = false 
+# Physical stamp size in mm (width x height)        
+size = true 
+# Subject tags / topical categories           
+themes = true    
+# Printing process (e.g. recess, offset lithography)     
+printing = true
+# Sub-category of printing method        
+printing_type = true 
+# Paper type or surface  
+paper = true 
+# Gum/adhesive type (PVA, dextrin, etc.)         
+gum = true 
+# Designer name(s)            
+designers = true    
+# Printer/manufacturer name(s)   
+printers = true  
+# Color description from catalog      
+colors = true  
+# Watermark type and orientation        
+watermark = true       
+# Stamp format (vertical, horizontal, miniature sheet, etc.) 
+format = true 
+# Emission category (definitive, commemorative, airmail, etc.)        
+emission = true
+# Perforation gauge(s) — e.g. "14 x 13.5"        
+perforation = true   
+# Denomination as printed on stamp 
+face_value = true  
+# Currency label (e.g. Dutch cent)    
+currency = false   
+# Quantity printed (if known)    
+print_run = true      
+# Colnect community popularity score (0–100) 
+score = true  
+# Colnect confidence/accuracy value         
+accuracy = false  
+# Michel ordering/ranking value from Colnect     
+ord_mi = false   
+# Scott ordering/ranking value from Colnect      
+ord_sn = false   
+# Yvert ordering/ranking value from Colnect      
+ord_yt = false   
+# SG ordering/ranking value from Colnect      
+ord_sg = false 
+# Parent Colnect item ID/reference        
+parent_item = false 
+# Variant marker  
+variant = false  
+# Overprint variant marker      
+overprint_variant = false
+# List metadata from Colnect 
+list = false  
+# Quantity metadata from Colnect         
+quantity = false
+# Condition metadata from Colnect       
+condition = false  
+# Public note text from Colnect    
+public_note = false   
+# Private note text from Colnect 
+private_note = false   
+# Free-text description from Colnect page
+description = true     
+
+# Optional alignment-guide settings used only for layout self-tests (not printed on regular album pages).
+# Leave the defaults unchanged unless testing page geometry.
+[native_pdf.proof]
+# Number of sample pages created when running native PDF proof diagnostics.
+page_count = 3
+# Draw thin alignment guide lines on proof pages (true/false).
+guide_enabled = true
+# Thickness of proof alignment guide lines, in millimetres (e.g. 0.1).
+guide_width_mm = 0.1
+# Color of proof guide lines (any named color like "black", "gray", or "#rrggbb").
+guide_colour = "black"
+
+# Native PDF page border colors: color each of the three album border lines independently.
+# All three keys are required when this section is present.
 [native_pdf.border_colours]
+# Color of the outermost page border line (e.g. "black", "darkblue", "#1a365d").
 outer = "black"
+# Color of the middle (first inner) page border line.
 inner1 = "black"
+# Color of the innermost (second inner) page border line.
 inner2 = "black"
 
-# Native repeating page title, disabled to retain geometry-only proof.
+# Native PDF repeating page title drawn inside the top of every album page.
+# Uses [header].album_pages_title_font/size and [colors].color_album_title.
 [native_pdf.title]
-enabled = false
+enabled = false # Show this repeating title at the top of each album page (true/false).
+# Title text displayed at the top of each page (for example "Canada" or "Great Britain").
 text = "Stamp Album"
+# Extra vertical space below the page title before stamps begin, in mm (0.0 = default spacing).
 vspace_after_mm = 0.0
-minimum_height_mm = 0.0 # Automatic; positive values reserve at least this height.
+# Minimum vertical space reserved for the title area, in mm (0.0 = automatic fit to text).
+minimum_height_mm = 0.0
 
-# Native header in the top margin, independently measured from the title.
+# Native PDF page header drawn in the top margin (separate from the repeating page title).
+# Pair with header_date ("L") and header_number ("R") to show Left, Center, and Right on the same line.
+# Color uses [colors].color_album_header.
 [native_pdf.header]
-enabled = false
+enabled = false # Show the custom header text in the top margin of each page (true/false).
+# Font code for the header text (e.g. HN = Helvetica, HB = Helvetica Bold, TN = Times, TB = Times Bold).
 font = "HN"
+# Font size of the header text, in points (e.g. 8.0 or 9.0).
 size_pt = 8.0
+# Horizontal placement on the header line: L (left), C (center), R (right), LR (odd left / even right), or RL.
+position = "C"
+# Custom text printed in the page header (for example your album or collection name).
 text = "Stamp Album Header"
-padding_mm = 0.0 # Positive moves away from the top border; negative moves closer.
-minimum_height_mm = 0.0 # Automatic; positive enlarges reservation below the text.
+# Distance from the top page border in mm (positive moves up away from border; negative moves closer).
+padding_mm = 0.0
+# Minimum height reserved for the header band in mm (0.0 = automatic fit to text height).
+minimum_height_mm = 0.0
 
-# Native text footer; independent of page-number/date commands.
+# Native PDF page footer text drawn in the bottom margin.
+# Default position is Center ("C"), paired with footer_date ("L") and footer_number ("R") on the same line.
+# Color uses [colors].color_album_footer.
 [native_pdf.footer]
-enabled = false
+enabled = false # Show custom footer text in the bottom margin of each page (true/false).
+# Font code for the footer text (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size of the footer text, in points (e.g. 8.0).
 size_pt = 8.0
-position = "C" # L, C, R, LR (odd-left/even-right) or RL.
+# Horizontal placement on the footer line: L (left), C (center, default), R (right), LR (odd left / even right), or RL.
+position = "C"
+# Custom text printed in the page footer (for example "My Canada Collection").
 text = "Stamp Album Footer"
-padding_mm = 0.0 # Positive moves down, away from the bottom border; negative moves closer.
-minimum_height_mm = 0.0 # Automatic; positive enlarges reservation above the text.
+# Distance from the bottom page border in mm (positive moves down away from border; negative moves closer).
+padding_mm = 0.0
+# Minimum height reserved for the footer band in mm (0.0 = automatic fit to text height).
+minimum_height_mm = 0.0
 
-# Native page-number opt-in; uses explicit root footer-number fields
-# and native footer padding/height plus color_album_footer.
+# Native PDF footer page numbering (e.g. "Page 1 of 12").
+# Defaults to Right ("R") so it sits cleanly on the same line as footer_date ("L") and footer text ("C").
+# Font, size, start, before/after text come from [footer]; padding and color share [native_pdf.footer].
 [native_pdf.footer_number]
-enabled = false
-# document preserves one sequence; section restarts after explicit native section markers.
+enabled = false # Show automatic page numbers in the bottom margin (true/false).
+# Horizontal placement on the footer line: L, C, R (default), LR, or RL. Must not collide with footer text or footer date.
+position = "R"
+# Numbering scope: "document" counts straight through the whole album; "section" restarts at section markers.
 scope = "document"
-# First displayed number in section scope; use an integer such as 10 to customize it.
+# Starting page number when scope = "section" (for example 1 or 10).
 section_start = 1
 
-# Independent header labels; share native header padding/height and header colour.
+# Native PDF header page numbering (optional page numbers in the top margin).
+# Defaults to Right ("R") so it sits cleanly alongside header_date ("L") and header text ("C") on the same line.
 [native_pdf.header_number]
-enabled = false
+enabled = false # Show automatic page numbers in the top margin (true/false).
+# Font code for header page numbers (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size for header page numbers, in points (e.g. 8.0).
 size_pt = 8.0
-position = "R" # Physical-page parity: L, C, R, LR or RL.
+# Horizontal placement on the header line: L, C, R (default), LR (odd left / even right), or RL.
+position = "R"
+# First page number displayed (usually 1).
 start = 1
+# Text placed before the page number (for example "Page ").
 before = "Page "
-after = " of $PAGES$" # Final document count, not the last printed label.
+# Text placed after the page number ($PAGES$ expands to the total number of pages in the album).
+after = " of $PAGES$"
 
-# Generation date is local and captured once per document. Fixed mode is reproducible.
-# Every field, including the inactive fixed override, must be valid.
+# Native PDF header date stamp (prints the build date or a fixed date in the top margin).
+# Defaults to Left ("L") so it sits cleanly alongside header text ("C") and header_number ("R") on the same line.
+# Note: keep fixed_date in valid YYYY-MM-DD format even when date_source = "generation".
 [native_pdf.header_date]
-enabled = false
+enabled = false # Show a date label in the top margin of each page (true/false).
+# Font code for the header date (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size for the header date, in points (e.g. 8.0).
 size_pt = 8.0
-position = "L" # L, C, R, LR or RL; independent of header text/number position.
-format = "YMD" # YMD, DMY or MDY.
+# Horizontal placement on the header line: L (default), C, R, LR, or RL.
+position = "L"
+# Date order: "YMD" (2026-12-01), "DMY" (01-12-2026), or "MDY" (12-01-2026).
+format = "YMD"
+# Character placed between year, month, and day (e.g. "-", "/", or ".").
 separator = "-"
+# Optional prefix before the date (for example "Generated: " or "Updated ").
 before = "Generated: "
+# Optional suffix after the date.
 after = ""
-date_source = "generation" # generation or fixed.
-fixed_date = "2026-01-01" # Used only when date_source = "fixed"; YYYY-MM-DD.
+# Choose "generation" to print today's date when generating, or "fixed" to always print fixed_date.
+date_source = "generation"
+# Reproducible date used only when date_source = "fixed" (must be YYYY-MM-DD).
+fixed_date = "2026-01-01"
 
-# Footer generation date; shares footer padding/height/colour, not its text style.
+# Native PDF footer date stamp (prints the build date or a fixed date in the bottom margin).
+# Defaults to Left ("L") so it sits cleanly alongside footer text ("C") and footer_number ("R") on the same line.
+# Shares footer padding, height, and color with [native_pdf.footer].
 [native_pdf.footer_date]
-enabled = false
+enabled = false # Show a date label in the bottom margin of each page (true/false).
+# Font code for the footer date (e.g. HN, HB, TN, TB).
 font = "HN"
+# Font size for the footer date, in points (e.g. 8.0).
 size_pt = 8.0
-position = "L" # L, C, R, LR or RL.
-format = "YMD" # YMD, DMY or MDY.
+# Horizontal placement on the footer line: L (default), C, R, LR, or RL.
+position = "L"
+# Date order: "YMD" (2026-12-01), "DMY" (01-12-2026), or "MDY" (12-01-2026).
+format = "YMD"
+# Character placed between year, month, and day (e.g. "-", "/", or ".").
 separator = "-"
+# Optional prefix before the date (for example "Generated: ").
 before = "Generated: "
+# Optional suffix after the date.
 after = ""
-date_source = "generation" # Header/footer generation modes share one document date.
-fixed_date = "2026-01-01" # Strict YYYY-MM-DD; used only in fixed mode.
+# Choose "generation" to print today's date (shared with header_date), or "fixed" to print fixed_date.
+date_source = "generation"
+# Reproducible date used only when date_source = "fixed" (must be YYYY-MM-DD).
+fixed_date = "2026-01-01"
 
-# Optional ALBUM_PAGES_CROP_MARKS; all values explicit even when disabled.
-# AlbumEasy preserves page size; outer arms may be clipped (reported as a warning).
-# Width 0 is a PDF hairline, not off. Set enabled=false to omit marks.
+# Native PDF printer crop marks drawn outside the page border for trimming printed album sheets.
+# All values must stay valid even when disabled. Width 0 draws a PDF hairline; set enabled = false to hide marks.
 [native_pdf.crop_marks]
-enabled = false
+enabled = false # Draw corner trim/crop marks on each page (true/false).
+# Line thickness of the crop marks, in mm (e.g. 0.1; 0.0 is a hairline).
 line_width_mm = 0.1
+# Horizontal gap between the page border and the crop mark arms, in mm.
 horizontal_padding_mm = 1.0
+# Vertical gap between the page border and the crop mark arms, in mm.
 vertical_padding_mm = 1.0
+# Length of each crop mark arm, in mm (arms that extend past the paper edge are clipped with a warning).
 arms_mm = 5.0
+# Color of the crop marks (e.g. "black", "gray", or "#333333").
 colour = "black"
 
-# Optional corner/edge-PNG decorative border; definition commands override this explicit
-# omitted-command policy. Relative paths resolve beside this config, then PNGs
-# beside the definition. Edge padding is signed and applies to its orientation.
+# Native PDF decorative page border using custom corner and edge PNG artwork.
+# Paths relative to config.toml are resolved automatically; settings inside the definition file override defaults here.
 [native_pdf.decorative_border]
-enabled = false
+enabled = false # Draw a decorative PNG corner/edge border around each page (true/false).
+# Path to a decorative border definition file (leave empty when disabled).
 definition_file = ""
+# Scale multiplier applied to decorative corner/edge PNG artwork (1.0 = original size).
 image_scale = 1.0
+# Horizontal inset/offset for corner artwork, in mm.
 corner_padding_h_mm = 0.0
+# Vertical inset/offset for corner artwork, in mm.
 corner_padding_v_mm = 0.0
+# Thickness of the decorative outer border line, in mm (0.0 = omit line).
 line_outer_mm = 0.0
+# Thickness of the first decorative inner line, in mm (0.0 = omit line).
 line_inner1_mm = 0.0
+# Thickness of the second decorative inner line, in mm (0.0 = omit line).
 line_inner2_mm = 0.0
+# Gap between decorative border lines, in mm.
 line_spacing_mm = 0.0
+# Horizontal padding for decorative connecting lines, in mm.
 line_padding_h_mm = 0.0
+# Vertical padding for decorative connecting lines, in mm.
 line_padding_v_mm = 0.0
+# Horizontal trim/extension offset where connecting lines meet corners, in mm.
 end_offset_h_mm = 0.0
+# Vertical trim/extension offset where connecting lines meet corners, in mm.
 end_offset_v_mm = 0.0
+# Signed horizontal padding for repeating edge PNG graphics, in mm.
 edge_padding_h_mm = 0.0
+# Signed vertical padding for repeating edge PNG graphics, in mm.
 edge_padding_v_mm = 0.0
+# Color of the decorative border lines (e.g. "black", "darkblue", or "#1a365d").
 colour = "black"
 
+# Horizontal alignment for stamp rows in Native PDF ("center", "left", "right", or "justified").
 [native_pdf.rows]
-# Native proof/layout only: existing AlbumEasy generation is unchanged.
-# Applies to every row in the section, including the last row and text-only
-# continuations. A new section can select another alignment and starts a new row.
-# left/right: anchor the complete row at that usable-page edge; keep the configured
-# horizontal gap unchanged. Alignment uses full text/frame footprints, not images.
-# center (NEW NATIVE DEFAULT): distribute items with equal internal and outer gaps.
-# Example: usable width 180 mm, three 40 mm footprints => four equal 15 mm gaps.
-# If equal gaps would be smaller than album_pages_spacing_h, preserve that minimum
-# internal gap and divide the remaining space equally between the two outer edges.
-# justified: first/last footprints touch usable-page edges; spread spare width
-# equally between items, including on the last row. A singleton is centered.
-# Single-item rows/text continuations are centered in both center and justified.
-# Never stretches frames, stamp images, glyphs or text; vertical layout is unchanged.
-# If this optional table is absent, native rows still use center. If present,
-# alignment is required; invalid/unknown values fail rather than silently default.
-# TXT EXPORT CONTRACT: this is not an AlbumEasy command; do not emit it into TXT.
-# Future last-row-left/last-row-center variants need new native commands and an
-# explicit compatibility mapping to the three main AlbumEasy modes; not implemented.
+# How stamps are arranged across each row in Native PDF:
+# - "center" (recommended default): evenly balances stamps and outer margins across the page.
+# - "left" / "right": aligns the row to the left or right page margin with fixed spacing.
+# - "justified": stretches spacing so the first and last stamps align with the outer margins.
+# Single-stamp rows are always centered in both "center" and "justified" modes.
 alignment = "center"
 
-# Native stamp text layout; this table is NOT an AlbumEasy command section.
-# Template comments are also field help in the existing configuration UI.
+# Controls how Native PDF wraps, spaces, and pads stamp headings and captions around each stamp box.
 [native_pdf.stamp_text]
-# Opt in to the measured stamp-text proof/layout policy below.
-# CURRENT SCOPE: native text-layout proofs only; the production album generator
-# and legacy AlbumEasy renderer do not use this table yet. No backend is switched.
-# false leaves this policy inactive; all supplied fields are still validated.
-# Older configs may omit this entire table. If present, supply every field.
+# Enable custom Native PDF stamp text wrapping and spacing controls (true/false).
 enabled = false
-# Choose exactly "wrap_to_frame" or "expand_footprint".
-# wrap_to_frame: wrap headings/captions to the MOUNTING FRAME width, not the
-# picture width. Preserve explicit newlines; normalize repeated spaces while
-# wrapping; split overlong words at character boundaries. Never reduce font size.
-# A glyph wider than the frame is an error. Reserve all resulting text height.
-# This is the compatibility-oriented choice, NOT certified AlbumEasy parity:
-# line wrapping/fonts/row positions must still be compared with AlbumEasy.
-# expand_footprint: preserve explicit newlines; wrap lines that exceed the
-# expanded_width_limit/expanded_width_value cap specified below.
-# The item width is max(frame width, widest heading/caption) plus horizontal
-# padding on BOTH sides. Long text may move this item or following items to
-# another row. Its measured text height is ALSO reserved, with vertical padding.
-# This native enhancement may change row/page breaks compared with AlbumEasy.
-# BOTH modes leave physical perforation-tip size, mounting frame and image
-# scale unchanged. A footprint is reserved layout space, NOT a larger stamp.
-# TXT EXPORT CONTRACT: never write this setting as an AlbumEasy command.
-# Keep actual text. Any export adaptation must be explicit in TXT comments
-# and compatibility findings; native settings remain saved in TOML.
-# Existing production TXT export is unchanged and does not apply this policy.
+# How wide stamp headings and captions may wrap:
+# - "wrap_to_frame": keeps text wrapped neatly to the width of the stamp's mounting box.
+# - "expand_footprint": lets wider captions extend cleanly beyond the frame up to the limit below,
+#   automatically reserving space so neighboring stamps never overlap.
 width_policy = "wrap_to_frame"
-# Expanded-mode text width cap: choose exactly "percent" or "mm".
-# percent uses the MOUNTING FRAME width, including mounting clearance:
-# expanded_width_value = 120 means up to 20% wider than the frame.
-# mm uses an absolute text width: expanded_width_value = 30 means 30 mm.
-# The cap is a maximum, NOT a forced width; shorter text keeps a smaller footprint.
-# It applies BEFORE horizontal footprint padding; that padding is added outside.
-# Lines longer than the cap wrap without reducing font size; explicit newlines
-# and blank lines remain. Overlong words split at character boundaries.
-# No fixed line-count limit: reserve ALL measured lines and their full height.
-# The single-page proof still errors if the total footprint cannot fit; it
-# never truncates text, silently caps line count, or automatically paginates.
-# wrap_to_frame ignores this cap and wraps to frame width instead, but both
-# cap settings must still be syntactically valid even when inactive/disabled.
-# This is native-only; do not emit these keys as AlbumEasy commands.
+# Unit used for the expanded text width limit when width_policy = "expand_footprint":
+# - "percent": percentage of the stamp box width (for example 120 = up to 20% wider than the box).
+# - "mm": fixed maximum text width in millimetres (for example 35.0 mm).
 expanded_width_limit = "percent"
-# Value for expanded_width_limit: finite percent >= 100, or finite positive mm.
-# 120 percent on a 28 mm frame => 33.6 mm text cap; with 2 mm padding per
-# side, the complete footprint is at most 37.6 mm wide (not a larger frame).
-# 30 mm on that frame => up to 34 mm footprint with the same padding.
-# In expanded mode an mm cap BELOW an item's mounting-frame width is an error,
-# even if that item has no text. Raise the cap or choose percent for mixed sizes.
-# Changing this value may wrap more lines, increase height and change row breaks.
-# Physical stamp size, mounting frame and font size remain unchanged.
+# Maximum text width value for expand_footprint mode (percent >= 100, or positive mm).
+# Shorter captions stay compact; physical stamp box and image size never change.
 expanded_width_value = 120.0
-# Extra reserved space PER SIDE, outside the union of frame and text, in mm.
-# Total item width = max(frame width, measured text width) + 2 * this value.
-# In wrap_to_frame mode the wrap limit remains frame width; this padding does
-# NOT narrow the text area, enlarge the mounting frame, or alter page margins.
-# Horizontal row spacing is additional, between complete item footprints.
-# Example: 28 mm frame, 40 mm text, padding 2 => 44 mm expand-mode footprint.
-# Finite nonnegative mm; 0 means no extra horizontal footprint padding.
+# Extra horizontal breathing room (mm) added on each side of the stamp and its text footprint.
 horizontal_padding_mm = 0.0
-# Extra reserved space PER EDGE above/below the complete frame/text union.
-# Total height = frame height + heading height/gap (if present) + caption
-# height/gap (if present) + 2 * this value. Multiline height uses font metrics
-# and line spacing, not just the font size. Applies to BOTH width policies.
-# This is NOT physical mounting clearance and does not change the page margin.
-# Vertical row spacing is additional, below the tallest complete item footprint.
-# Finite nonnegative mm; 0 means no extra vertical footprint padding.
+# Extra vertical breathing room (mm) added above and below the stamp, heading, and caption block.
 vertical_padding_mm = 0.0
-# Distance in mm from frame top to heading bottom, and frame bottom to caption
-# top. Add one gap for each text block present; absent text adds no gap.
-# Separate from mounting clearance, footprint padding and inter-row spacing.
-# Example: 31 mm frame + 5 mm heading + 3 mm gap + 8 mm caption + 3 mm gap
-# + 1 mm vertical padding at each edge => 52 mm total item height.
-# Text/frame overflow is an explicit error in the single-page proof; automatic
-# pagination and production text-aware row integration are not implemented yet.
-# Finite nonnegative mm. A zero gap permits touching, not overlapping.
+# Gap (mm) between the stamp box edge and its heading above or caption below (default: 3.0 mm).
 text_gap_mm = 3.0
 
-# Native-only side labels beside stamp frames; these settings are used only by
-# NATIVE_STAMP_IMAGE_SIDE_LABEL and are not AlbumEasy TXT settings.
-# TOML values are defaults; per-item size, width, and line overrides are supported.
-# Stamp/frame physical sizes remain unchanged; wider/taller wrapped label
-# footprints reposition neighboring stamps and rows. Page-boundary conflicts fail.
+# Native PDF side labels printed beside individual stamp frames (left or right of the stamp box).
+# These defaults apply whenever a stamp uses per-stamp side labels unless overridden on that stamp.
+# Stamp frame sizes stay unchanged; wide side labels automatically reserve room so neighboring stamps do not overlap.
 [native_pdf.stamp_image_side_labels]
-# Default font size in points; per-item command sizes override this value.
+# Default font size for side labels beside stamp frames, in points (e.g. 3.5 or 5.0).
 font_size_pt = 3.5
-# Default maximum width of each wrapped side label, in mm.
+# Default maximum width for wrapped side-label text, in mm.
 wrap_width_mm = 20.0
-# Allowed lower/upper wrap width for per-item overrides, in mm.
+# Smallest wrap width allowed when a single stamp overrides side-label width, in mm.
 minimum_wrap_width_mm = 5.0
+# Largest wrap width allowed when a single stamp overrides side-label width, in mm.
 maximum_wrap_width_mm = 40.0
-# Default maximum wrapped lines per side label.
+# Default maximum number of wrapped lines for each side label.
 max_lines = 4
-# Allowed lower/upper maximum-line count for per-item overrides.
+# Minimum allowed line-count override on an individual stamp.
 minimum_max_lines = 1
+# Maximum allowed line-count override on an individual stamp.
 maximum_max_lines = 8
 
 ###################################

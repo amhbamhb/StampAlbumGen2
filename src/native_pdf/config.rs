@@ -483,6 +483,26 @@ impl NativePdfConfig {
                 }
                 None => None,
             };
+            let native_footer_number_position = match settings.remove("position") {
+                Some(Value::String(value)) => {
+                    let trimmed = value.trim();
+                    if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(TextPosition::parse_for(
+                            trimmed,
+                            "native_pdf.footer_number.position",
+                        )?)
+                    }
+                }
+                Some(_) => {
+                    return Err(
+                        "Missing or invalid native_pdf.footer_number.position; expected a string"
+                            .into(),
+                    );
+                }
+                None => None,
+            };
             if scope == NativePageNumberingScope::Section && !opt_in {
                 return Err(
                     "native_pdf.footer_number.enabled must be true when scope is `section`".into(),
@@ -525,10 +545,11 @@ impl NativePdfConfig {
             });
             let font = string(&mut root, "album_pages_footer_number_font", "")?;
             let size = number(&mut root, "album_pages_footer_number_size", "", "points")?;
-            let position = TextPosition::parse_for(
+            let fallback_position = TextPosition::parse_for(
                 &string(&mut root, "album_pages_footer_number_position", "")?,
                 "album_pages_footer_number_position",
             )?;
+            let position = native_footer_number_position.unwrap_or(fallback_position);
             let start = match root.remove("album_pages_footer_number_start") {
                     Some(Value::Integer(value)) => i32::try_from(value)
                         .map_err(|_| "album_pages_footer_number_start must be a signed 32-bit integer")?,
@@ -588,8 +609,28 @@ impl NativePdfConfig {
             {
                 overridden_keys.push("color_album_header".into());
             }
-            let position =
+            let native_header_position = match settings.remove("position") {
+                Some(Value::String(value)) => {
+                    let trimmed = value.trim();
+                    if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(HeaderPosition::parse_for(
+                            trimmed,
+                            "native_pdf.header.position",
+                        )?)
+                    }
+                }
+                Some(_) => {
+                    return Err(
+                        "Missing or invalid native_pdf.header.position; expected a string".into(),
+                    );
+                }
+                None => None,
+            };
+            let fallback_position =
                 HeaderPosition::parse(&string(&mut root, "album_pages_header_position", "")?)?;
+            let position = native_header_position.unwrap_or(fallback_position);
             let colour = NamedColour::parse(&string(&mut root, "color_album_header", "")?)
                 .map_err(|error| format!("color_album_header: {error}"))?;
             let prefix = "native_pdf.header.";

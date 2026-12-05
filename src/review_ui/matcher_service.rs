@@ -38,179 +38,252 @@ pub(super) fn mark_colnect_candidate_processed(
     )
 }
 
+fn table_exists(conn: &Connection, table: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
+        params![table],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
+fn optional_stamps_text_expr(conn: &Connection, col: &str) -> String {
+    if crate::db_utils::migrations::table_has_column(conn, "stamps", col) {
+        format!("COALESCE(stamps.\"{col}\", '')")
+    } else {
+        "''".to_string()
+    }
+}
+
+fn format_stamp_issued_on(
+    colnect_issued_on: &str,
+    year: i32,
+    month: &str,
+    month_num: i32,
+    day: &str,
+) -> String {
+    let linked = colnect_issued_on.trim();
+    if !linked.is_empty() {
+        return linked.to_string();
+    }
+    if year <= 0 {
+        return String::new();
+    }
+    let day_trimmed = day.trim();
+    if (1..=12).contains(&month_num) {
+        if let Ok(day_num) = day_trimmed.parse::<u32>()
+            && (1..=31).contains(&day_num)
+        {
+            return format!("{year:04}-{month_num:02}-{day_num:02}");
+        }
+        return format!("{year:04}-{month_num:02}");
+    }
+    let month_trimmed = month.trim();
+    if !month_trimmed.is_empty() {
+        if !day_trimmed.is_empty() {
+            return format!("{month_trimmed} {day_trimmed}, {year}");
+        }
+        return format!("{month_trimmed} {year}");
+    }
+    year.to_string()
+}
+
+fn left_stamps_select_columns(conn: &Connection) -> String {
+    let style_expr = optional_stamps_text_expr(conn, "native_style_json");
+    let country_expr = optional_stamps_text_expr(conn, "country");
+    let month_expr = optional_stamps_text_expr(conn, "month");
+    let type_expr = optional_stamps_text_expr(conn, "type");
+    let denomination_expr = optional_stamps_text_expr(conn, "denomination");
+    let color_expr = optional_stamps_text_expr(conn, "color");
+    let stamps_issued_expr = optional_stamps_text_expr(conn, "stamps_issued");
+    let currency_expr = optional_stamps_text_expr(conn, "currency");
+    let has_colnect_stamps = table_exists(conn, "colnect_stamps");
+    let linked_themes_expr = if has_colnect_stamps
+        && crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "themes")
+    {
+        "COALESCE((SELECT c.themes FROM colnect_stamps c WHERE TRIM(COALESCE(c.colnect_id, '')) != '' AND TRIM(COALESCE(c.colnect_id, '')) = TRIM(COALESCE(stamps.colnect_id, '')) LIMIT 1), '')"
+    } else {
+        "''"
+    };
+    let linked_issued_on_expr = if has_colnect_stamps
+        && crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "issued_on")
+    {
+        "COALESCE((SELECT c.issued_on FROM colnect_stamps c WHERE TRIM(COALESCE(c.colnect_id, '')) != '' AND TRIM(COALESCE(c.colnect_id, '')) = TRIM(COALESCE(stamps.colnect_id, '')) LIMIT 1), '')"
+    } else {
+        "''"
+    };
+
+    format!(
+        "rowid,
+                COALESCE(sg_number, ''),
+                COALESCE(catalog_code, ''),
+                COALESCE(year, 0),
+                COALESCE(month_num, 0),
+                COALESCE(day, ''),
+                COALESCE(series, ''),
+                COALESCE(image_path, ''),
+                COALESCE(stampworld_image_url, ''),
+                COALESCE(description, ''),
+                COALESCE(watermark, ''),
+                COALESCE(design, ''),
+                COALESCE(engraving, ''),
+                COALESCE(perforation, ''),
+                COALESCE(context, ''),
+                COALESCE(colnect_page_url, ''),
+                COALESCE(colnect_image_url, ''),
+                COALESCE(colnect_id, ''),
+                COALESCE(colnect_name, ''),
+                COALESCE(colnect_catalog_codes, ''),
+                COALESCE(colnect_country, ''),
+                COALESCE(colnect_width, ''),
+                COALESCE(colnect_height, ''),
+                COALESCE(colnect_format, ''),
+                COALESCE(colnect_emission, ''),
+                COALESCE(colnect_printing, ''),
+                COALESCE(colnect_paper, ''),
+                COALESCE(colnect_gum, ''),
+                COALESCE(colnect_ord_mi, ''),
+                COALESCE(colnect_ord_sn, ''),
+                COALESCE(colnect_ord_yt, ''),
+                COALESCE(colnect_face_value, ''),
+                COALESCE(colnect_currency, ''),
+                COALESCE(colnect_ord_sg, ''),
+                COALESCE(colnect_expiry_date, ''),
+                COALESCE(colnect_print_run, ''),
+                COALESCE(colnect_colors, ''),
+                COALESCE(colnect_parent_item, ''),
+                COALESCE(colnect_variant, ''),
+                COALESCE(colnect_overprint_variant, ''),
+                COALESCE(colnect_score, ''),
+                COALESCE(colnect_accuracy, ''),
+                COALESCE(colnect_list, ''),
+                COALESCE(colnect_quantity, ''),
+                COALESCE(colnect_condition, ''),
+                COALESCE(colnect_public_note, ''),
+                COALESCE(colnect_private_note, ''),
+                {style_expr},
+                {country_expr},
+                {month_expr},
+                {type_expr},
+                {denomination_expr},
+                {color_expr},
+                {stamps_issued_expr},
+                {currency_expr},
+                {linked_themes_expr},
+                {linked_issued_on_expr}"
+    )
+}
+
+fn row_to_left_stamp(
+    row: &rusqlite::Row<'_>,
+    db_path: &str,
+    album_name: &str,
+) -> rusqlite::Result<LeftStamp> {
+    let rowid: i64 = row.get(0)?;
+    let year: i32 = row.get(3)?;
+    let month_num: i32 = row.get(4)?;
+    let day: String = row.get(5)?;
+    let rel_image: String = row.get(7)?;
+    let image_abs = resolve_image_abs(db_path, album_name, &rel_image);
+    let context: String = row.get(14)?;
+    let month: String = row.get(49)?;
+    let linked_themes: String = row.get(55)?;
+    let linked_issued_on: String = row.get(56)?;
+    let themes = if !linked_themes.trim().is_empty() {
+        linked_themes
+    } else {
+        context.clone()
+    };
+    let issued_on = format_stamp_issued_on(&linked_issued_on, year, &month, month_num, &day);
+
+    debug!(
+        "load_left_stamps: rowid={} rel_image='{}' resolved_abs='{}'",
+        rowid, rel_image, image_abs
+    );
+
+    Ok(LeftStamp {
+        rowid,
+        sg_number: row.get(1)?,
+        catalog_code: row.get(2)?,
+        year,
+        month_num,
+        day,
+        series: row.get(6)?,
+        image_path: rel_image,
+        image_abs,
+        stampworld_image_url: row.get(8)?,
+        description: row.get(9)?,
+        watermark: row.get(10)?,
+        design: row.get(11)?,
+        engraving: row.get(12)?,
+        perforation: row.get(13)?,
+        context,
+        colnect_page_url: row.get(15)?,
+        colnect_image_url: row.get(16)?,
+        colnect_id: row.get(17)?,
+        colnect_name: row.get(18)?,
+        colnect_catalog_codes: row.get(19)?,
+        colnect_country: row.get(20)?,
+        colnect_width: row.get(21)?,
+        colnect_height: row.get(22)?,
+        colnect_format: row.get(23)?,
+        colnect_emission: row.get(24)?,
+        colnect_printing: row.get(25)?,
+        colnect_paper: row.get(26)?,
+        colnect_gum: row.get(27)?,
+        colnect_ord_mi: row.get(28)?,
+        colnect_ord_sn: row.get(29)?,
+        colnect_ord_yt: row.get(30)?,
+        colnect_face_value: row.get(31)?,
+        colnect_currency: row.get(32)?,
+        colnect_ord_sg: row.get(33)?,
+        colnect_expiry_date: row.get(34)?,
+        colnect_print_run: row.get(35)?,
+        colnect_colors: row.get(36)?,
+        colnect_parent_item: row.get(37)?,
+        colnect_variant: row.get(38)?,
+        colnect_overprint_variant: row.get(39)?,
+        colnect_score: row.get(40)?,
+        colnect_accuracy: row.get(41)?,
+        colnect_list: row.get(42)?,
+        colnect_quantity: row.get(43)?,
+        colnect_condition: row.get(44)?,
+        colnect_public_note: row.get(45)?,
+        colnect_private_note: row.get(46)?,
+        country: row.get(48)?,
+        issued_on,
+        themes,
+        stamp_type: row.get(50)?,
+        denomination: row.get(51)?,
+        stamp_color: row.get(52)?,
+        stamps_issued: row.get(53)?,
+        currency: row.get(54)?,
+        native_style_json: row.get(47)?,
+        all_db_fields: Vec::new(),
+    })
+}
+
 pub(super) fn load_left_stamps(
     conn: &Connection,
     db_path: &str,
     album_name: &str,
     include_imageless: bool,
 ) -> Result<Vec<LeftStamp>, Box<dyn std::error::Error>> {
+    let cols = left_stamps_select_columns(conn);
     let query = if include_imageless {
-        "SELECT rowid,
-                COALESCE(sg_number, ''),
-            COALESCE(catalog_code, ''),
-                COALESCE(year, 0),
-                COALESCE(month_num, 0),
-                COALESCE(day, ''),
-                COALESCE(series, ''),
-                COALESCE(image_path, ''),
-                COALESCE(stampworld_image_url, ''),
-                COALESCE(description, ''),
-                COALESCE(watermark, ''),
-                COALESCE(design, ''),
-                COALESCE(engraving, ''),
-                COALESCE(perforation, ''),
-            COALESCE(context, ''),
-            COALESCE(colnect_page_url, ''),
-            COALESCE(colnect_image_url, ''),
-            COALESCE(colnect_id, ''),
-            COALESCE(colnect_name, ''),
-            COALESCE(colnect_catalog_codes, ''),
-            COALESCE(colnect_country, ''),
-            COALESCE(colnect_width, ''),
-            COALESCE(colnect_height, ''),
-            COALESCE(colnect_format, ''),
-            COALESCE(colnect_emission, ''),
-            COALESCE(colnect_printing, ''),
-            COALESCE(colnect_paper, ''),
-            COALESCE(colnect_gum, ''),
-            COALESCE(colnect_ord_mi, ''),
-            COALESCE(colnect_ord_sn, ''),
-            COALESCE(colnect_ord_yt, ''),
-            COALESCE(colnect_face_value, ''),
-            COALESCE(colnect_currency, ''),
-            COALESCE(colnect_ord_sg, ''),
-            COALESCE(colnect_expiry_date, ''),
-            COALESCE(colnect_print_run, ''),
-            COALESCE(colnect_colors, ''),
-            COALESCE(colnect_parent_item, ''),
-            COALESCE(colnect_variant, ''),
-            COALESCE(colnect_overprint_variant, ''),
-            COALESCE(colnect_score, ''),
-            COALESCE(colnect_accuracy, ''),
-            COALESCE(colnect_list, ''),
-            COALESCE(colnect_quantity, ''),
-            COALESCE(colnect_condition, ''),
-            COALESCE(colnect_public_note, ''),
-            COALESCE(colnect_private_note, '')
-         FROM stamps
-         ORDER BY year, sg_number"
+        format!("SELECT {cols} FROM stamps ORDER BY year, sg_number")
     } else {
-        "SELECT rowid,
-                COALESCE(sg_number, ''),
-            COALESCE(catalog_code, ''),
-                COALESCE(year, 0),
-                COALESCE(month_num, 0),
-                COALESCE(day, ''),
-                COALESCE(series, ''),
-                COALESCE(image_path, ''),
-                COALESCE(stampworld_image_url, ''),
-                COALESCE(description, ''),
-                COALESCE(watermark, ''),
-                COALESCE(design, ''),
-                COALESCE(engraving, ''),
-                COALESCE(perforation, ''),
-            COALESCE(context, ''),
-            COALESCE(colnect_page_url, ''),
-            COALESCE(colnect_image_url, ''),
-            COALESCE(colnect_id, ''),
-            COALESCE(colnect_name, ''),
-            COALESCE(colnect_catalog_codes, ''),
-            COALESCE(colnect_country, ''),
-            COALESCE(colnect_width, ''),
-            COALESCE(colnect_height, ''),
-            COALESCE(colnect_format, ''),
-            COALESCE(colnect_emission, ''),
-            COALESCE(colnect_printing, ''),
-            COALESCE(colnect_paper, ''),
-            COALESCE(colnect_gum, ''),
-            COALESCE(colnect_ord_mi, ''),
-            COALESCE(colnect_ord_sn, ''),
-            COALESCE(colnect_ord_yt, ''),
-            COALESCE(colnect_face_value, ''),
-            COALESCE(colnect_currency, ''),
-            COALESCE(colnect_ord_sg, ''),
-            COALESCE(colnect_expiry_date, ''),
-            COALESCE(colnect_print_run, ''),
-            COALESCE(colnect_colors, ''),
-            COALESCE(colnect_parent_item, ''),
-            COALESCE(colnect_variant, ''),
-            COALESCE(colnect_overprint_variant, ''),
-            COALESCE(colnect_score, ''),
-            COALESCE(colnect_accuracy, ''),
-            COALESCE(colnect_list, ''),
-            COALESCE(colnect_quantity, ''),
-            COALESCE(colnect_condition, ''),
-            COALESCE(colnect_public_note, ''),
-            COALESCE(colnect_private_note, '')
-         FROM stamps
-         WHERE TRIM(COALESCE(image_path, '')) != ''
-           AND LOWER(COALESCE(image_path, '')) NOT LIKE 'images/no_image%'
-         ORDER BY year, sg_number"
+        format!(
+            "SELECT {cols}
+             FROM stamps
+             WHERE TRIM(COALESCE(image_path, '')) != ''
+               AND LOWER(COALESCE(image_path, '')) NOT LIKE 'images/no_image%'
+             ORDER BY year, sg_number"
+        )
     };
-    let mut stmt = conn.prepare(query)?;
+    let mut stmt = conn.prepare(&query)?;
 
-    let rows = stmt.query_map([], |row| {
-        let rel_image = row.get::<_, String>(7)?;
-        let image_abs = resolve_image_abs(db_path, album_name, &rel_image);
-        // Log for debugging: capture rowid, rel image path, resolved absolute path and existence
-        debug!(
-            "load_left_stamps: rowid={} rel_image='{}' resolved_abs='{}'",
-            row.get::<_, i64>(0)?,
-            rel_image,
-            image_abs
-        );
-        Ok(LeftStamp {
-            rowid: row.get(0)?,
-            sg_number: row.get(1)?,
-            catalog_code: row.get(2)?,
-            year: row.get(3)?,
-            month_num: row.get(4)?,
-            day: row.get(5)?,
-            series: row.get(6)?,
-            image_path: rel_image.clone(),
-            image_abs,
-            stampworld_image_url: row.get(8)?,
-            description: row.get(9)?,
-            watermark: row.get(10)?,
-            design: row.get(11)?,
-            engraving: row.get(12)?,
-            perforation: row.get(13)?,
-            context: row.get(14)?,
-            colnect_page_url: row.get(15)?,
-            colnect_image_url: row.get(16)?,
-            colnect_id: row.get(17)?,
-            colnect_name: row.get(18)?,
-            colnect_catalog_codes: row.get(19)?,
-            colnect_country: row.get(20)?,
-            colnect_width: row.get(21)?,
-            colnect_height: row.get(22)?,
-            colnect_format: row.get(23)?,
-            colnect_emission: row.get(24)?,
-            colnect_printing: row.get(25)?,
-            colnect_paper: row.get(26)?,
-            colnect_gum: row.get(27)?,
-            colnect_ord_mi: row.get(28)?,
-            colnect_ord_sn: row.get(29)?,
-            colnect_ord_yt: row.get(30)?,
-            colnect_face_value: row.get(31)?,
-            colnect_currency: row.get(32)?,
-            colnect_ord_sg: row.get(33)?,
-            colnect_expiry_date: row.get(34)?,
-            colnect_print_run: row.get(35)?,
-            colnect_colors: row.get(36)?,
-            colnect_parent_item: row.get(37)?,
-            colnect_variant: row.get(38)?,
-            colnect_overprint_variant: row.get(39)?,
-            colnect_score: row.get(40)?,
-            colnect_accuracy: row.get(41)?,
-            colnect_list: row.get(42)?,
-            colnect_quantity: row.get(43)?,
-            colnect_condition: row.get(44)?,
-            colnect_public_note: row.get(45)?,
-            colnect_private_note: row.get(46)?,
-            all_db_fields: Vec::new(),
-        })
-    })?;
+    let rows = stmt.query_map([], |row| row_to_left_stamp(row, db_path, album_name))?;
 
     let mut out = Vec::new();
     for r in rows {
@@ -298,7 +371,8 @@ pub(super) fn load_right_candidates(
                       AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
                       AND TRIM(COALESCE(s.image_path, '')) != ''
                     LIMIT 1
-                 ), '')
+                 ), ''),
+                COALESCE(c.issued_on, '')
          FROM colnect_stamps c
          WHERE COALESCE(c.is_deleted, 0) = 0
                      AND COALESCE(c.is_processed, 0) = 0
@@ -321,6 +395,7 @@ pub(super) fn load_right_candidates(
         let image_path = row.get::<_, String>(40)?;
 
         let colnect_id = row.get::<_, String>(0)?;
+        let themes: String = row.get(11)?;
 
         Ok(RightCandidate {
             colnect_id: colnect_id.clone(),
@@ -337,7 +412,7 @@ pub(super) fn load_right_candidates(
             design: row.get(8)?,
             engraving: row.get(9)?,
             perforation: row.get(10)?,
-            context: row.get(11)?,
+            context: themes.clone(),
             catalog_codes_text: row.get(12)?,
             country: row.get(13)?,
             width: row.get(14)?,
@@ -366,6 +441,8 @@ pub(super) fn load_right_candidates(
             condition: row.get(37)?,
             public_note: row.get(38)?,
             private_note: row.get(39)?,
+            issued_on: row.get(41)?,
+            themes,
             catalog_code_pairs: code_map.get(&colnect_id).cloned().unwrap_or_default(),
         })
     })?;
@@ -435,21 +512,28 @@ pub(super) fn apply_matches(
             });
         let selected_width = m.width.as_deref().unwrap_or(c.width.as_str());
         let selected_height = m.height.as_deref().unwrap_or(c.height.as_str());
+        let match_uuid = uuid::Uuid::new_v4().to_string();
+        let candidate_themes = if !c.themes.trim().is_empty() {
+            c.themes.clone()
+        } else {
+            c.context.clone()
+        };
 
         let res = conn.execute(
             "UPDATE stamps
              SET sg_number = CASE WHEN ?1 = 1 AND TRIM(?2) != '' THEN ?2 ELSE sg_number END,
                  catalog_code = CASE WHEN ?1 = 1 AND TRIM(?2) != '' THEN ?3 ELSE catalog_code END,
+                      year = CASE WHEN COALESCE(year, 0) = 0 AND ?55 > 0 THEN ?55 ELSE year END,
                       series = CASE WHEN ?4 = 1 AND ?5 != '' THEN ?5 ELSE series END,
                  uniq_key = lower(coalesce(country,'')) || '|' ||
                                      CASE WHEN ?4 = 1 AND ?5 != '' THEN ?5 ELSE coalesce(series,'') END || '|' ||
-                            CASE WHEN ?1 = 1 AND TRIM(?2) != '' THEN ?2 ELSE coalesce(sg_number,'') END,
+                            CASE WHEN ?1 = 1 AND TRIM(?2) != '' THEN ?2 ELSE coalesce(sg_number,'') END || '|' || ?54,
                       description = CASE WHEN ?6 = 1 AND ?7 != '' THEN ?7 ELSE description END,
                       watermark = CASE WHEN ?8 = 1 AND ?9 != '' THEN ?9 ELSE watermark END,
                       design = CASE WHEN ?10 = 1 AND ?11 != '' THEN ?11 ELSE design END,
                       engraving = CASE WHEN ?12 = 1 AND ?13 != '' THEN ?13 ELSE engraving END,
                       perforation = CASE WHEN ?14 = 1 AND ?15 != '' THEN ?15 ELSE perforation END,
-                      context = CASE WHEN ?16 = 1 AND ?17 != '' THEN ?17 ELSE context END,
+                      context = CASE WHEN (?16 = 1 OR (?22 = 1 AND TRIM(COALESCE(context, '')) = '')) AND ?17 != '' THEN ?17 ELSE context END,
                       colnect_page_url = CASE WHEN ?18 = 1 AND ?19 != '' THEN ?19 ELSE colnect_page_url END,
                       original_image_url = CASE WHEN ?18 = 1 AND ?19 != '' THEN ?19 ELSE original_image_url END,
                       colnect_image_url = CASE WHEN ?20 = 1 AND ?21 != '' THEN ?21 ELSE colnect_image_url END,
@@ -505,7 +589,7 @@ pub(super) fn apply_matches(
                 if fields.update_perforation { 1 } else { 0 },
                 c.perforation,
                 if fields.update_context { 1 } else { 0 },
-                c.context,
+                candidate_themes,
                 if fields.update_colnect_links { 1 } else { 0 },
                 c.page_url,
                 if fields.update_colnect_image_url { 1 } else { 0 },
@@ -542,6 +626,8 @@ pub(super) fn apply_matches(
                 c.public_note,
                 c.private_note,
                 m.left_rowid,
+                match_uuid,
+                c.year,
             ],
         );
 
@@ -585,117 +671,18 @@ pub(super) fn load_left_stamp_by_rowid(
     album_name: &str,
     rowid: i64,
 ) -> Result<Option<LeftStamp>, Box<dyn std::error::Error>> {
-    let mut stmt = conn.prepare(
-        "SELECT rowid,
-                COALESCE(sg_number, ''),
-            COALESCE(catalog_code, ''),
-                COALESCE(year, 0),
-                COALESCE(month_num, 0),
-                COALESCE(day, ''),
-                COALESCE(series, ''),
-                COALESCE(image_path, ''),
-                COALESCE(stampworld_image_url, ''),
-                COALESCE(description, ''),
-                COALESCE(watermark, ''),
-                COALESCE(design, ''),
-                COALESCE(engraving, ''),
-                COALESCE(perforation, ''),
-                COALESCE(context, ''),
-                  COALESCE(colnect_page_url, ''),
-                  COALESCE(colnect_image_url, ''),
-                COALESCE(colnect_id, ''),
-                COALESCE(colnect_name, ''),
-                COALESCE(colnect_catalog_codes, ''),
-                COALESCE(colnect_country, ''),
-                  COALESCE(colnect_width, ''),
-                  COALESCE(colnect_height, ''),
-                  COALESCE(colnect_format, ''),
-                  COALESCE(colnect_emission, ''),
-                  COALESCE(colnect_printing, ''),
-                  COALESCE(colnect_paper, ''),
-                  COALESCE(colnect_gum, ''),
-                  COALESCE(colnect_ord_mi, ''),
-                  COALESCE(colnect_ord_sn, ''),
-                  COALESCE(colnect_ord_yt, ''),
-                COALESCE(colnect_face_value, ''),
-                COALESCE(colnect_currency, ''),
-                COALESCE(colnect_ord_sg, ''),
-                  COALESCE(colnect_expiry_date, ''),
-                COALESCE(colnect_print_run, ''),
-                  COALESCE(colnect_colors, ''),
-                  COALESCE(colnect_parent_item, ''),
-                  COALESCE(colnect_variant, ''),
-                  COALESCE(colnect_overprint_variant, ''),
-                  COALESCE(colnect_score, ''),
-                  COALESCE(colnect_accuracy, ''),
-                  COALESCE(colnect_list, ''),
-                  COALESCE(colnect_quantity, ''),
-                  COALESCE(colnect_condition, ''),
-                COALESCE(colnect_public_note, ''),
-                COALESCE(colnect_private_note, '')
-         FROM stamps
-         WHERE rowid = ?1
-         LIMIT 1",
-    )?;
+    let cols = left_stamps_select_columns(conn);
+    let by_rowid_sql = format!("SELECT {cols} FROM stamps WHERE rowid = ?1 LIMIT 1");
+    let mut stmt = conn.prepare(&by_rowid_sql)?;
 
     let mut rows = stmt.query(params![rowid])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
     };
 
-    let rel_image: String = row.get(7)?;
-    let resolved_rowid: i64 = row.get(0)?;
-    Ok(Some(LeftStamp {
-        rowid: resolved_rowid,
-        sg_number: row.get(1)?,
-        catalog_code: row.get(2)?,
-        year: row.get(3)?,
-        month_num: row.get(4)?,
-        day: row.get(5)?,
-        series: row.get(6)?,
-        image_path: rel_image.clone(),
-        image_abs: resolve_image_abs(db_path, album_name, &rel_image),
-        stampworld_image_url: row.get(8)?,
-        description: row.get(9)?,
-        watermark: row.get(10)?,
-        design: row.get(11)?,
-        engraving: row.get(12)?,
-        perforation: row.get(13)?,
-        context: row.get(14)?,
-        colnect_page_url: row.get(15)?,
-        colnect_image_url: row.get(16)?,
-        colnect_id: row.get(17)?,
-        colnect_name: row.get(18)?,
-        colnect_catalog_codes: row.get(19)?,
-        colnect_country: row.get(20)?,
-        colnect_width: row.get(21)?,
-        colnect_height: row.get(22)?,
-        colnect_format: row.get(23)?,
-        colnect_emission: row.get(24)?,
-        colnect_printing: row.get(25)?,
-        colnect_paper: row.get(26)?,
-        colnect_gum: row.get(27)?,
-        colnect_ord_mi: row.get(28)?,
-        colnect_ord_sn: row.get(29)?,
-        colnect_ord_yt: row.get(30)?,
-        colnect_face_value: row.get(31)?,
-        colnect_currency: row.get(32)?,
-        colnect_ord_sg: row.get(33)?,
-        colnect_expiry_date: row.get(34)?,
-        colnect_print_run: row.get(35)?,
-        colnect_colors: row.get(36)?,
-        colnect_parent_item: row.get(37)?,
-        colnect_variant: row.get(38)?,
-        colnect_overprint_variant: row.get(39)?,
-        colnect_score: row.get(40)?,
-        colnect_accuracy: row.get(41)?,
-        colnect_list: row.get(42)?,
-        colnect_quantity: row.get(43)?,
-        colnect_condition: row.get(44)?,
-        colnect_public_note: row.get(45)?,
-        colnect_private_note: row.get(46)?,
-        all_db_fields: load_stamp_all_fields(conn, resolved_rowid).unwrap_or_default(),
-    }))
+    let mut stamp = row_to_left_stamp(row, db_path, album_name)?;
+    stamp.all_db_fields = load_stamp_all_fields(conn, stamp.rowid).unwrap_or_default();
+    Ok(Some(stamp))
 }
 
 pub(super) fn load_right_candidate_by_colnect_id(
@@ -772,7 +759,8 @@ pub(super) fn load_right_candidate_by_colnect_id(
                       AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
                       AND TRIM(COALESCE(s.image_path, '')) != ''
                     LIMIT 1
-                ), '')
+                ), ''),
+                COALESCE(c.issued_on, '')
                  FROM colnect_stamps c
                  WHERE COALESCE(c.colnect_id, '') = ?1
                      AND COALESCE(c.is_deleted, 0) = 0
@@ -800,6 +788,7 @@ pub(super) fn load_right_candidate_by_colnect_id(
         }
     };
     let image_path: String = row.get(40)?;
+    let themes: String = row.get(11)?;
 
     Ok(Some(RightCandidate {
         colnect_id: row.get(0)?,
@@ -815,7 +804,7 @@ pub(super) fn load_right_candidate_by_colnect_id(
         design: row.get(8)?,
         engraving: row.get(9)?,
         perforation: row.get(10)?,
-        context: row.get(11)?,
+        context: themes.clone(),
         name: row.get(6)?,
         catalog_codes_text: row.get(12)?,
         country: row.get(13)?,
@@ -845,6 +834,8 @@ pub(super) fn load_right_candidate_by_colnect_id(
         condition: row.get(37)?,
         public_note: row.get(38)?,
         private_note: row.get(39)?,
+        issued_on: row.get(41)?,
+        themes,
         catalog_code_pairs: code_pairs,
     }))
 }
@@ -1264,6 +1255,7 @@ pub(super) fn save_left_stamp(
         req.colnect_height.trim().to_string()
     };
 
+    let edit_uuid = uuid::Uuid::new_v4().to_string();
     let update_res = conn.execute(
         "UPDATE stamps
          SET sg_number = ?1,
@@ -1309,7 +1301,7 @@ pub(super) fn save_left_stamp(
              colnect_condition = ?41,
              colnect_public_note = ?42,
              colnect_private_note = ?43,
-             uniq_key = lower(coalesce(country, '')) || '|' || ?4 || '|' || ?1
+             uniq_key = lower(coalesce(country, '')) || '|' || ?4 || '|' || ?1 || '|' || ?45
          WHERE rowid = ?44",
         params![
             req.sg_number.trim(),
@@ -1356,6 +1348,7 @@ pub(super) fn save_left_stamp(
             req.colnect_public_note.trim(),
             req.colnect_private_note.trim(),
             req.rowid,
+            edit_uuid,
         ],
     );
 
@@ -1777,3 +1770,118 @@ pub(super) fn undo_colnect_delete(
         restored_rows,
     }
 }
+
+pub(super) fn save_stamp_native_style(
+    conn: &Connection,
+    req: SaveStampStyleRequest,
+) -> SaveStampStyleResponse {
+    if !crate::db_utils::migrations::table_has_column(conn, "stamps", "native_style_json") {
+        return SaveStampStyleResponse {
+            ok: false,
+            message: "Your database needs a one-time optional update (with automatic backup & restore) before saving per-stamp Native PDF styles. Click 'Optional DB Update' to back up and update safely.".to_string(),
+            updated_count: 0,
+            native_style_json: String::new(),
+            affected_rowids: Vec::new(),
+            upgrade_required: true,
+        };
+    }
+    if let Err(err_msg) = req.style.validate() {
+        return SaveStampStyleResponse {
+            ok: false,
+            message: err_msg,
+            updated_count: 0,
+            native_style_json: String::new(),
+            affected_rowids: Vec::new(),
+            upgrade_required: false,
+        };
+    }
+    let json_str = req.style.to_json_string();
+    if req.apply_to_series {
+        let lookup: Result<(String, i64), _> = conn.query_row(
+            "SELECT COALESCE(series, ''), COALESCE(year, 0) FROM stamps WHERE rowid = ?1 LIMIT 1",
+            params![req.rowid],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        );
+        let (series, year) = match lookup {
+            Ok(v) => v,
+            Err(e) => {
+                return SaveStampStyleResponse {
+                    ok: false,
+                    message: format!("Stamp rowid={} not found: {}", req.rowid, e),
+                    updated_count: 0,
+                    native_style_json: String::new(),
+                    affected_rowids: Vec::new(),
+                    upgrade_required: false,
+                };
+            }
+        };
+        let affected_rowids: Vec<i64> = conn
+            .prepare("SELECT rowid FROM stamps WHERE COALESCE(series, '') = ?1 AND COALESCE(year, 0) = ?2")
+            .and_then(|mut stmt| {
+                let rows = stmt.query_map(params![series, year], |r| r.get::<_, i64>(0))?;
+                Ok(rows.flatten().collect())
+            })
+            .unwrap_or_else(|_| vec![req.rowid]);
+        match conn.execute(
+            "UPDATE stamps SET native_style_json = ?1 WHERE COALESCE(series, '') = ?2 AND COALESCE(year, 0) = ?3",
+            params![json_str, series, year],
+        ) {
+            Ok(updated) => SaveStampStyleResponse {
+                ok: true,
+                message: if json_str.is_empty() {
+                    format!("Cleared custom Native PDF style for {} stamp(s) in series.", updated)
+                } else {
+                    format!("Saved Native PDF style for {} stamp(s) in series.", updated)
+                },
+                updated_count: updated,
+                native_style_json: json_str,
+                affected_rowids,
+                upgrade_required: false,
+            },
+            Err(e) => SaveStampStyleResponse {
+                ok: false,
+                message: format!("Failed to save series style to SQLite DB: {}", e),
+                updated_count: 0,
+                native_style_json: String::new(),
+                affected_rowids: Vec::new(),
+                upgrade_required: false,
+            },
+        }
+    } else {
+        match conn.execute(
+            "UPDATE stamps SET native_style_json = ?1 WHERE rowid = ?2",
+            params![json_str, req.rowid],
+        ) {
+            Ok(updated) => SaveStampStyleResponse {
+                ok: true,
+                message: if json_str.is_empty() {
+                    format!(
+                        "Reset Native PDF style to album defaults for rowid={}.",
+                        req.rowid
+                    )
+                } else {
+                    format!(
+                        "Saved Native PDF style to SQLite DB for rowid={}.",
+                        req.rowid
+                    )
+                },
+                updated_count: updated,
+                native_style_json: json_str,
+                affected_rowids: vec![req.rowid],
+                upgrade_required: false,
+            },
+            Err(e) => SaveStampStyleResponse {
+                ok: false,
+                message: format!("Failed to save stamp style to SQLite DB: {}", e),
+                updated_count: 0,
+                native_style_json: String::new(),
+                affected_rowids: Vec::new(),
+                upgrade_required: false,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "matcher_service_tests.rs"]
+mod stamp_style_tests;

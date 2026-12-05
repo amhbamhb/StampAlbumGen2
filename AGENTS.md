@@ -237,7 +237,10 @@ Follow Conventional Commits based on the [Conventional Commit Messages Specifica
 - Local runtime config: `config.toml` (not committed; create from template).
 - Template: `config_template.toml`
 - Full reference: `config_full_example.toml`
-- When adding new config keys: update `config.rs`, the template, the full example, and document in `docs/guides/CONFIG_PARAMETERS_INVENTORY.md`.
+- **Config Values & Documentation Sync (MANDATORY)**: Whenever any configuration key, default value, section grouping, or collector-facing description is added or changed in the program:
+  1. Update `src/config.rs`, `config_template.toml` (with warm, collector-friendly wording), `config_full_example.toml`, and `docs/guides/CONFIG_PARAMETERS_INVENTORY.md`.
+  2. Update the Help Manual (`docs/manual/src/sections/02_setup_and_config.typ`) and rebuild both `docs/manual/StampAlbumGenerator2HelpManual.pdf` and the root `StampAlbumGenerator2HelpManual.pdf`.
+  3. Update the Website (`../StampAlbumGen2-website/docs/config_template.toml`, `static/pages/configuration-guide.html`, `static/pages/config-full-reference.html`, and `static/pages/review-workflow.html`) so all configuration fields and descriptions stay 100% in sync.
 - **CLI Options & Documentation Sync (MANDATORY)**: Whenever any CLI flag, argument, option, or help text in `src/cli.rs` changes:
   - You **must** regenerate `docs/CLI_USAGE.md` before committing or pushing:
     ```bash
@@ -265,7 +268,7 @@ Do **not** place new user-facing documentation in the repository root unless it 
 
 ### 9. Testing
 
-- All tests live in `tests/` and in inline `#[cfg(test)]` modules.
+- **Separate Test Files (MANDATORY)**: Keep unit tests in dedicated separate files rather than inline inside production `.rs` files whenever possible (and **never** place test blocks in the middle or top of a source file). Wire unit test files at the **very bottom** of their parent module using `#[cfg(test)] mod tests;` (for `<dir>/mod.rs` or modules with a sibling directory `<module>/tests.rs`) or `#[cfg(test)] #[path = "<name>_tests.rs"] mod tests;` (for regular `<name>.rs` files). Integration tests live in `tests/`.
 - Write unit tests for new parsers and functions.
 - Do not remove or edit existing tests unless directly caused by your change.
 - Historical/manual test outputs go in `docs/testing/`.

@@ -478,55 +478,60 @@ fn build_stamp_text(
         lines.join("\\n")
     };
 
-    // Wrap a metadata field while keeping `Label: value` together.
-    // If value is empty, drop the field entirely.
-    let wrap_label_value = |s: &str, max_chars: usize| -> Option<String> {
-        let trimmed = s.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
+    enum ColnectPart {
+        Labeled(&'static str, String),
+        Prose(String),
+    }
 
-        if let Some((label, value_raw)) = trimmed.split_once(':') {
-            let value = value_raw.trim();
-            if value.is_empty() {
-                return None;
-            }
+    // Wrap a labeled metadata field while keeping `Label: value` together.
+    // Unlabeled prose descriptions (which may themselves contain colons such as
+    // `two plates: Plate 3`) are wrapped directly as prose so the first line
+    // is never treated as a non-wrapping label prefix.
+    let wrap_colnect_part = |part: &ColnectPart, max_chars: usize| -> Option<String> {
+        match part {
+            ColnectPart::Labeled(label, value_raw) => {
+                let value = value_raw.trim();
+                if value.is_empty() {
+                    return None;
+                }
+                let value_words: Vec<&str> = value.split_whitespace().collect();
+                if value_words.is_empty() {
+                    return None;
+                }
 
-            let label = label.trim();
-            let value_words: Vec<&str> = value.split_whitespace().collect();
-            if value_words.is_empty() {
-                return None;
-            }
-
-            let mut lines: Vec<String> = Vec::new();
-            // Keep at least two value words on the label line when available
-            // so fields like `Designers: Otto Treumann` do not fragment.
-            let first_take = value_words.len().min(2);
-            let mut current = format!("{}: {}", label, value_words[..first_take].join(" "));
-            for word in value_words.iter().skip(first_take) {
-                // Soft overflow tolerance reduces orphan single-word lines.
-                let soft_limit = max_chars + 10;
-                if current.len() + 1 + word.len() <= soft_limit {
-                    current.push(' ');
-                    current.push_str(word);
-                } else {
+                let mut lines: Vec<String> = Vec::new();
+                // Keep at least two value words on the label line when available
+                // so fields like `Designers: Otto Treumann` do not fragment.
+                let first_take = value_words.len().min(2);
+                let mut current = format!("{}: {}", label, value_words[..first_take].join(" "));
+                for word in value_words.iter().skip(first_take) {
+                    // Soft overflow tolerance reduces orphan single-word lines.
+                    let soft_limit = max_chars + 10;
+                    if current.len() + 1 + word.len() <= soft_limit {
+                        current.push(' ');
+                        current.push_str(word);
+                    } else {
+                        lines.push(current);
+                        current = (*word).to_string();
+                    }
+                }
+                if !current.is_empty() {
                     lines.push(current);
-                    current = (*word).to_string();
+                }
+                Some(lines.join("\\n"))
+            }
+            ColnectPart::Prose(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let wrapped = wrap_description_words(trimmed, max_chars);
+                if wrapped.is_empty() {
+                    None
+                } else {
+                    Some(wrapped)
                 }
             }
-            if !current.is_empty() {
-                lines.push(current);
-            }
-            return Some(lines.join("\\n"));
-        }
-
-        // Unlabeled metadata entries are typically descriptions;
-        // keep phrase-level readability similar to other fields.
-        let wrapped = wrap_description_words(trimmed, max_chars);
-        if wrapped.is_empty() {
-            None
-        } else {
-            Some(wrapped)
         }
     };
 
@@ -536,7 +541,7 @@ fn build_stamp_text(
     let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
 
     // Build Colnect data based on layout mode and config
-    let mut colnect_parts = Vec::new();
+    let mut colnect_parts: Vec<ColnectPart> = Vec::new();
     let colnect_enabled = config.colnect_details_enabled();
     let enabled_fields = if colnect_enabled {
         config.effective_colnect_detail_field_set()
@@ -549,22 +554,22 @@ fn build_stamp_text(
         if enabled_fields.contains("name")
             && let Some(v) = stamp.attrs.get("colnect_name")
         {
-            colnect_parts.push(format!("Name: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Name", v.clone()));
         }
         if enabled_fields.contains("catalog_codes")
             && let Some(v) = stamp.attrs.get("colnect_catalog_codes")
         {
-            colnect_parts.push(format!("Catalog: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Catalog", v.clone()));
         }
         if enabled_fields.contains("country")
             && let Some(v) = stamp.attrs.get("colnect_country")
         {
-            colnect_parts.push(format!("Country: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Country", v.clone()));
         }
         if enabled_fields.contains("colnect_link")
             && let Some(v) = stamp.attrs.get("colnect_page_url")
         {
-            colnect_parts.push(format!("Colnect link: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Colnect link", v.clone()));
         }
         if enabled_fields.contains("description")
             && let Some(v) = stamp.attrs.get("colnect_description")
@@ -573,69 +578,69 @@ fn build_stamp_text(
             if !cleaned_colnect_desc.trim().is_empty()
                 && !is_effectively_duplicate_text(&raw_description, &cleaned_colnect_desc)
             {
-                colnect_parts.push(cleaned_colnect_desc);
+                colnect_parts.push(ColnectPart::Prose(cleaned_colnect_desc));
             }
         }
         if enabled_fields.contains("themes")
             && let Some(v) = stamp.attrs.get("colnect_themes")
         {
-            colnect_parts.push(format!("Themes: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Themes", v.clone()));
         }
         if (enabled_fields.contains("printing") || enabled_fields.contains("printing_type"))
             && let Some(v) = stamp.attrs.get("colnect_printing")
         {
-            colnect_parts.push(format!("Printing type: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Printing type", v.clone()));
         }
         if enabled_fields.contains("format")
             && let Some(v) = stamp.attrs.get("colnect_format")
         {
-            colnect_parts.push(format!("Format: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Format", v.clone()));
         }
         if enabled_fields.contains("emission")
             && let Some(v) = stamp.attrs.get("colnect_emission")
         {
-            colnect_parts.push(format!("Emission: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Emission", v.clone()));
         }
         if enabled_fields.contains("paper")
             && let Some(v) = stamp.attrs.get("colnect_paper")
         {
-            colnect_parts.push(format!("Paper: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Paper", v.clone()));
         }
         if enabled_fields.contains("gum")
             && let Some(v) = stamp.attrs.get("colnect_gum")
         {
-            colnect_parts.push(format!("Gum: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Gum", v.clone()));
         }
         if enabled_fields.contains("designers")
             && let Some(v) = stamp.attrs.get("colnect_designers")
         {
-            colnect_parts.push(format!("Designers: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Designers", v.clone()));
         }
         if enabled_fields.contains("printers")
             && let Some(v) = stamp.attrs.get("colnect_printers")
         {
-            colnect_parts.push(format!("Printers: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Printers", v.clone()));
         }
         if enabled_fields.contains("colors")
             && let Some(v) = stamp.attrs.get("colnect_colors")
         {
-            colnect_parts.push(format!("Colors: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Colors", v.clone()));
         }
         if enabled_fields.contains("watermark")
             && let Some(v) = stamp.attrs.get("colnect_watermark")
         {
-            colnect_parts.push(format!("Watermark: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Watermark", v.clone()));
         }
         // Perforation is shown in STAMP_HEADING; keep it out of stamp body text to avoid duplicate clutter.
         if enabled_fields.contains("issued_on")
             && let Some(v) = stamp.attrs.get("colnect_issued_on")
         {
-            colnect_parts.push(format!("Issued: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Issued", v.clone()));
         }
         if enabled_fields.contains("expiry_date")
             && let Some(v) = stamp.attrs.get("colnect_expiry_date")
         {
-            colnect_parts.push(format!("Expiry: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Expiry", v.clone()));
         }
         if enabled_fields.contains("size")
             && let (Some(w), Some(h)) = (
@@ -643,124 +648,121 @@ fn build_stamp_text(
                 stamp.attrs.get("colnect_height_mm"),
             )
         {
-            colnect_parts.push(format!("Size: {} x {} mm", w, h));
+            colnect_parts.push(ColnectPart::Labeled("Size", format!("{} x {} mm", w, h)));
         }
         if enabled_fields.contains("width")
             && let Some(v) = stamp.attrs.get("colnect_width_mm")
         {
-            colnect_parts.push(format!("Width: {} mm", v));
+            colnect_parts.push(ColnectPart::Labeled("Width", format!("{} mm", v)));
         }
         if enabled_fields.contains("height")
             && let Some(v) = stamp.attrs.get("colnect_height_mm")
         {
-            colnect_parts.push(format!("Height: {} mm", v));
+            colnect_parts.push(ColnectPart::Labeled("Height", format!("{} mm", v)));
         }
         if enabled_fields.contains("face_value")
             && let Some(v) = stamp.attrs.get("colnect_face_value")
         {
             if let Some(cur) = stamp.attrs.get("colnect_currency") {
-                colnect_parts.push(format!("Face value: {} {}", v, cur));
+                colnect_parts.push(ColnectPart::Labeled("Face value", format!("{} {}", v, cur)));
             } else {
-                colnect_parts.push(format!("Face value: {}", v));
+                colnect_parts.push(ColnectPart::Labeled("Face value", v.clone()));
             }
         }
         if enabled_fields.contains("currency")
             && let Some(v) = stamp.attrs.get("colnect_currency")
         {
-            colnect_parts.push(format!("Currency: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Currency", v.clone()));
         }
         if enabled_fields.contains("score")
             && let Some(v) = stamp.attrs.get("colnect_score")
         {
             if let Some(acc) = stamp.attrs.get("colnect_accuracy") {
-                colnect_parts.push(format!("Score: {} (Accuracy: {})", v, acc));
+                colnect_parts.push(ColnectPart::Labeled(
+                    "Score",
+                    format!("{} (Accuracy: {})", v, acc),
+                ));
             } else {
-                colnect_parts.push(format!("Score: {}", v));
+                colnect_parts.push(ColnectPart::Labeled("Score", v.clone()));
             }
         }
         if enabled_fields.contains("accuracy")
             && let Some(v) = stamp.attrs.get("colnect_accuracy")
         {
-            colnect_parts.push(format!("Accuracy: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Accuracy", v.clone()));
         }
         if enabled_fields.contains("ord_mi")
             && let Some(v) = stamp.attrs.get("colnect_ord_mi")
         {
-            colnect_parts.push(format!("MI order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("MI order", v.clone()));
         }
         if enabled_fields.contains("ord_sn")
             && let Some(v) = stamp.attrs.get("colnect_ord_sn")
         {
-            colnect_parts.push(format!("SN order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("SN order", v.clone()));
         }
         if enabled_fields.contains("ord_yt")
             && let Some(v) = stamp.attrs.get("colnect_ord_yt")
         {
-            colnect_parts.push(format!("YT order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("YT order", v.clone()));
         }
         if enabled_fields.contains("ord_sg")
             && let Some(v) = stamp.attrs.get("colnect_ord_sg")
         {
-            colnect_parts.push(format!("SG order: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("SG order", v.clone()));
         }
         if enabled_fields.contains("parent_item")
             && let Some(v) = stamp.attrs.get("colnect_parent_item")
         {
-            colnect_parts.push(format!("Parent item: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Parent item", v.clone()));
         }
         if enabled_fields.contains("variant")
             && let Some(v) = stamp.attrs.get("colnect_variant")
         {
-            colnect_parts.push(format!("Variant: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Variant", v.clone()));
         }
         if enabled_fields.contains("overprint_variant")
             && let Some(v) = stamp.attrs.get("colnect_overprint_variant")
         {
-            colnect_parts.push(format!("Overprint variant: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Overprint variant", v.clone()));
         }
         if enabled_fields.contains("list")
             && let Some(v) = stamp.attrs.get("colnect_list")
         {
-            colnect_parts.push(format!("List: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("List", v.clone()));
         }
         if enabled_fields.contains("quantity")
             && let Some(v) = stamp.attrs.get("colnect_quantity")
         {
-            colnect_parts.push(format!("Quantity: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Quantity", v.clone()));
         }
         if enabled_fields.contains("condition")
             && let Some(v) = stamp.attrs.get("colnect_condition")
         {
-            colnect_parts.push(format!("Condition: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Condition", v.clone()));
         }
         if enabled_fields.contains("public_note")
             && let Some(v) = stamp.attrs.get("colnect_public_note")
         {
-            colnect_parts.push(format!("Public note: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Public note", v.clone()));
         }
         if enabled_fields.contains("private_note")
             && let Some(v) = stamp.attrs.get("colnect_private_note")
         {
-            colnect_parts.push(format!("Private note: {}", v));
+            colnect_parts.push(ColnectPart::Labeled("Private note", v.clone()));
         }
     }
 
-    // Remove empty fields (or empty `Label:` entries) before formatting.
-    colnect_parts.retain(|entry| {
-        let t = entry.trim();
-        if t.is_empty() {
-            return false;
-        }
-        if let Some((_, rhs)) = t.split_once(':') {
-            return !rhs.trim().is_empty();
-        }
-        true
+    // Remove empty fields before formatting (prose descriptions are never split on `:`).
+    colnect_parts.retain(|entry| match entry {
+        ColnectPart::Labeled(_, value) => !value.trim().is_empty(),
+        ColnectPart::Prose(text) => !text.trim().is_empty(),
     });
 
     let wrapped_colnect = {
         let mut wrapped_entries: Vec<String> = Vec::new();
         for (idx, entry) in colnect_parts.iter().enumerate() {
-            if let Some(mut wrapped) = wrap_label_value(entry, chars_per_line) {
+            if let Some(mut wrapped) = wrap_colnect_part(entry, chars_per_line) {
                 if idx + 1 < colnect_parts.len() {
                     wrapped.push(';');
                 }
@@ -1936,23 +1938,45 @@ where
             - pages_spacing_h
             - (border_outer + border_inner1 + border_inner2 + border_spacing);
 
+        let style_box_delta = |s: &Stamp| -> f64 {
+            s.attrs
+                .get("native_style_json")
+                .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j).max(0.0))
+                .unwrap_or(0.0)
+        };
+        let is_auto_expand = |s: &Stamp| -> bool {
+            s.attrs
+                .get("native_style_json")
+                .is_some_and(|j| crate::native_pdf::stamp_style::auto_expand_from_json(j))
+        };
+
         let partition_into_rows = |stamps: &[Stamp], cfg: &crate::config::Config| -> (Vec<Vec<Stamp>>, bool) {
             let mut rows: Vec<Vec<Stamp>> = Vec::new();
             let mut cur_row: Vec<Stamp> = Vec::new();
             for stamp in stamps {
+                if is_auto_expand(stamp) {
+                    if !cur_row.is_empty() {
+                        rows.push(cur_row);
+                        cur_row = Vec::new();
+                    }
+                    rows.push(vec![stamp.clone()]);
+                    continue;
+                }
                 let est_width_mm = stamp.est_width_mm.unwrap_or(reference_width_mm);
                 let row_width: f64 = cur_row
                     .iter()
                     .map(|s| {
                         let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
-                        let emit_w = est_w + extra_width_mm + stamp_box_adjust;
-                        let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                        let delta = style_box_delta(s);
+                        let emit_w = est_w + extra_width_mm + stamp_box_adjust + delta;
+                        let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                         let content_w = stamp_content_width(s, cfg, emit_w, emit_h);
                         content_w.max(emit_w) + margin
                     })
                     .sum();
-                let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust;
-                let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                let delta = style_box_delta(stamp);
+                let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust + delta;
+                let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                 let content_w = stamp_content_width(stamp, cfg, emit_w, emit_h);
                 let new_stamp_footprint = content_w.max(emit_w);
                 let new_stamp_total = new_stamp_footprint + margin;
@@ -1973,8 +1997,9 @@ where
             for r in &rows {
                 let mut rw = 0.0;
                 for s in r {
-                    let emit_w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust;
-                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                    let delta = style_box_delta(s);
+                    let emit_w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust + delta;
+                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                     let cw = stamp_content_width(s, cfg, emit_w, emit_h);
                     rw += cw.max(emit_w) + margin;
                 }
@@ -1996,8 +2021,9 @@ where
             for (idx, r) in rows.iter().enumerate() {
                 let mut max_rh = 0.0f64;
                 for s in r {
-                    let w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust;
-                    let h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
+                    let delta = style_box_delta(s);
+                    let w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust + delta;
+                    let h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
                     max_rh = max_rh.max(stamp_content_height(s, cfg, w, h));
                 }
                 let gap = if idx > 0 { cfg.series_row_gap_mm.unwrap_or(0.0).max(0.0) as f64 } else { 0.0 };
@@ -2520,8 +2546,9 @@ where
                 let stamp_box_adjust_row = config.stamp_box_adjust.unwrap_or(0.0) as f64;
                 for s in stamps_in_row.iter() {
                     let est_w = s.est_width_mm.unwrap_or(reference_width_mm);
-                    let emit_w = est_w + extra_width_mm + stamp_box_adjust_row;
-                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust_row;
+                    let delta = style_box_delta(s);
+                    let emit_w = est_w + extra_width_mm + stamp_box_adjust_row + delta;
+                    let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust_row + delta;
                     let content_w = stamp_content_width(s, &config, emit_w, emit_h);
                     row_w += content_w.max(emit_w) + margin;
                 }
@@ -2781,6 +2808,9 @@ where
                             perforation: heading_perforation,
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
+                        if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
+                        }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
                     }
                 } else {
@@ -2947,6 +2977,9 @@ where
                             perforation: heading_perforation,
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
+                        if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
+                        }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
                     } else {
                         // Could not create a placeholder; fall back to the textual box
@@ -2976,6 +3009,9 @@ where
                             perforation: heading_perforation,
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
+                        if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
+                        }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, false, &ctx);
                         let _ = writeln!(output, "# PAGE_FIT_STATE step=\"stamp_emitted\" series=\"{}\" img=\"{}\" emit_h=\"{:.2}\" current=\"{:.2}\"",
                                 clean_text(series).replace('\n', " ").replace('"', "'"), image_path, emit_height, current_height + total_row_height);
@@ -3160,131 +3196,245 @@ fn center_tmp_pages(
     )
 }
 
-#[cfg(test)]
-mod layout_tests {
-    use super::*;
-    use crate::album_globals::structs::GenericAttrs;
-
-    fn rich_stamp() -> Stamp {
-        let mut attrs = GenericAttrs::new();
-        for (key, value) in [
-            ("sg_number", "9"),
-            ("catalog_code", "sg"),
-            ("denomination", "5R"),
-            ("stamps_issued", "42323"),
-            (
-                "description",
-                "Portrait of Isabel II, (facing right) in dark coloured oval within oval banner with wording FRANCO SEIS CUARTOS CORREOS 1851",
-            ),
-            ("color", "rose"),
-            ("mint_condition", "2247"),
-            ("used", "280"),
-            ("colnect_name", "Queen Isabel II"),
-            ("colnect_printing", "Typography"),
-            ("colnect_format", "Stamp"),
-            ("colnect_emission", "Definitive"),
-            ("colnect_paper", "Normal paper"),
-            ("colnect_colors", "Black"),
-            ("colnect_watermark", "No Watermark"),
-            ("colnect_issued_on", "1851-01-01"),
-            ("colnect_perforation", "Imperforate"),
-        ] {
-            attrs.set(key, value);
-        }
-        Stamp {
-            attrs,
-            image_path: String::new(),
-            image_width_px: None,
-            image_height_px: None,
-            est_width_mm: Some(21.0),
-            est_height_mm: Some(26.0),
-        }
-    }
-
-    fn rich_config() -> crate::config::Config {
-        toml::from_str(
-            r#"
-stamp_detail_layout = "separate_rows"
-stamp_heading_size = 6.0
-text_line_height_mm = 2.6
-row_start_es_size = 6.0
-row_start_es_spacing = 0.1
-image_spacing_mm = 5.0
-[colnect]
-include_details = true
-[colnect.fields]
-description = false
-printing_type = true
-format = true
-emission = true
-paper = true
-colors = true
-watermark = true
-issued_on = true
-"#,
-        )
-        .expect("test configuration")
-    }
-
-    #[test]
-    fn colnect_height_uses_the_exact_emitted_text_for_every_layout() {
-        let stamp = rich_stamp();
-        let mut config = rich_config();
-        for mode in ["inline", "separate_rows"] {
-            config.stamp_detail_layout = Some(mode.to_string());
-            let text = build_stamp_text(&stamp, &config, 24.0, 29.0);
-            assert_eq!(text.left, "5R");
-            assert_eq!(text.raw_stamps_issued, "42,323");
-            assert_eq!(count_albumeasy_text_lines(&text.centre), 16);
-            assert!(
-                text.centre
-                    .contains("Printing type: Typography;\\nFormat: Stamp;")
-            );
-            assert!(text.centre.contains("Paper: Normal paper;"));
-            let height = stamp_content_height(&stamp, &config, 24.0, 29.0);
-            assert!(
-                height > 80.0 && height < 90.0,
-                "measured row content: {height}"
-            );
-            // Spain's 253.7mm usable area accommodates both rich rows, including
-            // repeated row-start space, the series header, and a footer buffer.
-            assert!(height * 2.0 + 18.0 + 4.0 * 3.83 + 3.0 + 2.0 + 2.2 < 253.7);
-        }
-        config.stamp_detail_layout = Some("minimal".to_string());
-        let minimal = build_stamp_text(&stamp, &config, 24.0, 29.0);
-        assert!(!minimal.centre.contains("Typography"));
-        assert!(stamp_content_height(&stamp, &config, 24.0, 29.0) < 55.0);
-    }
-
-    #[test]
-    fn colnect_measurement_respects_hidden_fields_fonts_and_legacy_flags() {
-        let mut stamp = rich_stamp();
-        let mut config = rich_config();
-        let original = stamp_content_height(&stamp, &config, 24.0, 29.0);
-        config.include_description = Some(false);
-        config.include_color = Some(false);
-        config.include_catalog_numbers = Some(false);
-        config.include_stamps_issued = Some(false);
-        config.include_denomination = Some(false);
-        config.include_used = Some(false);
-        config.include_mint_unused = Some(false);
-        let hidden = build_stamp_text(&stamp, &config, 24.0, 29.0);
-        assert!(hidden.left.is_empty());
-        assert!(!hidden.centre.contains("Portrait"));
-        assert!(!hidden.centre.contains("rose"));
-        let compact = stamp_content_height(&stamp, &config, 24.0, 29.0);
-        assert!(compact < original);
-        for enabled in [false, true] {
-            config.stamp_heading_in_row_height = Some(enabled);
-            config.pages_vspace_in_row_height = Some(enabled);
-            assert_eq!(stamp_content_height(&stamp, &config, 24.0, 29.0), compact);
-        }
-        config.row_start_es_size = Some(16.0);
-        assert!(stamp_content_height(&stamp, &config, 24.0, 29.0) > compact);
-        stamp.attrs.set(
-            "colnect_paper",
-            &"Long metadata with several words ".repeat(30),
-        );
-        assert!(stamp_content_height(&stamp, &config, 18.0, 100.0) > original);
-    }
+/// Exact `config.toml`-driven heading, caption, and box geometry preview for a
+/// single stamp row, consumed by the Review UI Stamp Style modal so collectors
+/// see the exact same multi-line caption and heading that will print in Native PDF.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct StampPreviewText {
+    pub heading: String,
+    pub left: String,
+    pub centre: String,
+    pub right: String,
+    pub est_width_mm: f64,
+    pub est_height_mm: f64,
+    pub base_box_width_mm: f64,
+    pub base_box_height_mm: f64,
+    pub stamp_box_adjust_mm: f64,
+    pub usable_page_width_mm: f64,
+    pub usable_page_height_mm: f64,
+    pub heading_font: String,
+    pub heading_size_pt: f64,
+    pub caption_font: String,
+    pub caption_size_pt: f64,
+    pub include_catalog_numbers: bool,
 }
+
+fn unescape_preview_newlines(raw: &str) -> String {
+    raw.replace(" \\n ", "\n").replace("\\n", "\n")
+}
+
+/// Build the exact `config.toml`-formatted heading and left/centre/right caption
+/// for a stamp by SQLite `rowid`, matching `generate_album_output_conn`.
+pub fn preview_stamp_text_for_rowid(
+    conn: &Connection,
+    rowid: i64,
+    album_name: &str,
+    db_path: &str,
+) -> Result<StampPreviewText, String> {
+    let album_dir = Path::new(db_path).parent();
+    let config = match album_dir {
+        Some(dir) => crate::config::load_config_with_override("config.toml", dir),
+        None => crate::config::load_effective_config("config.toml"),
+    };
+    preview_stamp_text_for_rowid_with_config(conn, rowid, album_name, &config)
+}
+
+pub fn preview_stamp_text_for_rowid_with_config(
+    conn: &Connection,
+    rowid: i64,
+    album_name: &str,
+    config: &crate::config::Config,
+) -> Result<StampPreviewText, String> {
+    let (series, year, sg_number, image_path, db_catalog_code): (
+        String,
+        i32,
+        String,
+        String,
+        String,
+    ) = conn
+        .query_row(
+            "SELECT COALESCE(series, ''), COALESCE(year, 0), COALESCE(sg_number, ''), \
+             COALESCE(image_path, ''), COALESCE(catalog_code, '') \
+             FROM stamps WHERE rowid = ?1",
+            [rowid],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .map_err(|e| format!("Stamp rowid {rowid} not found: {e}"))?;
+
+    let year_opt = if year > 0 { Some(year) } else { None };
+    let fetched = crate::album_globals::generator_new::helpers::fetch_and_filter_stamps(
+        conn, &series, year_opt, year_opt,
+    )
+    .map_err(|e| format!("Failed to load stamp metadata for preview: {e}"))?;
+
+    let target_sg = sg_number.trim();
+    let target_img = image_path.trim();
+    let stamp = fetched
+        .iter()
+        .find(|s| {
+            s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == target_sg
+                && s.image_path.trim() == target_img
+        })
+        .or_else(|| {
+            fetched
+                .iter()
+                .find(|s| s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == target_sg)
+        })
+        .or_else(|| fetched.first())
+        .cloned()
+        .ok_or_else(|| format!("No stamp record matched rowid {rowid} in series '{series}'"))?;
+
+    let cfg_defaults = crate::config::Config::default();
+    let reference_width_mm = config
+        .reference_width_mm
+        .unwrap_or_else(|| cfg_defaults.reference_width_mm.unwrap_or(25.0))
+        as f64;
+    let reference_height_mm = config
+        .reference_height_mm
+        .unwrap_or_else(|| cfg_defaults.reference_height_mm.unwrap_or(30.0))
+        as f64;
+    let extra_width_mm = config.extra_width_mm.unwrap_or(0.0) as f64;
+    let extra_height_mm = config.extra_height_mm.unwrap_or(0.0) as f64;
+    let stamp_box_adjust_mm = config.stamp_box_adjust.unwrap_or(0.0) as f64;
+
+    let (mm_per_pixel_w, mm_per_pixel_h) = crate::image_utils::calc_mm_per_pixel_embedded(
+        reference_width_mm as f32,
+        reference_height_mm as f32,
+    )
+    .unwrap_or((0.15_f32, 0.15_f32));
+
+    let colnect_w = stamp
+        .attrs
+        .get("colnect_width_mm")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let colnect_h = stamp
+        .attrs
+        .get("colnect_height_mm")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
+
+    let (est_width_mm, est_height_mm) = if let (Some(cw), Some(ch)) = (colnect_w, colnect_h) {
+        (cw, ch)
+    } else if let (Some(pw), Some(ph)) = (stamp.image_width_px, stamp.image_height_px) {
+        (
+            (pw as f64) * (mm_per_pixel_w as f64),
+            (ph as f64) * (mm_per_pixel_h as f64),
+        )
+    } else {
+        let full_img = crate::file_utils::resolve_album_image_path(album_name, &stamp.image_path);
+        if let Some((w, h)) =
+            estimate_real_dimensions(&full_img.to_string_lossy(), mm_per_pixel_w, mm_per_pixel_h)
+        {
+            (w as f64, h as f64)
+        } else {
+            (reference_width_mm, reference_height_mm)
+        }
+    };
+
+    let base_box_width_mm = est_width_mm + extra_width_mm + stamp_box_adjust_mm;
+    let base_box_height_mm = est_height_mm + extra_height_mm + stamp_box_adjust_mm;
+    let style_delta = stamp
+        .attrs
+        .get("native_style_json")
+        .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j))
+        .unwrap_or(0.0);
+    let emit_w = (base_box_width_mm + style_delta).max(10.0);
+    let emit_h = (base_box_height_mm + style_delta).max(10.0);
+
+    let text = build_stamp_text(&stamp, config, emit_w, emit_h);
+
+    let sgnum = if let Some(catalog_number) = stamp.attrs.get("catalog_number") {
+        clean_text(catalog_number)
+    } else if let Some(scott) = stamp.attrs.get("scott_number") {
+        clean_text(scott)
+    } else {
+        clean_text(stamp.attrs.get("sg_number").unwrap_or(&String::new()))
+    };
+    let default_code =
+        crate::catalog::normalize_catalog_type(&config.effective_default_catalog_code());
+    let heading_catalog_code = if !db_catalog_code.trim().is_empty() {
+        crate::catalog::normalize_catalog_type(&db_catalog_code)
+    } else {
+        stamp
+            .attrs
+            .get("catalog_code")
+            .map(|v| crate::catalog::normalize_catalog_type(v))
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(default_code)
+    };
+    let include_catalog_numbers = config.include_catalog_numbers.unwrap_or(true);
+    let heading_label = if include_catalog_numbers {
+        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+            config,
+            Some(heading_catalog_code.as_str()),
+        )
+    } else {
+        String::new()
+    };
+    let sh_font = config
+        .stamp_heading_font
+        .clone()
+        .unwrap_or_else(|| "HN".to_string());
+    let sh_size = config.stamp_heading_size.unwrap_or(10.0) as f64;
+    let stamp_name = stamp.attrs.get("colnect_name").map(|s| s.as_str());
+    let heading_perforation = stamp
+        .attrs
+        .get("colnect_perforation")
+        .or_else(|| stamp.attrs.get("perforation"))
+        .map(|s| s.as_str());
+    let heading = crate::album_globals::generator_new::emit::format_stamp_heading(
+        &heading_label,
+        &sgnum,
+        stamp_name,
+        heading_perforation,
+        config.include_perforation.unwrap_or(true),
+        emit_w,
+        sh_size as i32,
+    )
+    .map(|h| unescape_preview_newlines(&h))
+    .unwrap_or_default();
+
+    let page_width = config.album_page_width_mm.unwrap_or(215.9) as f64;
+    let page_height = config.album_page_height_mm.unwrap_or(279.4) as f64;
+    let left_margin = config.page_left_margin_mm.unwrap_or(15.0) as f64;
+    let right_margin = config.page_right_margin_mm.unwrap_or(15.0) as f64;
+    let top_margin = config.page_top_margin_mm.unwrap_or(15.0) as f64;
+    let bottom_margin = config.page_bottom_margin_mm.unwrap_or(15.0) as f64;
+    let border_outer = config.page_border_outer.unwrap_or(0.5) as f64;
+    let border_inner1 = config.page_border_inner1.unwrap_or(0.1) as f64;
+    let border_inner2 = config.page_border_inner2.unwrap_or(0.0) as f64;
+    let border_spacing = config.page_border_spacing.unwrap_or(1.0) as f64;
+    let border_inset = 2.0 * (border_outer + border_inner1 + border_inner2 + border_spacing);
+    let usable_page_width_mm = (page_width - left_margin - right_margin - border_inset).max(40.0);
+    let usable_page_height_mm = (page_height - top_margin - bottom_margin - border_inset).max(60.0);
+
+    let caption_font = config
+        .row_start_es_font
+        .clone()
+        .unwrap_or_else(|| "HN".to_string());
+    let caption_size_pt = config.row_start_es_size.unwrap_or(6.0) as f64;
+
+    Ok(StampPreviewText {
+        heading,
+        left: unescape_preview_newlines(&text.left),
+        centre: unescape_preview_newlines(&text.centre),
+        right: unescape_preview_newlines(&text.right),
+        est_width_mm,
+        est_height_mm,
+        base_box_width_mm,
+        base_box_height_mm,
+        stamp_box_adjust_mm,
+        usable_page_width_mm,
+        usable_page_height_mm,
+        heading_font: sh_font,
+        heading_size_pt: sh_size,
+        caption_font,
+        caption_size_pt,
+        include_catalog_numbers,
+    })
+}
+
+#[cfg(test)]
+#[path = "generator_tests.rs"]
+mod layout_tests;

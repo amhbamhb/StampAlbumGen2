@@ -57,9 +57,10 @@ You can run `stamp_album_gen2` from a terminal (PowerShell, Command Prompt, or L
 
 If you prefer editing text configuration files over using the in-browser settings screen, you can open `config.toml` in Notepad or your favorite text editor:
 
+- `pdf_renderer = "native_pdf"` (under `[runtime]`) — Choose `"native_pdf"` (built-in Rust vector PDF engine, default in v1.16+) or `"albumeasy"` (legacy external AlbumEasy CLI).
 - `albums_root = "Albums"` — Change the output destination folder where your finished albums are saved.
 - `stampworld_fetch_delay_ms = 500` — Delay between web scraper requests (default is 500 milliseconds).
-- `albumeasy_pdf_timeout_secs = 300` — Maximum time to wait when generating very large multi-hundred page albums.
+- `albumeasy_pdf_timeout_secs = 300` — Maximum time to wait when generating very large multi-hundred page albums with the legacy AlbumEasy CLI.
 - `print_flag_cover = true` — Turn on or off the national flag title cover page.
 
 == 7.3 Troubleshooting & Getting Help
@@ -78,6 +79,14 @@ If an album page does not look as expected, here are quick solutions to common q
     #v(4pt)
     *Q: A long stamp heading is overlapping or spilling past the page border.* \
     *A:* In the Review UI, open the stamp's edit dialog and shorten the heading, reduce the font size by 1 or 2 points, or attach the heading to a wider stamp in the row.
+
+    #v(4pt)
+    *Q: Do I still need to install AlbumEasy to generate PDFs?* \
+    *A:* No! Starting in v1.16, the built-in *Native PDF* engine is the default renderer and works out of the box with zero extra downloads. If you prefer to use an existing AlbumEasy installation, open *Edit Config* and set `pdf_renderer = "albumeasy"` along with your `albumeasy_cli_path`.
+
+    #v(4pt)
+    *Q: Where are my automatic database backups stored if I enable per-stamp styling?* \
+    *A:* Before applying an optional database schema upgrade, StampAlbumGen2 saves a timestamped copy right next to your country database (e.g. `Albums/Canada/Canada.db.bak.<timestamp>`), so your original data is always protected.
 
     #v(4pt)
     *Q: Where are diagnostic logs saved?* \

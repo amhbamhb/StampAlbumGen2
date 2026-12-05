@@ -479,3 +479,252 @@
         align-items: flex-start;
     }
 }
+
+.cfgModeBadge {
+    background: #e1f4f1 !important;
+    border-color: #9ed4cb !important;
+    color: #0e5a4e !important;
+    font-weight: 600;
+}
+
+.cfgModeBadgeLegacy {
+    background: #f1f5f9 !important;
+    border-color: #cbd5e1 !important;
+    color: #475569 !important;
+}
+
+.cfgConflictBanner {
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%);
+    border: 1px solid #f59e0b;
+    border-left: 5px solid #d97706;
+    color: #7c2d12;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.cfgConflictBanner strong {
+    display: block;
+    margin-bottom: 4px;
+    color: #9a3412;
+}
+
+.cfgConflictBanner ul {
+    margin: 6px 0 0 18px;
+    padding: 0;
+}
+
+.cfgConflictBanner li {
+    margin-bottom: 3px;
+}
+
+.cfgGroupHeading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 18px 2px 8px;
+    padding: 6px 10px;
+    border-left: 4px solid #0b6a87;
+    background: rgba(11, 106, 135, 0.07);
+    border-radius: 0 8px 8px 0;
+    color: #14384a;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+}
+
+.cfgGroupHeading:first-child {
+    margin-top: 2px;
+}
+
+.cfgGroupSub {
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    color: #3b5f70;
+}
+
+.cfgDestructiveDialog {
+    width: min(560px, 92vw);
+    border: 3px solid #b42318;
+    border-radius: 12px;
+    box-shadow: 0 22px 52px rgba(127, 29, 29, 0.42);
+    padding: 0;
+}
+
+.cfgDestructiveDialog::backdrop {
+    background: rgba(69, 10, 10, 0.68);
+}
+
+.cfgDestructiveHead {
+    background: #b42318;
+    color: #ffffff;
+    padding: 12px 16px;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.cfgDestructiveBody {
+    padding: 16px;
+    color: #4a1712;
+    background: #fff7f5;
+    white-space: pre-line;
+    line-height: 1.5;
+    font-size: 14px;
+}
+
+.cfgDestructiveActions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    padding: 12px 16px 16px;
+    background: #fff7f5;
+}
+
+.cfgDestructiveConfirm {
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid #8f1d14;
+    background: #b42318;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cfgDestructiveConfirm:hover {
+    background: #8f1d14;
+}
+
+/* Distinct color schemes per Config Editor group */
+.cfgSection[data-section-id="startup.quick"] {
+    --cfgGroupAccent: #0b6a87;
+    --cfgGroupBg: #eef8fb;
+    --cfgGroupBgEnd: #e0f2f8;
+    --cfgGroupHover: #d6edf5;
+    --cfgGroupBorder: #9fd0e0;
+    --cfgGroupText: #0d4b60;
+}
+
+.cfgGroupHeading[data-group-id="colnect_fields"],
+.cfgSection[data-group-id="colnect_fields"] {
+    --cfgGroupAccent: #0f766e;
+    --cfgGroupBg: #ecfdf5;
+    --cfgGroupBgEnd: #d8f8ec;
+    --cfgGroupHover: #c9f3e4;
+    --cfgGroupBorder: #8ee0c5;
+    --cfgGroupText: #115e59;
+}
+
+.cfgGroupHeading[data-group-id="page_borders"],
+.cfgSection[data-group-id="page_borders"] {
+    --cfgGroupAccent: #3730a3;
+    --cfgGroupBg: #eef2ff;
+    --cfgGroupBgEnd: #e0e7ff;
+    --cfgGroupHover: #d3dcff;
+    --cfgGroupBorder: #b7c4fa;
+    --cfgGroupText: #312e81;
+}
+
+.cfgGroupHeading[data-group-id="title_header"],
+.cfgSection[data-group-id="title_header"] {
+    --cfgGroupAccent: #7e22ce;
+    --cfgGroupBg: #faf5ff;
+    --cfgGroupBgEnd: #f2e7fe;
+    --cfgGroupHover: #ead9fd;
+    --cfgGroupBorder: #d8b4fe;
+    --cfgGroupText: #581c87;
+}
+
+.cfgGroupHeading[data-group-id="footer"],
+.cfgSection[data-group-id="footer"] {
+    --cfgGroupAccent: #b45309;
+    --cfgGroupBg: #fffbeb;
+    --cfgGroupBgEnd: #fef3c7;
+    --cfgGroupHover: #fde9a2;
+    --cfgGroupBorder: #f8d277;
+    --cfgGroupText: #78350f;
+}
+
+.cfgGroupHeading[data-group-id="stamps_layout"],
+.cfgSection[data-group-id="stamps_layout"] {
+    --cfgGroupAccent: #be123c;
+    --cfgGroupBg: #fff1f2;
+    --cfgGroupBgEnd: #ffe4e6;
+    --cfgGroupHover: #ffd4d8;
+    --cfgGroupBorder: #fda4af;
+    --cfgGroupText: #881337;
+}
+
+.cfgGroupHeading[data-group-id="cover_templates"],
+.cfgSection[data-group-id="cover_templates"] {
+    --cfgGroupAccent: #0369a1;
+    --cfgGroupBg: #f0f9ff;
+    --cfgGroupBgEnd: #e0f2fe;
+    --cfgGroupHover: #cfe9fd;
+    --cfgGroupBorder: #93d3f8;
+    --cfgGroupText: #0c4a6e;
+}
+
+.cfgGroupHeading[data-group-id="sources_app"],
+.cfgSection[data-group-id="sources_app"] {
+    --cfgGroupAccent: #334155;
+    --cfgGroupBg: #f1f5f9;
+    --cfgGroupBgEnd: #e2e8f0;
+    --cfgGroupHover: #d5dfe9;
+    --cfgGroupBorder: #b8c5d6;
+    --cfgGroupText: #1e293b;
+}
+
+.cfgGroupHeading[data-group-id="additional"],
+.cfgSection[data-group-id="additional"] {
+    --cfgGroupAccent: #57534e;
+    --cfgGroupBg: #f5f5f4;
+    --cfgGroupBgEnd: #e7e5e4;
+    --cfgGroupHover: #dcd9d7;
+    --cfgGroupBorder: #cbc6c2;
+    --cfgGroupText: #44403c;
+}
+
+.cfgGroupHeading[data-group-id] {
+    border-left: 5px solid var(--cfgGroupAccent, #0b6a87);
+    background: linear-gradient(90deg, var(--cfgGroupBg, #eef8fb) 0%, var(--cfgGroupBgEnd, #e0f2f8) 100%);
+    border-top: 1px solid var(--cfgGroupBorder, #c7d7e2);
+    border-right: 1px solid var(--cfgGroupBorder, #c7d7e2);
+    border-bottom: 1px solid var(--cfgGroupBorder, #c7d7e2);
+    color: var(--cfgGroupText, #14384a);
+}
+
+.cfgGroupHeading[data-group-id] .cfgGroupSub {
+    color: var(--cfgGroupText, #3b5f70);
+    opacity: 0.85;
+}
+
+.cfgSection[data-group-id],
+.cfgSection[data-section-id="startup.quick"] {
+    border-color: var(--cfgGroupBorder, #cfdbe5);
+    border-left: 4px solid var(--cfgGroupAccent, #0b6a87);
+}
+
+.cfgSection[data-group-id] .cfgSectionHead,
+.cfgSection[data-section-id="startup.quick"] .cfgSectionHead {
+    background: linear-gradient(90deg, var(--cfgGroupBg, #f4f8fb) 0%, var(--cfgGroupBgEnd, #e9f1f7) 100%);
+    border-bottom-color: var(--cfgGroupBorder, #d4e0e9);
+}
+
+.cfgSection[data-group-id] .cfgSectionHead:hover,
+.cfgSection[data-section-id="startup.quick"] .cfgSectionHead:hover {
+    background: var(--cfgGroupHover, #e4eff7);
+}
+
+.cfgSection[data-group-id] .cfgSectionHead h4,
+.cfgSection[data-section-id="startup.quick"] .cfgSectionHead h4,
+.cfgSection[data-group-id] .cfgSectionToggle,
+.cfgSection[data-section-id="startup.quick"] .cfgSectionToggle {
+    color: var(--cfgGroupText, #163a4d);
+}

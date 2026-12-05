@@ -29,6 +29,7 @@ fn minimal_payload() -> MatcherPayload {
         right_unmatched_only_default_checked: false,
         albumeasy_auto_generate_pdf_default: false,
         albumeasy_cli_configured: false,
+        pdf_renderer: "native_pdf".to_string(),
         catalog_family_options: vec![],
     }
 }
@@ -151,5 +152,168 @@ fn both_screens_embed_help_manual_button() {
 fn both_screens_embed_app_icon() {
     for html in [render_bootstrap_html(None), render_html(&minimal_payload())] {
         assert!(html.contains("/app-icon.ico"));
+    }
+}
+
+#[test]
+fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
+    let payload = minimal_payload();
+    let html = render_html(&payload);
+    assert!(html.contains("id='reviewConvertStampalbumBtn'"));
+    assert!(html.contains("convertToStampalbumReview()"));
+    assert!(html.contains("Convert to .stampalbum"));
+    assert!(html.contains("id='reviewPdfActionLogBtn'"));
+    assert!(html.contains("id='reviewPdfActionLogPanel'"));
+    assert!(html.contains("togglePdfActionLogPanel()"));
+    assert!(html.contains("id='convertStampalbumModalBackdrop'"));
+    assert!(html.contains("id='convertModalIssues'"));
+    assert!(html.contains("id='convertModalChanges'"));
+    assert!(html.contains("openConvertStampalbumModal("));
+    assert!(html.contains("button.btn-pdf"));
+    assert!(html.contains("button.btn-config"));
+    assert!(html.contains("button.btn-create-theme"));
+    assert!(html.contains("button.btn-info"));
+    assert!(html.contains("class='btn-pdf reviewPdfGenerateButton'"));
+    assert!(html.contains("class='groupCard pdfSectionCard collapsibleSection'"));
+    assert!(
+        html.contains("data-collapse-key='reviewui.section.sessionSetup' data-default-open='0'")
+    );
+    assert!(
+        html.contains("data-collapse-key='reviewui.section.pdfGeneration' data-default-open='1'")
+    );
+    assert!(
+        html.contains("data-collapse-key='reviewui.section.reviewOptions' data-default-open='0'")
+    );
+    assert!(html.contains("<div class='sessionSectionTitle'>Stamp Page Import</div>"));
+    assert!(html.contains("Stamp Page Import (PDF/HTML)&#8230;"));
+    assert!(html.contains("id='syncCompareScroll'"));
+    assert!(html.contains("toggleCompareScrollSync()"));
+    assert!(!html.contains("sessionSectionTitle'>Navigation<"));
+    let toolbar_pos = html
+        .find("class='actionRows compareToolbarTop'")
+        .expect("compareToolbarTop present");
+    let panels_pos = html
+        .find("id='comparePanels'")
+        .expect("comparePanels present");
+    let log_pos = html
+        .find("id='runtimeLogComparePanel'")
+        .expect("runtimeLogComparePanel present");
+    assert!(
+        toolbar_pos < panels_pos,
+        "shared Candidate Management / Match Actions bar should sit above comparePanels"
+    );
+    assert!(
+        log_pos > panels_pos,
+        "runtime log should appear at the bottom below comparePanels"
+    );
+    assert!(html.contains("\"pdf_renderer\":\"native_pdf\""));
+}
+
+#[test]
+fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
+    let html = render_html(&minimal_payload());
+    assert!(!html.contains("{compare_stamp_style_modal_html}"));
+    assert!(html.contains("id='stampStyleBackdrop'"));
+    assert!(html.contains("id='stampStylePreviewStage'"));
+    assert!(html.contains("id='stampStyleOpenBtn'"));
+    assert!(html.contains("openStampStyleModal()"));
+    assert!(html.contains("saveStampStyle(false)"));
+    assert!(html.contains("saveStampStyle(true)"));
+    assert!(html.contains("fetch('/save-stamp-style'"));
+    assert!(html.contains("1. Frame &amp; Background"));
+    assert!(html.contains("2. Side &amp; Image Labels"));
+    assert!(html.contains("3. Image &amp; Text"));
+    assert!(!html.contains("{compare_db_upgrade_dialog_html}"));
+    assert!(html.contains("id='dbUpgradeDialog'"));
+    assert!(html.contains("id='btnDbUpgradeBadge'"));
+    assert!(html.contains("id='stampStyleDbUpgradeNotice'"));
+    assert!(html.contains("/api/db-upgrade-status"));
+    assert!(html.contains("/api/db-upgrade"));
+    assert!(html.contains("Automatic Backup &amp; Auto-Restore Protection"));
+    assert!(html.contains("Not Now (Keep Current Database)"));
+    assert!(html.contains("Back Up &amp; Update Database Now"));
+    // Verify Stamp Style dropdowns only offer exact valid Native PDF tokens (MT-04)
+    assert!(!html.contains("<option value='DOUBLE'>"));
+    assert!(html.contains("<option value='DOT_DASH'>"));
+    assert!(html.contains("<option value='CORNER'>"));
+    assert!(!html.contains("<option value='LEFT'>"));
+    assert!(!html.contains("<option value='RIGHT'>"));
+    assert!(html.contains("<option value='ALIGN'>"));
+    assert!(html.contains("<option value='CNR_CENTER'>"));
+    // Verify honest Native PDF-only storage note and existing heading/caption preview slots
+    assert!(html.contains("Native PDF feature only:"));
+    assert!(!html.contains("Classic AlbumEasy <code>.txt</code> files remain 100% compatible."));
+    assert!(html.contains("id='stampStylePrevHeading'"));
+    assert!(html.contains("id='stampStylePrevCaption'"));
+    assert!(html.contains("id='stampStyleFitStatus'"));
+    assert!(html.contains("id='ssFeatureBoxAutoExpand'"));
+    assert!(html.contains("/api/stamp-preview-text?rowid="));
+}
+
+#[test]
+fn compare_html_embeds_manual_db_backups_card_and_restore_modal() {
+    let html = render_html(&minimal_payload());
+    assert!(!html.contains("{compare_db_backup_restore_modal_html}"));
+    assert!(html.contains("Database Backups"));
+    assert!(html.contains("id='reviewDbBackupNowBtn'"));
+    assert!(html.contains("id='reviewDbOpenBackupsBtn'"));
+    assert!(html.contains("id='reviewDbRestoreBtn'"));
+    assert!(html.contains("id='reviewDbBackupCountBadge'"));
+    assert!(html.contains("id='dbBackupRestoreDialog'"));
+    assert!(html.contains("/api/db-backups"));
+    assert!(html.contains("/api/db-backup-now"));
+    assert!(html.contains("/api/open-db-backups-folder"));
+    assert!(html.contains("/api/db-restore-backup"));
+    assert!(html.contains("db_backups/"));
+}
+
+#[test]
+fn compare_html_destructive_deletes_use_red_warning_modal() {
+    let html = render_html(&minimal_payload());
+    // Regression: Cancel button must bind to .destructiveConfirmCancel (not stale .neutral)
+    assert!(html.contains("class='btn-subtle destructiveConfirmCancel'"));
+    assert!(html.contains("dlg.querySelector('.destructiveConfirmCancel')"));
+    assert!(!html.contains("dlg.querySelector('.neutral')"));
+    // Both left delete, right candidate delete, and clear Colnect link must use the red warning modal
+    assert!(html.contains("async function deleteCurrentLeft()"));
+    assert!(html.contains("if (!await confirmDestructiveActionCompare(warning)) return;"));
+    assert!(html.contains(
+        "if (!await confirmDestructiveActionCompare(warning, 'Delete candidate warning', 'Delete candidate')) return;"
+    ));
+    assert!(html.contains("'Clear Colnect link warning'"));
+    // Config editor Delete Album Override must also use the red destructive warning modal
+    assert!(html.contains("function confirmDestructiveConfigAction("));
+    assert!(html.contains("Delete album override warning"));
+    assert!(html.contains(r#"class="cfgDangerBtn cfgHidden""#));
+    assert!(html.contains(".cfgDestructiveDialog"));
+}
+
+#[test]
+fn config_editor_groups_colnect_fields_high_with_distinct_colors() {
+    let html = render_html(&minimal_payload());
+    let colnect_pos = html
+        .find("id: \"colnect_fields\"")
+        .expect("colnect_fields group present");
+    let page_borders_pos = html
+        .find("id: \"page_borders\"")
+        .expect("page_borders group present");
+    assert!(
+        colnect_pos < page_borders_pos,
+        "Colnect & Stamp Fields group should appear near the top before Page & Borders"
+    );
+    for group_id in [
+        "colnect_fields",
+        "page_borders",
+        "title_header",
+        "footer",
+        "stamps_layout",
+        "cover_templates",
+        "sources_app",
+        "additional",
+    ] {
+        assert!(
+            html.contains(&format!("data-group-id=\"{}\"", group_id)),
+            "expected distinct color CSS for config editor group {group_id}"
+        );
     }
 }

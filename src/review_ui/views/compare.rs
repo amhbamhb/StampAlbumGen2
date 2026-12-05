@@ -7,8 +7,9 @@ use super::{
 
 use super::compare_assets::{
     compare_head_css, render_add_modal_html, render_compare_action_rows_html,
-    render_compare_filters_html, render_compare_navigation_html, render_compare_panels_html,
-    render_compare_top_html, render_op_busy_modal_html,
+    render_compare_filters_html, render_compare_panels_html, render_compare_top_html,
+    render_convert_stampalbum_modal_html, render_db_backup_restore_modal_html,
+    render_db_upgrade_dialog_html, render_op_busy_modal_html, render_stamp_style_modal_html,
 };
 
 use crate::review_ui::views::shared::ReconnectBannerParams;
@@ -24,7 +25,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
             title_id: "reconnectBannerCompareTitle",
             text_id: None,
             text_html: None,
-            extra_html: "\n        <button onclick='refreshState()'>Refresh</button>\n        <button onclick='openConfigEditor()'>Edit Config</button>",
+            extra_html: "\n        <button class='btn-refresh' onclick='refreshState()'>Refresh</button>\n        <button class='btn-config' onclick='openConfigEditor()'>Edit Config</button>",
             retry_fn: "retryBackendHealthCheckCompare",
             reload_fn: "reloadCurrentPageCompare",
             meta_id: "reconnectBannerCompareMeta",
@@ -33,8 +34,8 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
     let runtime_log_compare_panel_html = render_runtime_log_panel_html(
         &(RuntimeLogPanelParams {
             panel_id: "runtimeLogComparePanel",
-            panel_style: "border:1px solid #dbe4ec;border-radius:10px;background:#fbfdff;padding:10px;margin-bottom:10px;",
-            header_style: "display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:6px;",
+            panel_style: "border:1px solid #dbe4ec;border-radius:12px;background:#fbfdff;padding:12px 14px;margin-top:14px;box-shadow:0 2px 8px rgba(15, 23, 42, 0.04);",
+            header_style: "display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px;",
             controls_style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
             body_id: "runtimeLogCompareBody",
             textarea_id: "runtimeLogCompare",
@@ -43,19 +44,19 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
             copy_fn: "copyRuntimeLogCompare",
         }),
     );
-    let compare_top_html = render_compare_top_html(
-        &reconnect_banner_compare_html,
-        &runtime_log_compare_panel_html,
-    );
-    let compare_navigation_html = render_compare_navigation_html();
+    let compare_top_html = render_compare_top_html(&reconnect_banner_compare_html);
     let compare_filters_html = render_compare_filters_html();
     let compare_action_rows_html = render_compare_action_rows_html();
     let compare_panels_html = render_compare_panels_html();
     let compare_add_modal_html = render_add_modal_html();
     let compare_op_busy_modal_html = render_op_busy_modal_html();
+    let compare_convert_modal_html = render_convert_stampalbum_modal_html();
+    let compare_stamp_style_modal_html = render_stamp_style_modal_html();
+    let compare_db_upgrade_dialog_html = render_db_upgrade_dialog_html();
+    let compare_db_backup_restore_modal_html = render_db_backup_restore_modal_html();
     let local_catalog_select_assets =
         " <div class='sessionRow'>
-                        <button onclick='openConfigEditor()'>Edit Local Config</button>
+                        <button class='btn-config' onclick='openConfigEditor()'>Edit Local Config</button>
 
                         <label for='defaultCatalogSelect'>Local Catalog</label>
                         <select id='defaultCatalogSelect' onchange='changeCountryDefaultCatalog()'>
@@ -69,15 +70,15 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                             <option value='un'>Unificato (UN)</option>
                             <option value='col'>Colnect (COL)</option>
                         </select>
-                        <button onclick='saveCatalogDefaultToConfig()'>Update Local Config Default</button>
+                        <button class='btn-config' onclick='saveCatalogDefaultToConfig()'>Update Local Config Default</button>
                     </div>";
     let import_colnect_files =
         " <div class='sessionSectionTitle'>Import Colnect - User Created Files</div>
         <div class='sessionRow'>
-            <button id='importColnectPickBtn' onclick='pickAndCopyColnectFileReview()'>Browse &amp; Copy Colnect
+            <button id='importColnectPickBtn' class='btn-create-theme' onclick='pickAndCopyColnectFileReview()'>Browse &amp; Copy Colnect
                 File&#8230;</button>
-            <button id='importColnectBtn' onclick='importColnectFilesReview()'>Import Colnect - User Created Files</button>
-            <button id='refreshColnectBtn' onclick='refreshColnectCandidatesReview()'>Refresh Colnect</button>
+            <button id='importColnectBtn' class='btn-import' onclick='importColnectFilesReview()'>Import Colnect - User Created Files</button>
+            <button id='refreshColnectBtn' class='btn-refresh' onclick='refreshColnectCandidatesReview()'>Refresh Colnect</button>
             <span id='reviewColnectCopyCountBadge' class='badge'>Files: 0</span>
         </div>";
     let colnect_destination_dir_path =
@@ -122,14 +123,14 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                         <input id='reviewSwExtraFlags' class='reviewSwExtraFlagsInput' type='text' placeholder='--max-pages 20 --stop-after-no-hits 5' />
                     </div>
                     <div class='sessionRow reviewSwRow reviewSwActionRow'>
-                        <button class='accent reviewSwRunButton' onclick='runReviewStampWorldPull()'>Run StampWorld pull for <span id='reviewSwRunCountry'>this country</span></button>
+                        <button class='btn-import reviewSwRunButton' onclick='runReviewStampWorldPull()'>Run StampWorld pull for <span id='reviewSwRunCountry'>this country</span></button>
                     </div>
                     <div class='sessionRow reviewSwRow reviewSwCommandRow'>
                         <strong>Suggested command:</strong>
                         <code id='reviewSwCmd'></code>
                     </div>
                     <div class='sessionRow reviewSwRow reviewSwCommandRow'>
-                        <button onclick='copyReviewStampWorldCommand()'>Copy</button>
+                        <button class='btn-refresh' onclick='copyReviewStampWorldCommand()'>Copy</button>
                     </div>";
     let stampworld_pull_review_status =
         "
@@ -143,60 +144,91 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
                     </div>";
 
     let stampworld_sort_order_selector =
-        " <div class='orderSelectGroup'>
-            <label for='reviewPdfSortMode' class='reviewPdfSortLabel'>Order</label>
-            <select id='reviewPdfSortMode' class='reviewPdfSortSelect' onchange='changePdfSortMode()'>
-                <option value='year_series_date_catalog'>Year then issue date in series then catalog number (default)
-                </option>
-                <option value='catalog'>Catalog number</option>
-                <option value='year_catalog'>Year then catalog number</option>
-                <option value='series_catalog'>Series then catalog number</option>
-                <option value='series_date_catalog'>Series then issue date then catalog number</option>
-                <option value='rowid'>DB row id</option>
-                <option value='colnect_id'>Colnect ID</option>
-            </select>
-            <button id='reviewPdfSortModeMakeDefaultBtn' class='initiallyHidden' type='button' onclick='makePdfSortModeDefault()'>Make default?</button>
-            <button id='reviewPdfSortModeResetDefaultBtn' class='initiallyHidden' type='button' onclick='resetPdfSortModeDefault()'>Reset default</button>
+        "<div class='pdfFieldBlock'>
+            <div class='pdfFieldLabelRow'>
+                <label for='reviewPdfSortMode' class='pdfFieldLabel'>Stamp Sort Order</label>
+            </div>
+            <div class='pdfOrderControlRow'>
+                <select id='reviewPdfSortMode' class='reviewPdfSortSelect' onchange='changePdfSortMode()'>
+                    <option value='year_series_date_catalog'>Year then issue date in series then catalog number (default)</option>
+                    <option value='catalog'>Catalog number</option>
+                    <option value='year_catalog'>Year then catalog number</option>
+                    <option value='series_catalog'>Series then catalog number</option>
+                    <option value='series_date_catalog'>Series then issue date then catalog number</option>
+                    <option value='rowid'>DB row id</option>
+                    <option value='colnect_id'>Colnect ID</option>
+                </select>
+                <button id='reviewPdfSortModeMakeDefaultBtn' class='btn-config initiallyHidden' type='button' onclick='makePdfSortModeDefault()'>Make default?</button>
+                <button id='reviewPdfSortModeResetDefaultBtn' class='warn initiallyHidden' type='button' onclick='resetPdfSortModeDefault()'>Reset default</button>
+            </div>
         </div>";
     let stampworld_generate_pdf_button =
-            "<button id='reviewPdfBtn' class='reviewPdfGenerateButton'
-        onclick='generatePdfNowReview()' title='Generate the AlbumEasy PDF.'
+            "<button id='reviewPdfBtn' class='btn-pdf reviewPdfGenerateButton'
+        onclick='generatePdfNowReview()' title='Generate the album PDF using the configured renderer (Native PDF or AlbumEasy).'
         >Generate PDF Now</button>
-            <button id='reviewPdfPreviewBtn' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>";
+            <button id='reviewPdfPreviewBtn' class='btn-info' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>
+            <button id='reviewConvertStampalbumBtn' class='btn-create-theme' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>
+            <button id='reviewPdfActionLogBtn' class='btn-refresh' type='button' onclick='togglePdfActionLogPanel()' title='Show or hide the live step-by-step Action Output for PDF generation and conversion.'>Action Log</button>";
     let stampworld_start_end_year =
-        "<label for='reviewPdfYearRange' class='reviewPdfYearHint'>To Generate all pages, leave blank.</label>
-        <div class='reviewPdfYearLine'>
-            <label for='reviewPdfStartYear' class='reviewPdfYearLabel'>Start Year</label>
-            <input id='reviewPdfStartYear' type='number' placeholder='Start Year' min='1840' max='2100'
-                class='reviewPdfYearInput' />
-        </div>
-        <div class='reviewPdfYearLine'>
-            <label for='reviewPdfEndYear' class='reviewPdfYearLabel'>End Year</label>
-            <input id='reviewPdfEndYear' type='number' placeholder='End Year' min='1840' max='2100'
-                class='reviewPdfYearInput' />
-        </div>
-
-        <div class='reviewPdfMetadataFilters'>
-            <details class='reviewPdfFilter'>
-                <summary id='reviewPdfemissionSummary'>Emission: All</summary>
-                <div id='reviewPdfemissionChoices' class='reviewPdfFilterChoices' role='group' aria-label='PDF emission choices'></div>
-            </details>
-            <details class='reviewPdfFilter'>
-                <summary id='reviewPdfformatSummary'>Format: All</summary>
-                <div id='reviewPdfformatChoices' class='reviewPdfFilterChoices' role='group' aria-label='PDF format choices'></div>
-            </details>
-            <button id='reviewPdfRefreshFilters' type='button'>Refresh filter choices</button>
-            <span id='reviewPdfFilterStatus' role='status' aria-live='polite'>Loading country filter choices...</span>
-            <small>Emission/Format apply to Generate PDF Now only. Generate &amp; Close uses the year range, without these filters.</small>
-        </div>
-
-        <label for='reviewPdfAlwaysShow' class='reviewPdfAlwaysShowLabel'>
-
-            <input id='reviewPdfAlwaysShow' type='checkbox' onchange='togglePdfAlwaysOpenPreference()' />Always open PDF after generation</label>";
+        "<div class='pdfFieldBlock'>
+            <div class='pdfFieldLabelRow'>
+                <span class='pdfFieldLabel'>Year Range</span>
+                <span class='reviewPdfYearHint'>Leave blank to generate all pages</span>
+            </div>
+            <div class='pdfYearsRow'>
+                <div class='reviewPdfYearLine'>
+                    <label for='reviewPdfStartYear' class='reviewPdfYearLabel'>Start Year</label>
+                    <input id='reviewPdfStartYear' type='number' placeholder='e.g. 1840' min='1840' max='2100'
+                        class='reviewPdfYearInput' />
+                </div>
+                <div class='reviewPdfYearLine'>
+                    <label for='reviewPdfEndYear' class='reviewPdfYearLabel'>End Year</label>
+                    <input id='reviewPdfEndYear' type='number' placeholder='e.g. 2026' min='1840' max='2100'
+                        class='reviewPdfYearInput' />
+                </div>
+                <label for='reviewPdfAlwaysShow' class='reviewPdfAlwaysShowLabel'>
+                    <input id='reviewPdfAlwaysShow' type='checkbox' onchange='togglePdfAlwaysOpenPreference()' />
+                    Always open PDF after generation
+                </label>
+            </div>
+        </div>";
+    let stampworld_pdf_filters =
+        "<div class='pdfFieldBlock'>
+            <div class='pdfFieldLabelRow'>
+                <span class='pdfFieldLabel'>Country Filters</span>
+                <button id='reviewPdfRefreshFilters' class='btn-refresh pdfRefreshFiltersBtn' type='button'>Refresh filter choices</button>
+            </div>
+            <div class='reviewPdfMetadataFilters'>
+                <details class='reviewPdfFilter'>
+                    <summary id='reviewPdfemissionSummary'>Emission: All</summary>
+                    <div id='reviewPdfemissionChoices' class='reviewPdfFilterChoices' role='group' aria-label='PDF emission choices'></div>
+                </details>
+                <details class='reviewPdfFilter'>
+                    <summary id='reviewPdfformatSummary'>Format: All</summary>
+                    <div id='reviewPdfformatChoices' class='reviewPdfFilterChoices' role='group' aria-label='PDF format choices'></div>
+                </details>
+                <span id='reviewPdfFilterStatus' role='status' aria-live='polite'>Loading country filter choices...</span>
+                <small>Emission/Format apply to Generate PDF Now only. Generate &amp; Close uses the year range, without these filters.</small>
+            </div>
+        </div>";
     let stampworld_pdf_status =
-        " <div id='pdfStatusWrap' class='pdfStatusWrap sessionStatusBox sessionStatusAmber'>
+        " <div id='pdfStatusWrap' class='pdfStatusWrap sessionStatusBox sessionStatusAmber' onclick='togglePdfActionLogPanel()' style='cursor:pointer;' title='Click to show or hide step-by-step Action Output'>
                         <span id='pdfStatusSpinner' class='colnectImportSpinner initiallyHidden'></span>
                         <span id='pdfStatus' class='pdfStatusText'>Ready</span>
+                    </div>
+                    <div id='reviewPdfActionLogPanel' class='initiallyHidden' style='width:100%;margin-top:8px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;padding:8px;box-sizing:border-box;'>
+                        <div style='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;'>
+                            <div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'>
+                                <strong style='font-size:12px;'>Action Output</strong>
+                                <span id='reviewPdfRendererBadge' class='badge'>Renderer: native_pdf</span>
+                            </div>
+                            <div style='display:flex;gap:6px;'>
+                                <button type='button' class='btn-refresh' onclick='copyPdfActionLog()'>Copy</button>
+                                <button type='button' class='btn-subtle' onclick='clearPdfActionLog()'>Clear</button>
+                                <button type='button' class='btn-subtle' onclick='togglePdfActionLogPanel(false)'>Hide</button>
+                            </div>
+                        </div>
+                        <textarea id='reviewPdfActionLog' readonly style='width:100%;min-height:110px;max-height:240px;resize:vertical;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-family:monospace;font-size:12px;background:#ffffff;box-sizing:border-box;' placeholder='Run Generate PDF Now or Convert to .stampalbum to see step-by-step actions here.'></textarea>
                     </div>";
     // let left_edit_base_stamp_page = "<div class='leftEditorHead'>
     //         <h4 id='leftEditorTitle' class='leftEditorTitle'>123 Edit Base Stamp for <span id='currentReviewSessionCountry'>Unknown</span></h4>
@@ -227,7 +259,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
 <label>Design <textarea id='leftEditorDesign'></textarea></label>
 <label>Engraving <textarea id='leftEditorEngraving'></textarea></label>
 <label>Perforation <textarea id='leftEditorPerforation'></textarea></label>
-<label>Context / Notes <textarea id='leftEditorContext'></textarea></label>";
+<label>Themes / Context <textarea id='leftEditorContext'></textarea></label>";
 
     let edit_based_page_dimensions =" <div class='leftEditorSectionDimensions'>
     <div class='leftEditorDimsGrid' style='color: black;'>
@@ -303,13 +335,30 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
             stampworld_sort_order_selector,
         )
         .replace("{stampworld_start_end_year}", stampworld_start_end_year)
+        .replace("{stampworld_pdf_filters}", stampworld_pdf_filters)
         .replace("{stampworld_pdf_status}", stampworld_pdf_status)
-        .replace("{compare_navigation_html}", &compare_navigation_html)
+        .replace(
+            "{runtime_log_compare_panel_html}",
+            &runtime_log_compare_panel_html,
+        )
         .replace("{compare_filters_html}", &compare_filters_html)
         .replace("{compare_action_rows_html}", &compare_action_rows_html)
         .replace("{compare_panels_html}", &compare_panels_html)
         .replace("{compare_add_modal_html}", &compare_add_modal_html)
         .replace("{compare_op_busy_modal_html}", &compare_op_busy_modal_html)
+        .replace("{compare_convert_modal_html}", &compare_convert_modal_html)
+        .replace(
+            "{compare_stamp_style_modal_html}",
+            &compare_stamp_style_modal_html,
+        )
+        .replace(
+            "{compare_db_upgrade_dialog_html}",
+            &compare_db_upgrade_dialog_html,
+        )
+        .replace(
+            "{compare_db_backup_restore_modal_html}",
+            &compare_db_backup_restore_modal_html,
+        )
         // .replace("{left_edit_base_stamp_page}", &left_edit_base_stamp_page)
         .replace("{edit_based_page_fields}", edit_based_page_fields)
         .replace("{edit_based_page_dimensions}", edit_based_page_dimensions)

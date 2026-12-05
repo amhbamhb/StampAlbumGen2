@@ -30,15 +30,24 @@ use super::{
     document::{Bounds, PageSettings},
     renderer::{ImportedPdfPage, write_imported_album_pdf},
     stamp_heading::{self, HeadingMode, HeadingRowItem, StampHeading, VerticalAlignment},
-    stamp_image::{ImageAspectRatio, ImagePaddingUnit, StampImageOptions, StampImageSettings},
+    stamp_image::{
+        ImageAspectRatio, ImagePaddingUnit, StampImageLabels, StampImageOptions,
+        StampImageSettings, StampSideLabelSettings, StampTextSettings,
+    },
     stamp_inner_border::{BorderStyleState, InnerBorderStyle, StampInnerBorder},
+    stamp_rows::RowAlignment,
+    stamp_style::{NATIVE_STAMP_STYLE_MARKER, StampNativeStyle},
     stamp_text::{
-        FooterTextAlignment, FooterTextSide, PositionedStampText, position_footer_caption,
+        FooterTextAlignment, FooterTextSide, PositionedStampText, StampTextPolicy,
+        position_footer_caption,
     },
     text::{MeasuredText, PositionedTextLine},
     units::mm_to_points,
 };
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug)]
 struct Command {
@@ -69,16 +78,792 @@ pub struct UnsupportedCommand {
     pub source: String,
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ConversionChange {
+    pub line: usize,
+    pub kind: String,
+    pub before: Option<String>,
+    pub after: String,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ConversionIssue {
+    pub severity: String,
+    pub line: Option<usize>,
+    pub command: Option<String>,
+    pub message: String,
+    pub suggestion: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct StampAlbumConversionReport {
+    pub source_path: String,
+    pub output_path: String,
+    pub total_lines: usize,
+    pub supported_commands: usize,
+    pub unsupported_commands: Vec<String>,
+    pub validated_pages: Option<usize>,
+    pub changes: Vec<ConversionChange>,
+    pub issues: Vec<ConversionIssue>,
+}
+
+/// Provide a collector-friendly suggestion for an AlbumEasy command that is
+/// not yet implemented in `native_pdf`.
+pub fn suggest_for_unsupported_command(cmd_name: &str) -> String {
+    let upper = cmd_name.trim().to_ascii_uppercase();
+    if upper.contains("FONT") {
+        "Built-in fonts (HN, HB, HI, TN, TB, TI, CN, CB, CI) work automatically in Native PDF. Custom font definitions are commented with '# NATIVE-TODO:' until custom font embedding is added."
+            .to_string()
+    } else if upper.contains("FOOTER") {
+        "Configure page footers in Review UI -> Config Editor under [native_pdf.footer], or use ALBUM_PAGES_FOOTER_NUMBER."
+            .to_string()
+    } else if upper.contains("HEADER") {
+        "Use ALBUM_PAGES_HEADER / ALBUM_PAGES_HEADER_NUMBER, or configure [native_pdf.header] in Config Editor."
+            .to_string()
+    } else if upper.contains("BACKGROUND") {
+        "Stamp background colors work via COLOR_STAMP_BACKGROUND. Unsupported page/background directives were commented with '# NATIVE-TODO:' so the rest of the album still generates."
+            .to_string()
+    } else if upper.starts_with("STAMP_ADD_")
+        && (upper.contains("TRIANGLE")
+            || upper.contains("DIAMOND")
+            || upper.contains("OVAL")
+            || upper.contains("ROUND")
+            || upper.contains("HEX")
+            || upper.contains("OCTAGON"))
+    {
+        "Shaped stamp frames are not yet supported in Native PDF and were commented with '# NATIVE-TODO:'. As a workaround, replace with a rectangular STAMP_ADD or STAMP_ADD_IMG box."
+            .to_string()
+    } else if upper.starts_with("ROW_START_") {
+        "Supported row commands are ROW_START_ES, ROW_START_FS, and ROW_START_JS. Change this row command to one of those modes."
+            .to_string()
+    } else if upper.starts_with("PAGE_TEXT") {
+        "Supported page text commands are PAGE_TEXT, PAGE_TEXT_CENTRE, PAGE_TEXT_RIGHT, and PAGE_TEXT_PARAGRAPH_START / PAGE_TEXT_PARAGRAPH_END."
+            .to_string()
+    } else if upper.starts_with("COLOR_") || upper.starts_with("COLOUR_") {
+        "Supported color commands include COLOR_ALBUM_BORDER, COLOR_ALBUM_TITLE, COLOR_ALBUM_HEADER, COLOR_ALBUM_FOOTER, COLOR_STAMP_BORDER, COLOR_STAMP_TEXT, COLOR_STAMP_HEADING, and COLOR_STAMP_BACKGROUND (both COLOR_ and COLOUR_ spellings work)."
+            .to_string()
+    } else if upper.contains("BORDER") {
+        "Check ALBUM_PAGES_BORDER, STAMP_BORDER_STYLE, STAMP_INNER_BORDER, or [native_pdf.border_colours] / [native_pdf.stamp_border] in Config Editor."
+            .to_string()
+    } else {
+        format!(
+            "Command '{upper}' is not yet supported by Native PDF. It was commented out with '# NATIVE-TODO:' so the rest of your album can still render; your original .txt file is untouched."
+        )
+    }
+}
+
+/// Convert a dry-run Native PDF parser, layout, or config error string into a
+/// structured `ConversionIssue` with line/command extraction and a collector-friendly suggestion.
+pub fn suggest_for_validation_error(err: &str) -> ConversionIssue {
+    let trimmed = err.trim();
+    let mut line_num: Option<usize> = None;
+    let mut command_name: Option<String> = None;
+
+    if let Some(rest) = trimmed.strip_prefix("Line ") {
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(parsed_line) = digits.parse::<usize>() {
+            line_num = Some(parsed_line);
+            let after_digits = rest[digits.len()..].trim_start();
+            if let Some(after_open) = after_digits.strip_prefix('(')
+                && let Some(close_idx) = after_open.find(')')
+            {
+                let cmd = after_open[..close_idx].trim();
+                if !cmd.is_empty() {
+                    command_name = Some(cmd.to_string());
+                }
+            }
+        }
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    let suggestion = if lower.contains("invalid [native_pdf") || lower.contains("native_pdf.") {
+        "Open Config Editor in Review UI and fix the [native_pdf.*] value shown above, then click Save."
+            .to_string()
+    } else if lower.contains("cannot read")
+        || lower.contains("no such file")
+        || lower.contains("image") && (lower.contains("not found") || lower.contains("missing"))
+    {
+        "A referenced stamp image file could not be found in the album folder. Verify the images folder exists next to the .stampalbum file, or check the image path on this line."
+            .to_string()
+    } else if lower.contains("exceeds content width")
+        || lower.contains("exceeds content bounds")
+        || lower.contains("wider than")
+        || lower.contains("overflow")
+        || lower.contains("no text width")
+    {
+        "A stamp row, text block, or image is larger than the printable page area. Reduce stamp/font size, increase page width/height, or reduce page margins in Config Editor."
+            .to_string()
+    } else if lower.contains("page_text_paragraph") {
+        "Make sure every PAGE_TEXT_PARAGRAPH_START has a matching PAGE_TEXT_PARAGRAPH_END on its own line."
+            .to_string()
+    } else if lower.contains("missing album_pages_") {
+        "Add the required page setup command (such as ALBUM_PAGES_SIZE, ALBUM_PAGES_MARGINS, or ALBUM_PAGES_SPACING) near the top of the file before the first PAGE_START."
+            .to_string()
+    } else if lower.contains("no pages") || lower.contains("requires page_start") {
+        "No PAGE_START command was found before page content. Ensure the album includes at least one PAGE_START."
+            .to_string()
+    } else if lower.contains("after page_start") {
+        "Move page-level setup commands (ALBUM_PAGES_*) above the first PAGE_START command."
+            .to_string()
+    } else if lower.contains("expected")
+        || lower.contains("argument")
+        || lower.contains("invalid number")
+        || lower.contains("parse")
+        || lower.contains("unterminated")
+    {
+        "Check the command syntax and parameter count on this line (missing quotes around text, stray parenthesis, or non-numeric mm value)."
+            .to_string()
+    } else {
+        "Review the line shown above in the generated .stampalbum file (your original .txt is preserved), or temporarily switch [runtime].pdf_renderer to 'albumeasy' in Config Editor if needed."
+            .to_string()
+    };
+
+    ConversionIssue {
+        severity: "error".to_string(),
+        line: line_num,
+        command: command_name,
+        message: trimmed.to_string(),
+        suggestion,
+    }
+}
+
+fn page_start_has_two_leading_numeric_args(trimmed_line: &str) -> bool {
+    if let Ok((_, args)) = parse_command(trimmed_line) {
+        return args.len() >= 2
+            && !args[0].quoted
+            && !args[1].quoted
+            && args[0].value.parse::<f64>().is_ok()
+            && args[1].value.parse::<f64>().is_ok();
+    }
+    false
+}
+
+/// Maps safe 1-to-1 AlbumEasy commands to their canonical `NATIVE_*` equivalents
+/// (preferring `COLOR` spelling) while preserving indentation, arguments, and comments.
+fn upgrade_command_to_native(
+    cmd_name: &str,
+    trimmed_line: &str,
+    raw: &str,
+) -> Option<(&'static str, String)> {
+    let native_name = match cmd_name {
+        "ALBUM_PAGES_SIZE" => "NATIVE_PAGE_SIZE",
+        "ALBUM_PAGES_MARGINS" => "NATIVE_PAGE_MARGINS",
+        "ALBUM_PAGES_MARGINSE" => "NATIVE_PAGE_MARGINSE",
+        "ALBUM_PAGES_SPACING" => "NATIVE_PAGE_SPACING",
+        "ALBUM_PAGES_BORDER" => "NATIVE_PAGE_BORDER",
+        "ALBUM_PAGES_CROP_MARKS" => "NATIVE_PAGE_CROP_MARKS",
+        "ALBUM_PAGES_DECORATIVE_BORDER" => "NATIVE_PAGE_DECORATIVE_BORDER",
+        "COLOR_ALBUM_BORDER" | "COLOUR_ALBUM_BORDER" => "NATIVE_BORDER_COLOR",
+        "COLOR_ALBUM_DECORATIVE_BORDER" | "COLOUR_ALBUM_DECORATIVE_BORDER" => {
+            "NATIVE_DECORATIVE_BORDER_COLOR"
+        }
+        "COLOR_STAMP_BACKGROUND" | "COLOUR_STAMP_BACKGROUND" => "NATIVE_STAMP_BACKGROUND",
+        "STAMP_BORDER_STYLE" => "NATIVE_STAMP_BORDER_STYLE",
+        "STAMP_INNER_BORDER_STYLE" => "NATIVE_STAMP_INNER_BORDER_STYLE",
+        "ALBUM_STAMP_SETTINGS_SAVE" => "NATIVE_STAMP_SETTINGS_SAVE",
+        "ALBUM_STAMP_SETTINGS_RESTORE" => "NATIVE_STAMP_SETTINGS_RESTORE",
+        "STAMP_HEADING_PADDING" => "NATIVE_STAMP_HEADING_PADDING",
+        "STAMP_FOOTER_TXT_ALIGN" => "NATIVE_STAMP_FOOTER_TEXT_ALIGN",
+        "STAMP_FOOTER_TXT_PAD" => "NATIVE_STAMP_FOOTER_TEXT_PAD",
+        "PAGE_START_VAR" => "NATIVE_PAGE_START_VAR",
+        "PAGE_START" if !page_start_has_two_leading_numeric_args(trimmed_line) => {
+            "NATIVE_PAGE_START"
+        }
+        _ => return None,
+    };
+
+    let raw_trimmed_end = raw.trim_end();
+    let leading_ws_len = raw_trimmed_end.len() - raw_trimmed_end.trim_start().len();
+    let after_ws = &raw_trimmed_end[leading_ws_len..];
+    let ident_len = after_ws
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(after_ws.len());
+    if ident_len == 0 {
+        return None;
+    }
+    let upgraded = format!(
+        "{}{}{}",
+        &raw_trimmed_end[..leading_ws_len],
+        native_name,
+        &after_ws[ident_len..]
+    );
+    Some((native_name, upgraded))
+}
+
+/// Convert an AlbumEasy `.txt` file into a `.stampalbum` file in place,
+/// preserving the original `.txt` file untouched, ensuring the `STAMPALBUM 1`
+/// version header is always present, upgrading safe 1-to-1 commands to
+/// `NATIVE_*` syntax, and commenting out unsupported commands with `# NATIVE-TODO:`.
+fn is_page_start_statement(raw: &str) -> bool {
+    let trimmed = strip_comment(raw).trim().trim_end_matches(';').trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let cmd = trimmed
+        .split('(')
+        .next()
+        .unwrap_or(trimmed)
+        .trim()
+        .to_ascii_uppercase();
+    matches!(
+        cmd.as_str(),
+        "PAGE_START" | "NATIVE_PAGE_START" | "PAGE_START_VAR" | "NATIVE_PAGE_START_VAR"
+    )
+}
+
+fn is_hash_rule_line(raw: &str) -> bool {
+    let t = raw.trim();
+    t.len() >= 10 && t.chars().all(|c| c == '#')
+}
+
+fn is_page_banner_subtitle_line(raw: &str) -> bool {
+    let t = raw.trim();
+    t.starts_with("### ") && t.ends_with(" ###") && !t.starts_with("### Page ")
+}
+
+fn is_auto_page_banner_line(raw: &str) -> bool {
+    let t = raw.trim();
+    is_hash_rule_line(t) || (t.starts_with("### ") && t.ends_with(" ###"))
+}
+
+/// Remove any old auto-generated page banners directly preceding each page start
+/// and emit fresh, uniform `####` + `### Page N - <Series> ###` banners for every page.
+fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
+    let mut page_starts: Vec<usize> = Vec::new();
+    let mut in_paragraph = false;
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
+        if in_paragraph {
+            if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
+                in_paragraph = false;
+            }
+            continue;
+        }
+        let cmd = trimmed
+            .split('(')
+            .next()
+            .unwrap_or(trimmed)
+            .trim()
+            .to_ascii_uppercase();
+        if cmd == "PAGE_TEXT_PARAGRAPH_START" {
+            in_paragraph = true;
+            continue;
+        }
+        if is_page_start_statement(line) {
+            page_starts.push(idx);
+        }
+    }
+    if page_starts.is_empty() {
+        return;
+    }
+
+    let mut drop_line = vec![false; lines.len()];
+    let mut banners_before: std::collections::HashMap<usize, Vec<String>> =
+        std::collections::HashMap::new();
+
+    for (p_idx, &start_idx) in page_starts.iter().enumerate() {
+        let page_num = p_idx + 1;
+        let end_idx = page_starts.get(p_idx + 1).copied().unwrap_or(lines.len());
+
+        // Scan immediately preceding auto page-banner lines (divider rules + ### ... ###)
+        // and preserve any Flag / Content subtitle line.
+        let mut preserved_subtitle: Option<String> = None;
+        let mut cursor = start_idx;
+        while cursor > 0 {
+            let prev = cursor - 1;
+            if is_auto_page_banner_line(&lines[prev]) {
+                if preserved_subtitle.is_none() && is_page_banner_subtitle_line(&lines[prev]) {
+                    preserved_subtitle = Some(lines[prev].trim().to_string());
+                }
+                drop_line[prev] = true;
+                cursor = prev;
+            } else {
+                break;
+            }
+        }
+
+        let page_slice: Vec<&str> = lines[start_idx..end_idx]
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let is_cover_or_content = preserved_subtitle
+            .as_deref()
+            .is_some_and(|s| s.contains("Flag") || s.contains("Content"))
+            || page_slice.iter().any(|l| {
+                let low = l.to_ascii_lowercase();
+                low.contains("cover flag image for album")
+                    || low.contains("coat of arms for album")
+                    || low.contains("flag_placeholder")
+            });
+
+        let series_names = if is_cover_or_content {
+            Vec::new()
+        } else {
+            let mut names =
+                crate::album_globals::generator_new::postprocess::extract_series_names_from_page_lines(
+                    &page_slice,
+                );
+            // Fallback for older .txt files without # HEADING_DIAG / # PAGE_FIT comments:
+            // inspect the first non-metadata PAGE_TEXT_CENTRE title on a stamp page.
+            if names.is_empty()
+                && page_slice.iter().any(|l| {
+                    let u = l.trim_start().to_ascii_uppercase();
+                    u.starts_with("STAMP_ADD")
+                })
+            {
+                for l in &page_slice {
+                    let t = l.trim();
+                    let upper = t.to_ascii_uppercase();
+                    if (upper.starts_with("PAGE_TEXT_CENTRE") || upper.starts_with("PAGE_TEXT "))
+                        && let (Some(q1), Some(q2)) = (t.find('"'), t.rfind('"'))
+                        && q2 > q1 + 1
+                    {
+                        let candidate = t[q1 + 1..q2].trim();
+                        let cand_low = candidate.to_ascii_lowercase();
+                        let is_meta_subline = candidate.chars().all(|c| c.is_ascii_digit())
+                            || cand_low.starts_with("watermark:")
+                            || cand_low.starts_with("perforation:")
+                            || cand_low.starts_with("engraving:")
+                            || cand_low.starts_with("design:");
+                        if !candidate.is_empty() && !is_meta_subline {
+                            names.push(candidate.to_string());
+                            break;
+                        }
+                    }
+                }
+            }
+            names
+        };
+
+        let mut banner = vec![
+            "################################################################################"
+                .to_string(),
+        ];
+        if let Some(sub) = preserved_subtitle {
+            banner.push(format!("### Page {page_num} ###"));
+            banner.push(sub);
+        } else if !series_names.is_empty() {
+            banner.push(format!(
+                "### Page {page_num} - {} ###",
+                series_names.join(" / ")
+            ));
+        } else {
+            banner.push(format!("### Page {page_num} ###"));
+        }
+        banners_before.insert(start_idx, banner);
+    }
+
+    let mut rebuilt: Vec<String> = Vec::with_capacity(lines.len() + page_starts.len() * 3);
+    for (idx, line) in lines.drain(..).enumerate() {
+        if drop_line[idx] {
+            continue;
+        }
+        if let Some(banner) = banners_before.remove(&idx) {
+            rebuilt.extend(banner);
+        }
+        rebuilt.push(line);
+    }
+    *lines = rebuilt;
+}
+
+pub fn convert_txt_to_stampalbum(
+    input: &Path,
+    output: &Path,
+) -> Result<StampAlbumConversionReport> {
+    let source =
+        fs::read_to_string(input).map_err(|e| format!("Cannot read {}: {e}", input.display()))?;
+    let mut unsupported_names = Vec::new();
+    let mut supported_commands = 0usize;
+    let mut lines = Vec::new();
+    let mut changes = Vec::new();
+    let mut issues = Vec::new();
+    let mut in_paragraph = false;
+    let raw_lines: Vec<&str> = source.lines().collect();
+    let is_hash_banner_rule = |raw: &str| {
+        let t = raw.trim();
+        t.len() >= 10 && t.chars().all(|c| c == '#')
+    };
+    let mut auto_banner_lines = vec![false; raw_lines.len()];
+    let mut i = 0usize;
+    while i + 2 < raw_lines.len() {
+        if is_hash_banner_rule(raw_lines[i])
+            && raw_lines[i + 1].trim_start().starts_with('#')
+            && is_hash_banner_rule(raw_lines[i + 2])
+        {
+            auto_banner_lines[i] = true;
+            auto_banner_lines[i + 1] = true;
+            auto_banner_lines[i + 2] = true;
+            i += 3;
+            continue;
+        }
+        i += 1;
+    }
+    let has_metadata_header = raw_lines.iter().any(|l| {
+        let t = l.trim_start();
+        t.starts_with('#')
+            && t.trim_start_matches('#')
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with("GENERATED:")
+    });
+    let album_title = output
+        .file_stem()
+        .or_else(|| input.file_stem())
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Stamp Album");
+    let has_version_header = raw_lines
+        .iter()
+        .map(|l| strip_comment(l).trim().trim_end_matches(';').trim())
+        .find(|l| !l.is_empty())
+        .is_some_and(|first| first.eq_ignore_ascii_case("STAMPALBUM 1"));
+    let mut emitted_auto_metadata = has_metadata_header;
+    if !has_version_header {
+        let src_name = input
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("album.txt");
+        let version_line = "STAMPALBUM 1".to_string();
+        changes.push(ConversionChange {
+            line: 1,
+            kind: "header_added".to_string(),
+            before: None,
+            after: version_line.clone(),
+            note: "Added required STAMPALBUM 1 version header".to_string(),
+        });
+        lines.push(version_line);
+        lines.push(format!("# Converted from {src_name} for native_pdf"));
+        if !emitted_auto_metadata {
+            lines.extend(crate::album_utils::globals::build_album_metadata_header(
+                album_title,
+            ));
+            emitted_auto_metadata = true;
+        }
+    }
+    const LEGACY_INFO_START: &str = "# === [LEGACY_INFO — carried over from old AlbumEasy .txt; may not apply to .stampalbum] ===";
+    const LEGACY_INFO_END: &str = "# === [END LEGACY_INFO] ===";
+
+    fn is_legacy_comment_line(raw: &str, is_auto_banner: bool) -> bool {
+        if is_auto_banner {
+            return false;
+        }
+        let t = raw.trim();
+        if !t.starts_with('#') {
+            return false;
+        }
+        // Full `#` divider rules (e.g. 80 `#` chars) and `### ... ###` page/section
+        // banners are auto-generated structural markers, not legacy comments.
+        if t.len() >= 10 && t.chars().all(|c| c == '#') {
+            return false;
+        }
+        if t.starts_with("### ") && t.ends_with(" ###") {
+            return false;
+        }
+        let body = t.trim_start_matches('#').trim_start();
+        let upper = body.to_ascii_uppercase();
+        if upper.starts_with("=== [LEGACY_INFO")
+            || upper.starts_with("=== [END LEGACY_INFO")
+            || upper.starts_with("[LEGACY_INFO]")
+            || upper.starts_with("NATIVE-TODO:")
+            || upper.starts_with("CONVERTED FROM ")
+            || upper.starts_with("FORMAT: .STAMPALBUM")
+            || upper.starts_with("GENERATED:")
+            || upper.starts_with("USER:")
+            || upper.starts_with("OS:")
+            || upper.starts_with("ARCHITECTURE:")
+            || upper.starts_with("WORKING DIRECTORY:")
+            || upper.starts_with("COMMAND LINE:")
+            || upper.starts_with("CONFIG:")
+            || upper.starts_with("CONFIG_SAFETY:")
+            || upper == "PAGE_CENTERING"
+            || upper.starts_with("PAGE_FIT ")
+            || upper.starts_with("PAGE_FIT_STATE ")
+            || upper.starts_with("HEADER_HEIGHT ")
+            || upper.starts_with("ROW_HEIGHT ")
+            || upper.starts_with("ROW_META ")
+            || upper.starts_with("STAMP_DIAG ")
+            || upper.starts_with("STAMP_DIAG_PLACEHOLDER ")
+            || upper.starts_with("HEADING_DIAG ")
+            || upper.starts_with("COAT OF ARMS FOR ALBUM")
+            || upper.starts_with("COVER FLAG IMAGE FOR ALBUM")
+        {
+            return false;
+        }
+        true
+    }
+
+    fn flush_legacy_comment_block(
+        block: &mut Vec<(usize, String)>,
+        out_lines: &mut Vec<String>,
+        changes: &mut Vec<ConversionChange>,
+    ) {
+        if block.is_empty() {
+            return;
+        }
+        let start_line = block[0].0;
+        let first_before = block[0].1.clone();
+        let count = block.len();
+        out_lines.push(LEGACY_INFO_START.to_string());
+        let mut first_after = String::new();
+        for (_, orig) in block.iter() {
+            let trimmed = orig.trim_end();
+            let after_hash = trimmed.trim_start().strip_prefix('#').unwrap_or("");
+            let body = after_hash.strip_prefix(' ').unwrap_or(after_hash);
+            let tagged = if body.is_empty() {
+                "# [LEGACY_INFO]".to_string()
+            } else {
+                format!("# [LEGACY_INFO] {body}")
+            };
+            if first_after.is_empty() {
+                first_after = tagged.clone();
+            }
+            out_lines.push(tagged);
+        }
+        out_lines.push(LEGACY_INFO_END.to_string());
+        let preview_before = if count > 1 {
+            format!("{first_before} (+{} more line(s))", count - 1)
+        } else {
+            first_before
+        };
+        let preview_after = if count > 1 {
+            format!("{first_after} (+{} more line(s))", count - 1)
+        } else {
+            first_after
+        };
+        changes.push(ConversionChange {
+            line: start_line,
+            kind: "tagged_legacy_comment".to_string(),
+            before: Some(preview_before),
+            after: preview_after,
+            note: format!(
+                "Preserved {count} legacy .txt comment line(s) inside [LEGACY_INFO] block"
+            ),
+        });
+        block.clear();
+    }
+
+    let total_lines = raw_lines.len();
+    let mut first_statement_seen = false;
+    let mut legacy_block: Vec<(usize, String)> = Vec::new();
+    let mut pending_stamp_style: Option<StampNativeStyle> = None;
+    let mut post_stamp_style: Option<StampNativeStyle> = None;
+
+    fn flush_post_stamp_style(
+        post_style: &mut Option<StampNativeStyle>,
+        out_lines: &mut Vec<String>,
+    ) {
+        if let Some(style) = post_style.take() {
+            out_lines.extend(style.emit_post_commands());
+        }
+    }
+
+    fn append_no_frame_if_needed(cmd_line: &str) -> String {
+        let trimmed = cmd_line.trim_end();
+        if trimmed.to_ascii_uppercase().contains("NO_FRAME") {
+            return trimmed.to_string();
+        }
+        if let Some(close_idx) = trimmed.rfind(')') {
+            let mut out = String::with_capacity(trimmed.len() + 9);
+            out.push_str(trimmed[..close_idx].trim_end());
+            out.push_str(" NO_FRAME)");
+            out.push_str(&trimmed[close_idx + 1..]);
+            out
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    for (index, &raw) in raw_lines.iter().enumerate() {
+        let trimmed_upper = strip_comment(raw).trim().trim_end_matches(';').trim();
+        if in_paragraph {
+            flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+            lines.push(raw.trim_end().to_string());
+            if trimmed_upper.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
+                in_paragraph = false;
+                supported_commands += 1;
+            }
+            continue;
+        }
+        if trimmed_upper.is_empty() {
+            let trimmed_raw = raw.trim();
+            if let Some(json_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_STYLE_MARKER) {
+                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                if let Some(parsed_style) = StampNativeStyle::from_json_str(json_part) {
+                    pending_stamp_style = Some(parsed_style);
+                }
+                continue;
+            }
+            if trimmed_raw.starts_with("# STAMP_DIAG")
+                || trimmed_raw.starts_with("# PAGE_FIT")
+                || trimmed_raw.starts_with("# ROW_META")
+                || trimmed_raw.starts_with("# HEADER_HEIGHT")
+                || trimmed_raw.starts_with("# ROW_HEIGHT")
+                || trimmed_raw.starts_with("# HEADING_DIAG")
+                || trimmed_raw.starts_with("###")
+            {
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+            }
+            if is_legacy_comment_line(raw, auto_banner_lines[index]) {
+                legacy_block.push((index + 1, raw.trim_end().to_string()));
+            } else {
+                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+                lines.push(raw.to_string());
+            }
+            continue;
+        }
+        flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+        if !first_statement_seen {
+            first_statement_seen = true;
+            if trimmed_upper.eq_ignore_ascii_case("STAMPALBUM 1") {
+                lines.push("STAMPALBUM 1".to_string());
+                if !emitted_auto_metadata {
+                    lines.extend(crate::album_utils::globals::build_album_metadata_header(
+                        album_title,
+                    ));
+                    emitted_auto_metadata = true;
+                }
+                continue;
+            }
+        }
+        let cmd_name = trimmed_upper
+            .split('(')
+            .next()
+            .unwrap_or(trimmed_upper)
+            .trim()
+            .to_ascii_uppercase();
+        if cmd_name == "PAGE_TEXT_PARAGRAPH_START" {
+            in_paragraph = true;
+            supported_commands += 1;
+            lines.push(raw.trim_end().to_string());
+            continue;
+        }
+        if !matches!(cmd_name.as_str(), "STAMP_HEADING" | "STAMP_HEADING_VA") {
+            flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+        }
+        if supported(&cmd_name) {
+            supported_commands += 1;
+            let is_stamp_cmd = matches!(cmd_name.as_str(), "STAMP_ADD_IMG" | "STAMP_ADD");
+            let active_style = if is_stamp_cmd {
+                pending_stamp_style.take()
+            } else {
+                None
+            };
+            if let Some(ref style) = active_style {
+                let pre = style.emit_pre_commands();
+                let post_count = style.emit_post_commands().len();
+                let cmd_total = pre.len() + post_count + usize::from(style.wants_no_frame());
+                if !pre.is_empty() {
+                    lines.extend(pre);
+                }
+                changes.push(ConversionChange {
+                    line: index + 1,
+                    kind: "expanded_stamp_style".to_string(),
+                    before: None,
+                    after: format!("Applied {cmd_total} per-stamp Native PDF style command(s)"),
+                    note: "Expanded per-stamp Native PDF style overrides from SQLite".to_string(),
+                });
+            }
+            if let Some((native_name, upgraded)) =
+                upgrade_command_to_native(&cmd_name, trimmed_upper, raw)
+            {
+                let final_upgraded = if active_style
+                    .as_ref()
+                    .is_some_and(StampNativeStyle::wants_no_frame)
+                {
+                    append_no_frame_if_needed(&upgraded)
+                } else {
+                    upgraded
+                };
+                let line_no = index + 1;
+                changes.push(ConversionChange {
+                    line: line_no,
+                    kind: "upgraded_to_native".to_string(),
+                    before: Some(raw.trim_end().to_string()),
+                    after: final_upgraded.clone(),
+                    note: format!("Upgraded {cmd_name} -> {native_name}"),
+                });
+                lines.push(final_upgraded);
+            } else if active_style
+                .as_ref()
+                .is_some_and(StampNativeStyle::wants_no_frame)
+            {
+                lines.push(append_no_frame_if_needed(raw));
+            } else {
+                lines.push(raw.trim_end().to_string());
+            }
+            if let Some(style) = active_style {
+                post_stamp_style = Some(style);
+            } else if matches!(cmd_name.as_str(), "STAMP_HEADING" | "STAMP_HEADING_VA") {
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+            }
+        } else {
+            let line_no = index + 1;
+            let commented = format!("# NATIVE-TODO: {raw}");
+            unsupported_names.push(format!("Line {line_no}: {cmd_name}"));
+            changes.push(ConversionChange {
+                line: line_no,
+                kind: "commented_unsupported".to_string(),
+                before: Some(raw.trim_end().to_string()),
+                after: commented.clone(),
+                note: format!("Commented unsupported command {cmd_name} with # NATIVE-TODO:"),
+            });
+            issues.push(ConversionIssue {
+                severity: "warning".to_string(),
+                line: Some(line_no),
+                command: Some(cmd_name.clone()),
+                message: format!(
+                    "Unsupported command '{cmd_name}' commented out with '# NATIVE-TODO:'"
+                ),
+                suggestion: suggest_for_unsupported_command(&cmd_name),
+            });
+            lines.push(commented);
+        }
+    }
+    flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+    flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+    regenerate_stampalbum_page_banners(&mut lines);
+    let content = format!("{}\n", lines.join("\n"));
+    fs::write(output, content).map_err(|e| format!("Cannot write {}: {e}", output.display()))?;
+    Ok(StampAlbumConversionReport {
+        source_path: input.display().to_string(),
+        output_path: output.display().to_string(),
+        total_lines,
+        supported_commands,
+        unsupported_commands: unsupported_names,
+        validated_pages: None,
+        changes,
+        issues,
+    })
+}
+
 pub fn commented_test_source(source: &str) -> Result<(String, Vec<UnsupportedCommand>)> {
     let mut unsupported = Vec::new();
     let mut lines = Vec::new();
+    let mut in_paragraph = false;
     for (index, raw) in source.lines().enumerate() {
         let line = strip_comment(raw).trim().trim_end_matches(';').trim();
+        if in_paragraph {
+            lines.push(raw.trim_end().to_string());
+            if line.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
+                in_paragraph = false;
+            }
+            continue;
+        }
         if line.is_empty() {
             lines.push(raw.to_string());
             continue;
         }
         let command = command(line, index + 1)?;
+        if command
+            .name
+            .eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_START")
+        {
+            in_paragraph = true;
+            lines.push(raw.trim_end().to_string());
+            continue;
+        }
         if supported(&command.name) {
             lines.push(raw.trim_end().to_string());
         } else {
@@ -108,6 +893,8 @@ fn supported(name: &str) -> bool {
             | "NATIVE_PAGES_MARGINSE"
             | "NATIVE_PAGE_MARGINSE"
             | "ALBUM_PAGES_SPACING"
+            | "NATIVE_PAGE_SPACING"
+            | "NATIVE_PAGES_SPACING"
             | "ALBUM_PAGES_CROP_MARKS"
             | "NATIVE_PAGES_CROP_MARKS"
             | "NATIVE_PAGE_CROP_MARKS"
@@ -115,14 +902,18 @@ fn supported(name: &str) -> bool {
             | "NATIVE_PAGES_BORDER"
             | "NATIVE_PAGE_BORDER"
             | "ALBUM_PAGES_DECORATIVE_BORDER"
+            | "NATIVE_PAGE_DECORATIVE_BORDER"
             | "COLOR_ALBUM_DECORATIVE_BORDER"
             | "COLOUR_ALBUM_DECORATIVE_BORDER"
+            | "NATIVE_DECORATIVE_BORDER_COLOR"
+            | "NATIVE_DECORATIVE_BORDER_COLOUR"
             | "ALBUM_PAGES_TITLE"
             | "ALBUM_PAGES_HEADER"
             | "ALBUM_PAGES_HEADER_NUMBER"
             | "ALBUM_PAGES_HEADER_PAD"
             | "ALBUM_PAGES_FOOTER_PAD"
             | "ALBUM_PAGES_FOOTER_NUMBER"
+            | "ALBUM_PAGES_NUMBER"
             | "COLOR_ALBUM_FOOTER"
             | "COLOUR_ALBUM_FOOTER"
             | "ALBUM_PAGES_MARGIN_TXT"
@@ -149,12 +940,18 @@ fn supported(name: &str) -> bool {
             | "COLOUR_STAMP_HEADING"
             | "COLOR_STAMP_BACKGROUND"
             | "COLOUR_STAMP_BACKGROUND"
+            | "NATIVE_STAMP_BACKGROUND"
             | "STAMP_BOXES_SIZE_ADJUST"
+            | "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA"
+            | "NATIVE_STAMP_AUTO_EXPAND"
             | "STAMP_BORDER_STYLE"
+            | "NATIVE_STAMP_BORDER_STYLE"
             | "STAMP_INNER_BORDER"
             | "STAMP_INNER_BORDER_STYLE"
+            | "NATIVE_STAMP_INNER_BORDER_STYLE"
             | "COLOR_STAMP_INNER_BORDER"
             | "COLOUR_STAMP_INNER_BORDER"
+            | "ALBUM_STAMP_IMG_SETTING"
             | "ALBUM_STAMP_IMG_NEW_SETTING"
             | "ALBUM_STAMP_IMG_NEW_SETTING_PCNT"
             | "ALBUM_STAMP_IMG_ASPECT_RATIO"
@@ -165,7 +962,9 @@ fn supported(name: &str) -> bool {
             | "ALBUM_STAMP_IMG_HIDE"
             | "ALBUM_STAMP_IMG_SHOW"
             | "ALBUM_STAMP_SETTINGS_SAVE"
+            | "NATIVE_STAMP_SETTINGS_SAVE"
             | "ALBUM_STAMP_SETTINGS_RESTORE"
+            | "NATIVE_STAMP_SETTINGS_RESTORE"
             | "PAGE_START"
             | "PAGE_START_VAR"
             | "NATIVE_PAGE_START_VAR"
@@ -174,20 +973,33 @@ fn supported(name: &str) -> bool {
             | "PAGE_START_GROUP_BEGIN"
             | "PAGE_START_GROUP_END"
             | "PAGE_VSPACE"
+            | "PAGE_RULE_H"
             | "PAGE_TEXT"
             | "PAGE_TEXT_CENTRE"
             | "PAGE_TEXT_RIGHT"
+            | "PAGE_TEXT_PARAGRAPH_START"
+            | "PAGE_TEXT_PARAGRAPH_END"
             | "ROW_START_ES"
             | "ROW_START_FS"
+            | "ROW_START_JS"
             | "ROW_ALIGN_TOP"
             | "ROW_ALIGN_MIDDLE"
             | "ROW_ALIGN_BOTTOM"
+            | "STAMP_ADD"
             | "STAMP_ADD_IMG"
+            | "STAMP_ADD_BLANK"
+            | "STAMP_ADD_BLANK_IMG"
             | "STAMP_HEADING_VA"
             | "STAMP_HEADING"
             | "STAMP_HEADING_PADDING"
+            | "NATIVE_STAMP_HEADING_PADDING"
             | "STAMP_FOOTER_TXT_ALIGN"
+            | "NATIVE_STAMP_FOOTER_TEXT_ALIGN"
             | "STAMP_FOOTER_TXT_PAD"
+            | "NATIVE_STAMP_FOOTER_TEXT_PAD"
+            | "NATIVE_STAMP_IMAGE_POLICY"
+            | "NATIVE_STAMP_IMAGE_LABEL"
+            | "NATIVE_STAMP_IMAGE_SIDE_LABEL"
             | "TEXT_LINE_LEADING"
     )
 }
@@ -248,11 +1060,54 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
     let mut group: Option<Vec<(usize, String)>> = None;
     let mut group_open = false;
     let mut page_seen = false;
+    let mut first_statement_seen = false;
+    let mut open_paragraph: Option<(Command, Vec<String>)> = None;
     for (index, raw) in source.lines().enumerate() {
         let line_number = index + 1;
+        if let Some((mut para_cmd, mut body_lines)) = open_paragraph.take() {
+            let trimmed = strip_comment(raw).trim().trim_end_matches(';').trim();
+            if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
+                let joined = body_lines
+                    .join("\n")
+                    .replace("\\\"", "\"")
+                    .replace("\\n", "\n");
+                para_cmd.args.push(Argument {
+                    value: joined,
+                    quoted: true,
+                });
+                commands.push(para_cmd);
+            } else {
+                body_lines.push(raw.trim().to_string());
+                open_paragraph = Some((para_cmd, body_lines));
+            }
+            continue;
+        }
         let line = strip_comment(raw).trim().trim_end_matches(';').trim();
         if line.is_empty() {
             continue;
+        }
+        if !first_statement_seen {
+            first_statement_seen = true;
+            if line.eq_ignore_ascii_case("STAMPALBUM 1") {
+                continue;
+            }
+            if line
+                .split_whitespace()
+                .next()
+                .is_some_and(|w| w.eq_ignore_ascii_case("STAMPALBUM"))
+            {
+                return Err(format!(
+                    "Line {line_number}: Unsupported version header `{line}`; expected `STAMPALBUM 1`"
+                ));
+            }
+        } else if line
+            .split_whitespace()
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("STAMPALBUM"))
+        {
+            return Err(format!(
+                "Line {line_number}: `STAMPALBUM 1` version header must appear before any commands"
+            ));
         }
         let name = line
             .split('(')
@@ -264,6 +1119,16 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
         if !supported(name) {
             return Err(format!(
                 "Line {line_number}: Unsupported AlbumEasy command {name}; record it in the plan and comment it out in a test copy"
+            ));
+        }
+        if name == "PAGE_TEXT_PARAGRAPH_START" {
+            let c = command(line, line_number)?;
+            open_paragraph = Some((c, Vec::new()));
+            continue;
+        }
+        if name == "PAGE_TEXT_PARAGRAPH_END" {
+            return Err(format!(
+                "Line {line_number}: PAGE_TEXT_PARAGRAPH_END without matching PAGE_TEXT_PARAGRAPH_START"
             ));
         }
         match name {
@@ -364,6 +1229,12 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
                 }
             }
         }
+    }
+    if let Some((para_cmd, _)) = open_paragraph {
+        return Err(format!(
+            "{}: Unclosed PAGE_TEXT_PARAGRAPH_START: expected PAGE_TEXT_PARAGRAPH_END",
+            para_cmd.location()
+        ));
     }
     if group_open {
         return Err("Unclosed PAGE_START_GROUP_BEGIN: expected PAGE_START_GROUP_END".into());
@@ -466,7 +1337,7 @@ fn stamp_image_overload(c: &Command) -> Result<StampImageOverload> {
 struct Item {
     width: f64,
     height: f64,
-    image: std::path::PathBuf,
+    image: Option<PathBuf>,
     options: StampImageOptions,
     captions: Vec<Option<MeasuredText>>,
     footer_alignment: FooterTextAlignment,
@@ -479,10 +1350,14 @@ struct Item {
     text_colour: NamedColour,
     inner_border: Option<StampInnerBorder>,
     inside_text: Option<MeasuredText>,
+    inside_text_colour: Option<NamedColour>,
+    center_inside_text_vertically: bool,
     image_horizontal_offset_mm: f64,
     image_vertical_offset_mm: f64,
     text_horizontal_offset_mm: f64,
     text_vertical_offset_mm: f64,
+    labels: Option<StampImageLabels>,
+    auto_expand: bool,
 }
 
 fn height(t: &MeasuredText) -> f64 {
@@ -591,13 +1466,404 @@ fn position_inside_text(
     })
 }
 
+#[derive(Clone, Copy, Debug)]
+enum RowMode {
+    EqualSpace,
+    FixedSpace(f64),
+    Justified,
+}
+
 struct Row {
     font: String,
     size: f64,
     border: f64,
-    gap: Option<f64>,
+    mode: RowMode,
+    alignment: RowAlignment,
     items: Vec<Item>,
     vertical: VerticalAlignment,
+}
+
+fn estimate_side_label_reserve_mm(
+    opt: Option<&StampSideLabelSettings>,
+    wrap_width_mm: Option<f64>,
+    page_w: f64,
+) -> f64 {
+    let Some(side) = opt else {
+        return 0.0;
+    };
+    let side_gap = super::stamp_image::STAMP_IMAGE_LABEL_GAP_MM;
+    let cap_w = wrap_width_mm.unwrap_or(28.0).min(page_w * 0.28).max(4.0);
+    let measured_w = MeasuredText::new(&side.font, side.size_pt.unwrap_or(6.0), &side.text)
+        .map(|m| m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max))
+        .unwrap_or(cap_w);
+    measured_w.min(cap_w) + side_gap + 1.0
+}
+
+/// Evaluates each stamp in `row` as a self-contained assembled unit (physical stamp
+/// image + inside Above/Below labels + inner border/padding + outside Left/Right side
+/// labels + heading + caption). Whenever a stamp's inside labels exceed its standard
+/// box OR `item.auto_expand` is explicitly enabled, the box automatically expands up
+/// to the usable page frame while keeping the stamp image at its true physical size.
+///
+/// Returns a per-item boolean vector indicating which items were assembled/expanded.
+fn assemble_row_items(row: &mut Row, page_layout: &super::document::PageLayout) -> Vec<bool> {
+    let page_w = page_layout.content_bounds.right - page_layout.content_bounds.left;
+    let page_h = page_layout.content_bounds.top - page_layout.content_bounds.bottom;
+    let side_gap = super::stamp_image::STAMP_IMAGE_LABEL_GAP_MM;
+    let mut expanded = vec![false; row.items.len()];
+
+    for (idx, item) in row.items.iter_mut().enumerate() {
+        let has_inside_labels = item
+            .labels
+            .as_ref()
+            .is_some_and(|l| l.above.is_some() || l.below.is_some());
+        if !item.auto_expand && !has_inside_labels {
+            continue;
+        }
+
+        let orig_w = item.width;
+        let orig_h = item.height;
+        let inner_edge_inset = item
+            .inner_border
+            .and_then(|inner| inner.inner_edge_inset_mm(row.border))
+            .unwrap_or(0.0);
+        let (opt_pad_h, opt_pad_v) = match item.options.padding_unit {
+            ImagePaddingUnit::Millimetres => (
+                item.options.padding_horizontal,
+                item.options.padding_vertical,
+            ),
+            ImagePaddingUnit::Percent => (
+                orig_w * item.options.padding_horizontal / 100.0,
+                orig_h * item.options.padding_vertical / 100.0,
+            ),
+        };
+        let cap_w = (orig_w - 2.0 * opt_pad_h).max(5.0);
+        let cap_h = (orig_h - 2.0 * opt_pad_v).max(5.0);
+
+        let inner_inset = if inner_edge_inset > 0.0 {
+            inner_edge_inset + 0.4
+        } else {
+            0.0
+        };
+        let label_inset_h = inner_inset.max(opt_pad_h.min(0.7));
+        let label_inset_v = inner_inset.max(opt_pad_v.min(0.7));
+
+        let orig_slot_w = (orig_w - 2.0 * label_inset_h).max(2.0);
+        let mut orig_above_reserve = 0.0_f64;
+        let mut orig_below_reserve = 0.0_f64;
+        if let Some(labels) = item.labels.as_ref() {
+            if let Some(above) = labels.above.as_ref()
+                && let Ok(m) = super::stamp_image::measure_wrapped_label(above, orig_slot_w)
+            {
+                orig_above_reserve = super::stamp_image::measured_text_height_mm(&m) + side_gap;
+            }
+            if let Some(below) = labels.below.as_ref()
+                && let Ok(m) = super::stamp_image::measure_wrapped_label(below, orig_slot_w)
+            {
+                orig_below_reserve = super::stamp_image::measured_text_height_mm(&m) + side_gap;
+            }
+        }
+
+        let inner_avail_h = (orig_h - 2.0 * label_inset_v).max(0.0);
+        let min_preserved_img_h = if item.image.is_some() {
+            (cap_h * 0.65).max(6.0).min(inner_avail_h)
+        } else {
+            0.0
+        };
+        let total_orig_reserve = orig_above_reserve + orig_below_reserve;
+        let inside_labels_need_expand = total_orig_reserve > 0.0
+            && total_orig_reserve > (inner_avail_h - min_preserved_img_h).max(0.0) + 1e-6;
+
+        if !item.auto_expand && !inside_labels_need_expand {
+            continue;
+        }
+
+        let (left_reserve, right_reserve) = if let Some(labels) = item.labels.as_ref() {
+            let l =
+                estimate_side_label_reserve_mm(labels.left.as_ref(), labels.wrap_width_mm, page_w);
+            let r =
+                estimate_side_label_reserve_mm(labels.right.as_ref(), labels.wrap_width_mm, page_w);
+            let max_sides = (page_w - orig_w.min(page_w)).max(0.0);
+            if l + r > max_sides && (l + r) > 1e-6 {
+                let s = max_sides / (l + r);
+                (l * s, r * s)
+            } else {
+                (l, r)
+            }
+        } else {
+            (0.0, 0.0)
+        };
+        let max_box_w = (page_w - left_reserve - right_reserve)
+            .max(orig_w.min(page_w))
+            .min(page_w);
+
+        let mut natural_label_w = 0.0_f64;
+        if let Some(labels) = item.labels.as_ref() {
+            for opt in [labels.above.as_ref(), labels.below.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                if let Ok(m) = MeasuredText::new(&opt.font, opt.size_pt, &opt.text) {
+                    let mw = m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max);
+                    natural_label_w = natural_label_w.max(mw);
+                }
+            }
+        }
+        let target_w = if natural_label_w > orig_w - 2.0 * label_inset_h {
+            (natural_label_w + 2.0 * label_inset_h + 2.0).clamp(orig_w.min(max_box_w), max_box_w)
+        } else {
+            orig_w.min(max_box_w)
+        };
+
+        let slot_w = (target_w - 2.0 * label_inset_h).max(2.0);
+        let mut above_reserve = 0.0_f64;
+        let mut below_reserve = 0.0_f64;
+        if let Some(labels) = item.labels.as_ref() {
+            if let Some(above) = labels.above.as_ref()
+                && let Ok(m) = super::stamp_image::measure_wrapped_label(above, slot_w)
+            {
+                above_reserve = super::stamp_image::measured_text_height_mm(&m) + side_gap;
+            }
+            if let Some(below) = labels.below.as_ref()
+                && let Ok(m) = super::stamp_image::measure_wrapped_label(below, slot_w)
+            {
+                below_reserve = super::stamp_image::measured_text_height_mm(&m) + side_gap;
+            }
+        }
+
+        let heading_above = item
+            .heading
+            .as_ref()
+            .map(|h| {
+                h.measured.ascent_mm
+                    + h.measured.lines.len().saturating_sub(1) as f64 * h.measured.line_advance_mm
+                    + h.gap_mm
+            })
+            .unwrap_or(0.0);
+        let caption_below = item
+            .captions
+            .iter()
+            .flatten()
+            .map(|caption| (height(caption) + 0.5 + item.footer_padding_mm).max(0.0))
+            .fold(0.0, f64::max);
+
+        let min_for_labels = if item.image.is_some() {
+            cap_h + 2.0 * label_inset_v + above_reserve + below_reserve + 2.0
+        } else {
+            2.0 * label_inset_v + above_reserve + below_reserve + 4.0
+        };
+        let max_box_h = (page_h - heading_above - caption_below - 6.0)
+            .max(orig_h.min((page_h - 4.0).max(10.0)));
+        let target_h = orig_h.max(min_for_labels).min(max_box_h);
+
+        item.width = target_w;
+        item.height = target_h;
+        if let Some(labels) = item.labels.as_mut() {
+            labels.max_image_size_mm = Some((cap_w, cap_h));
+            labels.clamp_to_page_bounds = true;
+        }
+        expanded[idx] = true;
+    }
+
+    // Also isolate any stamp in a multi-stamp row whose Left/Right side labels would
+    // collide with a neighboring stamp in the row's spacing mode.
+    let count = row.items.len();
+    if count > 1 {
+        let sum_w: f64 = row.items.iter().map(|i| i.width).sum();
+        let est_gap = match row.mode {
+            RowMode::EqualSpace => ((page_w - sum_w) / (count + 1) as f64).max(0.0),
+            RowMode::FixedSpace(g) => g.max(0.0),
+            RowMode::Justified => ((page_w - sum_w) / (count - 1) as f64).max(0.0),
+        };
+        let side_reserves: Vec<(f64, f64)> = row
+            .items
+            .iter()
+            .map(|item| {
+                item.labels
+                    .as_ref()
+                    .map(|l| {
+                        (
+                            estimate_side_label_reserve_mm(
+                                l.left.as_ref(),
+                                l.wrap_width_mm,
+                                page_w,
+                            ),
+                            estimate_side_label_reserve_mm(
+                                l.right.as_ref(),
+                                l.wrap_width_mm,
+                                page_w,
+                            ),
+                        )
+                    })
+                    .unwrap_or((0.0, 0.0))
+            })
+            .collect();
+        for idx in 0..count {
+            let (l_need, r_need) = side_reserves[idx];
+            if l_need <= 0.0 && r_need <= 0.0 {
+                continue;
+            }
+            let collides_left = idx > 0 && (l_need + side_reserves[idx - 1].1) > est_gap + 0.5;
+            let collides_right =
+                idx + 1 < count && (r_need + side_reserves[idx + 1].0) > est_gap + 0.5;
+            if collides_left || collides_right {
+                expanded[idx] = true;
+            }
+        }
+    }
+
+    expanded
+}
+
+fn estimate_row_vertical_span(row: &Row) -> f64 {
+    row.items
+        .iter()
+        .map(|item| {
+            let heading_above = item
+                .heading
+                .as_ref()
+                .map(|h| {
+                    h.measured.ascent_mm
+                        + h.measured.lines.len().saturating_sub(1) as f64
+                            * h.measured.line_advance_mm
+                        + h.gap_mm
+                })
+                .unwrap_or(0.0);
+            let caption_below = item
+                .captions
+                .iter()
+                .flatten()
+                .map(|caption| (height(caption) + 0.5 + item.footer_padding_mm).max(0.0))
+                .fold(0.0, f64::max);
+            heading_above + item.height + caption_below
+        })
+        .fold(0.0, f64::max)
+}
+
+fn flush_onto_pages(
+    row: &mut Option<Row>,
+    pages: &mut Vec<ImportedPdfPage>,
+    top: &mut f64,
+    page_settings: &PageSettings,
+    total: usize,
+    generation_date: Option<chrono::NaiveDate>,
+) -> Result<()> {
+    let Some(mut active_row) = row.take() else {
+        return Ok(());
+    };
+    if active_row.items.is_empty() {
+        return Ok(());
+    }
+
+    let expanded = if let Some(current_page) = pages.last() {
+        assemble_row_items(&mut active_row, &current_page.layout)
+    } else {
+        vec![false; active_row.items.len()]
+    };
+
+    // Treat every auto-expanded / showcase stamp as a single self-contained assembled
+    // unit placed cleanly on its own centered sub-row so it never collides with neighbors
+    // or overflows the row width.
+    let any_expanded = expanded.iter().any(|&flag| flag);
+    let was_split = any_expanded && active_row.items.len() > 1;
+    let sub_rows: Vec<(Row, bool)> = if was_split {
+        let mut out = Vec::new();
+        let mut pending_normal: Vec<Item> = Vec::new();
+        let font = active_row.font;
+        let size = active_row.size;
+        let border = active_row.border;
+        let mode = active_row.mode;
+        let alignment = active_row.alignment;
+        let vertical = active_row.vertical;
+        for (item, is_exp) in active_row.items.into_iter().zip(expanded) {
+            if is_exp {
+                if !pending_normal.is_empty() {
+                    out.push((
+                        Row {
+                            font: font.clone(),
+                            size,
+                            border,
+                            mode,
+                            alignment,
+                            items: std::mem::take(&mut pending_normal),
+                            vertical,
+                        },
+                        false,
+                    ));
+                }
+                out.push((
+                    Row {
+                        font: font.clone(),
+                        size,
+                        border,
+                        mode,
+                        alignment: RowAlignment::Center,
+                        items: vec![item],
+                        vertical,
+                    },
+                    true,
+                ));
+            } else {
+                pending_normal.push(item);
+            }
+        }
+        if !pending_normal.is_empty() {
+            out.push((
+                Row {
+                    font,
+                    size,
+                    border,
+                    mode,
+                    alignment,
+                    items: pending_normal,
+                    vertical,
+                },
+                false,
+            ));
+        }
+        out
+    } else {
+        vec![(active_row, any_expanded)]
+    };
+
+    for (sub_row, is_assembled) in sub_rows {
+        if (is_assembled || was_split)
+            && let Some(current_page) = pages.last()
+        {
+            let needed_h = estimate_row_vertical_span(&sub_row);
+            let remaining_h = *top - current_page.layout.content_bounds.bottom;
+            let at_page_top = *top >= current_page.layout.content_bounds.top - 1.0;
+            if needed_h > remaining_h - 0.5 && !at_page_top {
+                let new_page_num = pages.len() + 1;
+                let layout = page_settings.resolve_with_context(
+                    new_page_num,
+                    total.max(new_page_num),
+                    generation_date,
+                )?;
+                *top = layout.content_bounds.top;
+                pages.push(ImportedPdfPage {
+                    layout,
+                    images: Vec::new(),
+                    text: Vec::new(),
+                    frames: Vec::new(),
+                    backgrounds: Vec::new(),
+                    inner_borders: Vec::new(),
+                    rules: Vec::new(),
+                });
+            }
+        }
+        let Some(page) = pages.last_mut() else {
+            return Err("Row requires PAGE_START".into());
+        };
+        let mut wrapped = Some(sub_row);
+        flush(
+            &mut wrapped,
+            page,
+            top,
+            page_settings.spacing().vertical_mm(),
+        )?;
+    }
+    Ok(())
 }
 
 fn flush(
@@ -606,22 +1872,142 @@ fn flush(
     top: &mut f64,
     spacing: f64,
 ) -> Result<()> {
-    let Some(row) = row.take() else {
+    let Some(mut row) = row.take() else {
         return Ok(());
     };
     if row.items.is_empty() {
         return Ok(());
     }
     let available = page.layout.content_bounds.right - page.layout.content_bounds.left;
-    let sum: f64 = row.items.iter().map(|i| i.width).sum();
-    let count = row.items.len();
-    let gap = row.gap.unwrap_or((available - sum) / (count + 1) as f64);
-    let used = sum + gap * (count - 1) as f64;
-    if gap < 0.0 || used > available {
-        return Err(
-            "Imported AlbumEasy row exceeds the page width; split the row explicitly".into(),
+    if row.items.len() == 1 && row.items[0].width > available + 1e-6 && available > 1.0 {
+        let orig_w = row.items[0].width;
+        let orig_h = row.items[0].height;
+        let scale = available / orig_w;
+        row.items[0].width = available;
+        row.items[0].height = (orig_h * scale).max(1.0);
+        log::warn!(
+            "Native PDF: oversized single stamp box ({:.1}x{:.1} mm) exceeded usable page width ({:.1} mm); scaled proportionally to {:.1}x{:.1} mm to fit. To print at full 1:1 size, use wider/landscape paper or edit the stamp dimensions.",
+            orig_w,
+            orig_h,
+            available,
+            row.items[0].width,
+            row.items[0].height
         );
     }
+    let sum: f64 = row.items.iter().map(|i| i.width).sum();
+    let count = row.items.len();
+    let (gap, left) = match row.mode {
+        RowMode::EqualSpace => {
+            let g = (available - sum) / (count + 1) as f64;
+            let used = sum + g * (count - 1) as f64;
+            if g < 0.0 || used > available + 1e-6 {
+                return Err(
+                    "Imported AlbumEasy row exceeds the page width; split the row explicitly"
+                        .into(),
+                );
+            }
+            let start = match row.alignment {
+                RowAlignment::Left => page.layout.content_bounds.left,
+                RowAlignment::Right => page.layout.content_bounds.right - used,
+                RowAlignment::Center | RowAlignment::Justified => {
+                    page.layout.content_bounds.left + (available - used) / 2.0
+                }
+            };
+            (g, start)
+        }
+        RowMode::FixedSpace(g) => {
+            let used = sum + g * (count - 1) as f64;
+            if g < 0.0 || used > available + 1e-6 {
+                return Err(
+                    "Imported AlbumEasy row exceeds the page width; split the row explicitly"
+                        .into(),
+                );
+            }
+            let start = match row.alignment {
+                RowAlignment::Left => page.layout.content_bounds.left,
+                RowAlignment::Right => page.layout.content_bounds.right - used,
+                RowAlignment::Justified if count > 1 => {
+                    let jg = (available - sum) / (count - 1) as f64;
+                    return flush_with_gap(
+                        row,
+                        page,
+                        top,
+                        spacing,
+                        jg,
+                        page.layout.content_bounds.left,
+                    );
+                }
+                RowAlignment::Center | RowAlignment::Justified => {
+                    page.layout.content_bounds.left + (available - used) / 2.0
+                }
+            };
+            (g, start)
+        }
+        RowMode::Justified => {
+            if sum > available + 1e-6 {
+                return Err(
+                    "Imported AlbumEasy row exceeds the page width; split the row explicitly"
+                        .into(),
+                );
+            }
+            if count == 1 {
+                (
+                    0.0,
+                    page.layout.content_bounds.left + (available - sum) / 2.0,
+                )
+            } else {
+                let g = (available - sum) / (count - 1) as f64;
+                (g, page.layout.content_bounds.left)
+            }
+        }
+    };
+    let left = if row.items.len() == 1
+        && let Some(labels) = row.items[0].labels.as_ref()
+        && labels.clamp_to_page_bounds
+        && (labels.left.is_some() || labels.right.is_some())
+    {
+        let left_need =
+            estimate_side_label_reserve_mm(labels.left.as_ref(), labels.wrap_width_mm, available);
+        let right_need =
+            estimate_side_label_reserve_mm(labels.right.as_ref(), labels.wrap_width_mm, available);
+        let item_w = row.items[0].width;
+        let avail_left = left - page.layout.content_bounds.left;
+        let avail_right = page.layout.content_bounds.right - (left + item_w);
+        if avail_left < left_need - 0.1 || avail_right < right_need - 0.1 {
+            let total_unit = left_need + item_w + right_need;
+            let balanced = if total_unit <= available {
+                page.layout.content_bounds.left + (available - total_unit) / 2.0 + left_need
+            } else {
+                let min_l = page.layout.content_bounds.left;
+                let max_l = (page.layout.content_bounds.right - item_w).max(min_l);
+                let ratio = if left_need + right_need > 1e-6 {
+                    left_need / (left_need + right_need)
+                } else {
+                    0.5
+                };
+                min_l + (max_l - min_l) * ratio
+            };
+            balanced.clamp(
+                page.layout.content_bounds.left,
+                (page.layout.content_bounds.right - item_w).max(page.layout.content_bounds.left),
+            )
+        } else {
+            left
+        }
+    } else {
+        left
+    };
+    flush_with_gap(row, page, top, spacing, gap, left)
+}
+
+fn flush_with_gap(
+    row: Row,
+    page: &mut ImportedPdfPage,
+    top: &mut f64,
+    spacing: f64,
+    gap: f64,
+    mut left: f64,
+) -> Result<()> {
     let row_items = row
         .items
         .iter()
@@ -644,7 +2030,6 @@ fn flush(
             }
         })
         .collect::<Vec<_>>();
-    let mut left = page.layout.content_bounds.left + (available - used) / 2.0;
     let lefts = row
         .items
         .iter()
@@ -666,24 +2051,61 @@ fn flush(
     })?;
     for (item, placed) in row.items.into_iter().zip(layout.items) {
         let bounds = placed.frame;
-        let image_bounds = Bounds {
-            left: bounds.left + item.image_horizontal_offset_mm,
-            right: bounds.right + item.image_horizontal_offset_mm,
-            bottom: bounds.bottom - item.image_vertical_offset_mm,
-            top: bounds.top - item.image_vertical_offset_mm,
-        };
-        page.images.push(StampImageSettings {
-            image_path: item.image,
-            box_bounds: image_bounds,
-            image_scale_pt_per_pixel: 1.0,
-            options: item.options,
-            image_padding_horizontal_mm: 0.0,
-            image_padding_vertical_mm: 0.0,
-            text_gap_mm: 0.0,
-            heading: None,
-            caption: None,
-            labels: None,
-        });
+        let inner_edge_inset = item
+            .inner_border
+            .and_then(|inner| inner.inner_edge_inset_mm(row.border));
+        let mut item_labels = item.labels;
+        if let (Some(edge), Some(labels)) = (inner_edge_inset, item_labels.as_mut()) {
+            labels.inner_border_inset_mm = edge + 0.4;
+        }
+        if let Some(image_path) = item.image {
+            let image_bounds = Bounds {
+                left: bounds.left + item.image_horizontal_offset_mm,
+                right: bounds.right + item.image_horizontal_offset_mm,
+                bottom: bounds.bottom - item.image_vertical_offset_mm,
+                top: bounds.top - item.image_vertical_offset_mm,
+            };
+            let has_inside_labels = item_labels
+                .as_ref()
+                .is_some_and(|l| l.above.is_some() || l.below.is_some());
+            let (extra_pad_h, extra_pad_v) = if let (Some(edge), true) =
+                (inner_edge_inset, has_inside_labels)
+            {
+                let (opt_h, opt_v) = match item.options.padding_unit {
+                    ImagePaddingUnit::Millimetres => (
+                        item.options.padding_horizontal,
+                        item.options.padding_vertical,
+                    ),
+                    ImagePaddingUnit::Percent => (
+                        (image_bounds.right - image_bounds.left) * item.options.padding_horizontal
+                            / 100.0,
+                        (image_bounds.top - image_bounds.bottom) * item.options.padding_vertical
+                            / 100.0,
+                    ),
+                };
+                let target = edge + 0.4;
+                ((target - opt_h).max(0.0), (target - opt_v).max(0.0))
+            } else {
+                (0.0, 0.0)
+            };
+            page.images.push(StampImageSettings {
+                image_path,
+                box_bounds: image_bounds,
+                image_scale_pt_per_pixel: 1.0,
+                options: item.options,
+                image_padding_horizontal_mm: extra_pad_h,
+                image_padding_vertical_mm: extra_pad_v,
+                text_gap_mm: 0.0,
+                heading: None,
+                caption: None,
+                labels: item_labels,
+            });
+        } else if let Some(labels) = item_labels {
+            let box_inset = inner_edge_inset.map(|edge| edge + 0.4).unwrap_or(0.7);
+            let positioned =
+                super::stamp_image::prepare_box_labels(bounds, &labels, box_inset, &page.layout)?;
+            page.text.extend(positioned);
+        }
         if item.frame && row.border > 0.0 {
             if item.outer_style.uses_legacy_rectangle() {
                 page.frames.push((bounds, row.border, item.border_colour));
@@ -707,12 +2129,20 @@ fn flush(
             page.text.push(heading);
         }
         if let Some(inside_text) = item.inside_text {
+            let v_offset =
+                if item.center_inside_text_vertically && item.text_vertical_offset_mm == 0.0 {
+                    let th = height(&inside_text);
+                    let bh = bounds.top - bounds.bottom;
+                    ((bh - th) / 2.0).max(0.5)
+                } else {
+                    item.text_vertical_offset_mm
+                };
             page.text.push(position_inside_text(
                 inside_text,
                 bounds,
                 item.text_horizontal_offset_mm,
-                item.text_vertical_offset_mm,
-                item.text_colour,
+                v_offset,
+                item.inside_text_colour.unwrap_or(item.text_colour),
             )?);
         }
         for (align, caption) in item.captions.into_iter().enumerate() {
@@ -744,6 +2174,16 @@ fn flush(
 /// Generates a PDF without invoking AlbumEasy. Unsupported commands are errors;
 /// comments must be applied explicitly to a separate test copy beforehand.
 pub fn render_file(input: &Path, output: &Path) -> Result<usize> {
+    render_file_with_config(input, output, None)
+}
+
+/// Generates a PDF with the native renderer, optionally overlaying all enabled
+/// `[native_pdf.*]` settings from the active `config.toml`.
+pub fn render_file_with_config(
+    input: &Path,
+    output: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
     if !matches!(
         input.extension().and_then(|e| e.to_str()),
         Some("txt" | "stampalbum")
@@ -752,14 +2192,123 @@ pub fn render_file(input: &Path, output: &Path) -> Result<usize> {
     }
     let source =
         fs::read_to_string(input).map_err(|e| format!("Cannot read {}: {e}", input.display()))?;
-    render(
+    render_with_config(
         &source,
         input.parent().unwrap_or_else(|| Path::new("")),
         output,
+        native_cfg,
     )
 }
 
+/// Dry-run parse and layout validation of an album `.txt` or `.stampalbum` file
+/// without writing a PDF. Returns the validated page count on success.
+pub fn validate_file_with_config(
+    input: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
+    if !matches!(
+        input.extension().and_then(|e| e.to_str()),
+        Some("txt" | "stampalbum")
+    ) {
+        return Err("AlbumEasy input must use .txt or .stampalbum".into());
+    }
+    let source =
+        fs::read_to_string(input).map_err(|e| format!("Cannot read {}: {e}", input.display()))?;
+    validate_with_config(
+        &source,
+        input.parent().unwrap_or_else(|| Path::new("")),
+        native_cfg,
+    )
+}
+
+/// Dry-run parse and layout validation of album source text without writing a PDF.
+pub fn validate_with_config(
+    source: &str,
+    assets: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
+    build_or_render_with_config(source, assets, None, native_cfg)
+}
+
 pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
+    render_with_config(source, assets, output, None)
+}
+
+fn sanitize_for_winansi(text: &str) -> String {
+    use oxidize_pdf::text::TextEncoding;
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch == '\n' || ch == '\r' {
+            out.push('\n');
+            continue;
+        }
+        if ch.is_control() {
+            out.push(' ');
+            continue;
+        }
+        let s = ch.to_string();
+        if TextEncoding::WinAnsiEncoding.encode_strict(&s).is_ok() {
+            out.push(ch);
+        } else {
+            let replacement = match ch {
+                '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2212}' => "-",
+                '\u{00A0}' | '\u{2009}' | '\u{202F}' => " ",
+                '\u{2032}' => "'",
+                '\u{2033}' => "\"",
+                '\u{00D7}' => "x",
+                _ => "?",
+            };
+            out.push_str(replacement);
+        }
+    }
+    out
+}
+
+fn measure_paragraph_text(font: &str, size_pt: f64, text: &str) -> Result<MeasuredText> {
+    match MeasuredText::new(font, size_pt, text) {
+        Ok(m) => Ok(m),
+        Err(_) => {
+            let cleaned = sanitize_for_winansi(text);
+            MeasuredText::new(font, size_pt, &cleaned)
+        }
+    }
+}
+
+fn is_builtin_font_token(token: &str) -> bool {
+    matches!(
+        token,
+        "HN" | "HB" | "HI" | "HS" | "TN" | "TB" | "TI" | "TS" | "CN" | "CB" | "CI" | "CS"
+    )
+}
+
+pub fn render_with_config(
+    source: &str,
+    assets: &Path,
+    output: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
+    build_or_render_with_config(source, assets, Some(output), native_cfg)
+}
+
+fn build_or_render_with_config(
+    source: &str,
+    assets: &Path,
+    output: Option<&Path>,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<usize> {
+    let (settings, pages) = build_pages_with_config(source, assets, native_cfg)?;
+    let count = pages.len();
+    if let Some(output_path) = output {
+        write_imported_album_pdf(&settings, pages, output_path)?;
+    }
+    Ok(count)
+}
+
+fn build_pages_with_config(
+    source: &str,
+    assets: &Path,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+) -> Result<(PageSettings, Vec<ImportedPdfPage>)> {
     let commands = input_commands(source)?;
     let mut size = None;
     let mut margins = None;
@@ -823,7 +2372,7 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         n(c, 3)?,
                     ])?);
                 }
-                "ALBUM_PAGES_SPACING" => {
+                "ALBUM_PAGES_SPACING" | "NATIVE_PAGE_SPACING" | "NATIVE_PAGES_SPACING" => {
                     count(c, 2, 2)?;
                     spacing = Some(Spacing::parse(&[n(c, 0)?, n(c, 1)?])?);
                 }
@@ -854,11 +2403,14 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         border_colour_name = c.args.last().unwrap().value.clone();
                     }
                 }
-                "ALBUM_PAGES_DECORATIVE_BORDER" => {
+                "ALBUM_PAGES_DECORATIVE_BORDER" | "NATIVE_PAGE_DECORATIVE_BORDER" => {
                     count(c, 1, 1)?;
                     decorative_border_file = Some((c.line, text(c, 0)?.to_string()));
                 }
-                "COLOR_ALBUM_DECORATIVE_BORDER" | "COLOUR_ALBUM_DECORATIVE_BORDER" => {
+                "COLOR_ALBUM_DECORATIVE_BORDER"
+                | "COLOUR_ALBUM_DECORATIVE_BORDER"
+                | "NATIVE_DECORATIVE_BORDER_COLOR"
+                | "NATIVE_DECORATIVE_BORDER_COLOUR" => {
                     count(c, 1, 1)?;
                     if c.args[0].quoted {
                         return Err(
@@ -970,16 +2522,26 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                     count(c, 1, 1)?;
                     footer_pad = n(c, 0)?;
                 }
-                "ALBUM_PAGES_FOOTER_NUMBER" => {
+                "ALBUM_PAGES_FOOTER_NUMBER" | "ALBUM_PAGES_NUMBER" => {
                     count(c, 3, 6)?;
                     if c.args[0].quoted || c.args[2].quoted {
-                        return Err("Footer font and position must be unquoted".into());
+                        return Err("Page number font and position must be unquoted".into());
                     }
-                    footer_number = Some((
+                    let pos_upper = c.args[2].value.to_ascii_uppercase();
+                    let (is_header, pos_token) = match pos_upper.as_str() {
+                        "TL" => (true, "L"),
+                        "TR" => (true, "R"),
+                        "TC" => (true, "C"),
+                        "BL" => (false, "L"),
+                        "BR" => (false, "R"),
+                        "BC" => (false, "C"),
+                        other => (false, other),
+                    };
+                    let parsed = (
                         c.line,
                         c.args[0].value.clone(),
                         n(c, 1)?,
-                        HeaderPosition::parse(&c.args[2].value)?,
+                        HeaderPosition::parse(pos_token)?,
                         if c.args.len() > 3 {
                             integer(&c.args[3], &c.name, 4)?
                         } else {
@@ -995,7 +2557,12 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         } else {
                             String::new()
                         },
-                    ));
+                    );
+                    if is_header {
+                        header_number = Some(parsed);
+                    } else {
+                        footer_number = Some(parsed);
+                    }
                 }
                 "ALBUM_PAGES_TITLE" => {
                     count(c, 3, 4)?;
@@ -1119,6 +2686,13 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
             )
             .map_err(|e| format!("Line {line}: {e}"))?;
     }
+    if let Some(ncfg) = native_cfg {
+        settings.apply_native_overrides(&ncfg.config.page_settings, ncfg.apply_border_colors);
+    }
+    let stamp_text_policy: Option<&StampTextPolicy> =
+        native_cfg.and_then(|ncfg| ncfg.config.stamp_text.as_ref());
+    let side_label_cfg = native_cfg.and_then(|ncfg| ncfg.config.stamp_image_side_labels);
+    let generation_date = settings.capture_generation_date();
     let total = commands
         .iter()
         .filter(|c| {
@@ -1139,6 +2713,7 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
     let mut row = None;
     let mut top = 0.0;
     let mut adjust = 0.0;
+    let mut auto_expand = false;
     let mut options = StampImageOptions {
         padding_unit: ImagePaddingUnit::Millimetres,
         padding_horizontal: 0.7,
@@ -1163,6 +2738,7 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
     let mut footer_padding_mm = 0.0;
     let mut vertical = VerticalAlignment::Top;
     let mut current_border_colour = AlbumBorderColour::parse(&[&border_colour_name])?;
+    let mut border_colour_overridden_mid_doc = false;
     let mut page_settings = settings.clone();
     for (command_index, c) in commands.iter().enumerate() {
         let result = (|| -> Result<()> {
@@ -1172,16 +2748,20 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                 | "NATIVE_PAGE_START_VAR"
                 | "NATIVE_PAGE_BREAK"
                 | "NATIVE_PAGE_START" => {
-                    if let Some(page) = pages.last_mut() {
-                        flush(
+                    if !pages.is_empty() {
+                        flush_onto_pages(
                             &mut row,
-                            page,
+                            &mut pages,
                             &mut top,
-                            page_settings.spacing().vertical_mm(),
+                            &page_settings,
+                            total,
+                            generation_date,
                         )?;
                     }
                     page_settings = settings.clone();
-                    page_settings.set_border_colour(current_border_colour);
+                    if border_colour_overridden_mid_doc {
+                        page_settings.set_border_colour(current_border_colour);
+                    }
                     if matches!(
                         c.name.to_uppercase().as_str(),
                         "PAGE_START_VAR" | "NATIVE_PAGE_START_VAR"
@@ -1193,8 +2773,11 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         page_settings
                             .set_page_spacing(Some(Spacing::parse(&[n(c, 0)?, n(c, 1)?])?));
                     }
-                    let layout =
-                        page_settings.resolve_with_context(pages.len() + 1, total, None)?;
+                    let layout = page_settings.resolve_with_context(
+                        pages.len() + 1,
+                        total,
+                        generation_date,
+                    )?;
                     top = layout.content_bounds.top;
                     pages.push(ImportedPdfPage {
                         layout,
@@ -1203,21 +2786,31 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         frames: Vec::new(),
                         backgrounds: Vec::new(),
                         inner_borders: Vec::new(),
+                        rules: Vec::new(),
                     });
                 }
                 "ROW_ALIGN_TOP" | "ROW_ALIGN_MIDDLE" | "ROW_ALIGN_BOTTOM" => {
                     count(c, 0, 0)?;
-                    if let Some(page) = pages.last_mut() {
-                        flush(
-                            &mut row,
-                            page,
-                            &mut top,
-                            page_settings.spacing().vertical_mm(),
-                        )?;
+                    let new_vertical =
+                        VerticalAlignment::parse(c.name.trim_start_matches("ROW_ALIGN_"))?;
+                    if let Some(active_row) = row.as_mut() {
+                        if active_row.items.is_empty() {
+                            // ROW_ALIGN_* immediately following ROW_START_* applies to the open row.
+                            active_row.vertical = new_vertical;
+                        } else if !pages.is_empty() {
+                            flush_onto_pages(
+                                &mut row,
+                                &mut pages,
+                                &mut top,
+                                &page_settings,
+                                total,
+                                generation_date,
+                            )?;
+                        }
                     }
-                    vertical = VerticalAlignment::parse(c.name.trim_start_matches("ROW_ALIGN_"))?;
+                    vertical = new_vertical;
                 }
-                "ALBUM_STAMP_SETTINGS_SAVE" => {
+                "ALBUM_STAMP_SETTINGS_SAVE" | "NATIVE_STAMP_SETTINGS_SAVE" => {
                     count(c, 0, 0)?;
                     save_stamp_settings(
                         &mut saved_stamp_settings,
@@ -1236,11 +2829,12 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                             heading_padding,
                             footer_alignment,
                             footer_padding_mm,
+                            auto_expand,
                         ),
                         &c.name,
                     )?;
                 }
-                "ALBUM_STAMP_SETTINGS_RESTORE" => {
+                "ALBUM_STAMP_SETTINGS_RESTORE" | "NATIVE_STAMP_SETTINGS_RESTORE" => {
                     count(c, 0, 0)?;
                     (
                         adjust,
@@ -1257,6 +2851,7 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         heading_padding,
                         footer_alignment,
                         footer_padding_mm,
+                        auto_expand,
                     ) = restore_stamp_settings(&mut saved_stamp_settings, &c.name)?;
                 }
                 "COLOR_STAMP_BORDER"
@@ -1326,8 +2921,11 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                 | "NATIVE_BORDER_COLOR" => {
                     count(c, 1, 1)?;
                     let parsed = AlbumBorderColour::parse(&[&c.args[0].value])?;
-                    current_border_colour = parsed;
-                    page_settings.set_border_colour(parsed);
+                    if !pages.is_empty() {
+                        current_border_colour = parsed;
+                        border_colour_overridden_mid_doc = true;
+                        page_settings.set_border_colour(parsed);
+                    }
                     if let Some(page) = pages.last_mut() {
                         let margin_bounds = page.layout.margin_bounds;
                         page.layout.border_strokes = page_settings
@@ -1351,7 +2949,7 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                     let page_num = pages.len();
                     if let Some(page) = pages.last_mut() {
                         let new_layout =
-                            page_settings.resolve_with_context(page_num, total, None)?;
+                            page_settings.resolve_with_context(page_num, total, generation_date)?;
                         top = new_layout.content_bounds.top;
                         page.layout = new_layout;
                     }
@@ -1367,7 +2965,9 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                             .transpose()?;
                     }
                 }
-                "COLOR_STAMP_BACKGROUND" | "COLOUR_STAMP_BACKGROUND" => {
+                "COLOR_STAMP_BACKGROUND"
+                | "COLOUR_STAMP_BACKGROUND"
+                | "NATIVE_STAMP_BACKGROUND" => {
                     count(c, 1, 1)?;
                     if c.args[0].quoted {
                         return Err("Stamp background requires an unquoted named colour".into());
@@ -1378,7 +2978,31 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                     count(c, 1, 1)?;
                     adjust = n(c, 0)?;
                 }
-                "STAMP_BORDER_STYLE" | "STAMP_INNER_BORDER_STYLE" => {
+                "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA" => {
+                    count(c, 1, 1)?;
+                    adjust += n(c, 0)?;
+                }
+                "NATIVE_STAMP_AUTO_EXPAND" => {
+                    count(c, 1, 1)?;
+                    if c.args[0].quoted {
+                        return Err(
+                            "NATIVE_STAMP_AUTO_EXPAND requires an unquoted ON or OFF".into()
+                        );
+                    }
+                    auto_expand = match c.args[0].value.to_ascii_uppercase().as_str() {
+                        "ON" | "TRUE" | "YES" | "1" => true,
+                        "OFF" | "FALSE" | "NO" | "0" => false,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_AUTO_EXPAND argument must be ON or OFF".into()
+                            );
+                        }
+                    };
+                }
+                "STAMP_BORDER_STYLE"
+                | "NATIVE_STAMP_BORDER_STYLE"
+                | "STAMP_INNER_BORDER_STYLE"
+                | "NATIVE_STAMP_INNER_BORDER_STYLE" => {
                     if c.args.iter().any(|arg| arg.quoted) {
                         return Err("Border styles/selectors must be unquoted".into());
                     }
@@ -1387,7 +3011,10 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         .iter()
                         .map(|arg| arg.value.as_str())
                         .collect::<Vec<_>>();
-                    if c.name == "STAMP_BORDER_STYLE" {
+                    if matches!(
+                        c.name.as_str(),
+                        "STAMP_BORDER_STYLE" | "NATIVE_STAMP_BORDER_STYLE"
+                    ) {
                         outer_style.apply(&values)?;
                         frame = !matches!(outer_style.style, InnerBorderStyle::Blank);
                     } else {
@@ -1412,7 +3039,9 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                     }
                     inner_colour = NamedColour::parse(&c.args[0].value)?;
                 }
-                "ALBUM_STAMP_IMG_NEW_SETTING" | "ALBUM_STAMP_IMG_NEW_SETTING_PCNT" => {
+                "ALBUM_STAMP_IMG_SETTING"
+                | "ALBUM_STAMP_IMG_NEW_SETTING"
+                | "ALBUM_STAMP_IMG_NEW_SETTING_PCNT" => {
                     count(c, 1, 3)?;
                     options.padding_unit = if c.name.ends_with("PCNT") {
                         ImagePaddingUnit::Percent
@@ -1454,38 +3083,188 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                     count(c, 0, 0)?;
                     options.visible = true;
                 }
-                "ROW_START_ES" | "ROW_START_FS" => {
+                "ROW_START_ES" | "ROW_START_FS" | "ROW_START_JS" => {
+                    let upper = c.name.to_ascii_uppercase();
                     count(
                         c,
-                        if c.name.ends_with("FS") { 4 } else { 3 },
-                        if c.name.ends_with("FS") { 4 } else { 3 },
+                        if upper.ends_with("FS") { 4 } else { 3 },
+                        if upper.ends_with("FS") { 4 } else { 3 },
                     )?;
-                    let page = pages.last_mut().ok_or("Row requires PAGE_START")?;
-                    flush(
+                    if pages.is_empty() {
+                        return Err("Row requires PAGE_START".into());
+                    }
+                    flush_onto_pages(
                         &mut row,
-                        page,
+                        &mut pages,
                         &mut top,
-                        page_settings.spacing().vertical_mm(),
+                        &page_settings,
+                        total,
+                        generation_date,
                     )?;
                     let font = c.args[0].value.clone();
                     let size = n(c, 1)?;
                     MeasuredText::new(&font, size, "Validate font")?;
                     let border = n(c, 2)?;
-                    let gap = if c.name.ends_with("FS") {
-                        Some(n(c, 3)?)
+                    let mode = if upper.ends_with("FS") {
+                        let g = n(c, 3)?;
+                        if g < 0.0 {
+                            return Err("Row border and gap must be nonnegative".into());
+                        }
+                        RowMode::FixedSpace(g)
+                    } else if upper.ends_with("JS") {
+                        RowMode::Justified
                     } else {
-                        None
+                        RowMode::EqualSpace
                     };
-                    if border < 0.0 || gap.is_some_and(|g| g < 0.0) {
+                    if border < 0.0 {
                         return Err("Row border and gap must be nonnegative".into());
                     }
                     row = Some(Row {
                         font,
                         size,
                         border,
-                        gap,
+                        mode,
+                        alignment: page_settings.row_alignment(),
                         items: Vec::new(),
                         vertical,
+                    });
+                }
+                "STAMP_ADD_BLANK" | "STAMP_ADD_BLANK_IMG" => {
+                    count(c, 2, 7)?;
+                    let row = row
+                        .as_mut()
+                        .ok_or_else(|| format!("{} requires ROW_START", c.name))?;
+                    let width = n(c, 0)? + adjust;
+                    let height = n(c, 1)? + adjust;
+                    if width <= 0.0 || height <= 0.0 {
+                        return Err("Adjusted stamp dimensions must be positive".into());
+                    }
+                    row.items.push(Item {
+                        width,
+                        height,
+                        image: None,
+                        options,
+                        captions: vec![None, None, None],
+                        footer_alignment,
+                        footer_padding_mm,
+                        heading: None,
+                        frame: false,
+                        outer_style,
+                        background: None,
+                        border_colour: stamp_colour,
+                        text_colour,
+                        inner_border: None,
+                        inside_text: None,
+                        inside_text_colour: None,
+                        center_inside_text_vertically: true,
+                        image_horizontal_offset_mm: 0.0,
+                        image_vertical_offset_mm: 0.0,
+                        text_horizontal_offset_mm: 0.0,
+                        text_vertical_offset_mm: 0.0,
+                        labels: None,
+                        auto_expand: false,
+                    });
+                }
+                "STAMP_ADD" => {
+                    count(c, 6, 7)?;
+                    let row = row.as_mut().ok_or("STAMP_ADD requires ROW_START")?;
+                    let no_frame = if c.args.len() == 7 {
+                        if c.args[6].quoted || c.args[6].value != "NO_FRAME" {
+                            return Err(
+                                "Optional STAMP_ADD suffix must be unquoted NO_FRAME".into()
+                            );
+                        }
+                        true
+                    } else {
+                        false
+                    };
+                    let width = n(c, 0)? + adjust;
+                    let height = n(c, 1)? + adjust;
+                    if width <= 0.0 || height <= 0.0 {
+                        return Err("Adjusted stamp dimensions must be positive".into());
+                    }
+                    let inside_raw = text(c, 2)?;
+                    // Detect legacy US1847 6-arg form: STAMP_ADD (w h "text" "HN" "12" "black")
+                    let legacy_us1847 = c.args.len() == 6
+                        && is_builtin_font_token(&c.args[3].value)
+                        && c.args[4].value.parse::<f64>().is_ok_and(|v| v > 0.0)
+                        && NamedColour::parse(&c.args[5].value).is_ok();
+                    let (inside_text, inside_text_colour, captions) = if legacy_us1847 {
+                        let box_font = &c.args[3].value;
+                        let box_size = c.args[4]
+                            .value
+                            .parse::<f64>()
+                            .map_err(|_| "Invalid font size in STAMP_ADD".to_string())?;
+                        let box_colour = NamedColour::parse(&c.args[5].value)?;
+                        let measured = if inside_raw.trim().is_empty() {
+                            None
+                        } else {
+                            let m = measure_paragraph_text(box_font, box_size, inside_raw)?;
+                            let wrap_w = (width - 2.0).max(2.0);
+                            Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
+                        };
+                        (measured, Some(box_colour), vec![None, None, None])
+                    } else {
+                        let measured_inside = if inside_raw.trim().is_empty() {
+                            None
+                        } else {
+                            let m = measure_paragraph_text(&row.font, row.size, inside_raw)?;
+                            let wrap_w = (width - 2.0).max(2.0);
+                            Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
+                        };
+                        let mut caps = Vec::new();
+                        for i in 3..6 {
+                            let value = text(c, i)?;
+                            let measured = if value.trim().is_empty() {
+                                None
+                            } else {
+                                let m = MeasuredText::new(&row.font, row.size, value)?;
+                                if let Some(policy) = stamp_text_policy {
+                                    let wrap_w = policy.wrap_width_mm(width)?;
+                                    Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
+                                } else {
+                                    Some(m)
+                                }
+                            };
+                            caps.push(measured);
+                        }
+                        (measured_inside, None, caps)
+                    };
+                    row.items.push(Item {
+                        width,
+                        height,
+                        image: None,
+                        options,
+                        captions,
+                        footer_alignment,
+                        footer_padding_mm,
+                        heading: None,
+                        frame: frame && !no_frame,
+                        outer_style,
+                        background: if no_frame { None } else { background },
+                        border_colour: stamp_colour,
+                        text_colour,
+                        inner_border: if no_frame {
+                            None
+                        } else {
+                            let mut inner = StampInnerBorder::new(
+                                inner_dimensions.0,
+                                inner_dimensions.1,
+                                inner_style.style,
+                                inner_colour,
+                            )?;
+                            inner.state = inner_style;
+                            Some(inner)
+                        },
+                        inside_text,
+                        inside_text_colour,
+                        center_inside_text_vertically: true,
+                        image_horizontal_offset_mm: 0.0,
+                        image_vertical_offset_mm: 0.0,
+                        text_horizontal_offset_mm: 0.0,
+                        text_vertical_offset_mm: 0.0,
+                        labels: None,
+                        auto_expand,
                     });
                 }
                 "STAMP_ADD_IMG" => {
@@ -1507,14 +3286,20 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         let measured = if value.trim().is_empty() {
                             None
                         } else {
-                            Some(MeasuredText::new(&row.font, row.size, value)?)
+                            let m = MeasuredText::new(&row.font, row.size, value)?;
+                            if let Some(policy) = stamp_text_policy {
+                                let wrap_w = policy.wrap_width_mm(width)?;
+                                Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
+                            } else {
+                                Some(m)
+                            }
                         };
                         captions.push(measured);
                     }
                     row.items.push(Item {
                         width,
                         height,
-                        image: assets.join(path),
+                        image: Some(assets.join(path)),
                         options,
                         captions,
                         footer_alignment,
@@ -1542,26 +3327,215 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                             .filter(|value| !value.trim().is_empty())
                             .map(|value| MeasuredText::new(&row.font, row.size, &value))
                             .transpose()?,
+                        inside_text_colour: None,
+                        center_inside_text_vertically: false,
                         image_horizontal_offset_mm: overload.image_horizontal_offset_mm,
                         image_vertical_offset_mm: overload.image_vertical_offset_mm,
                         text_horizontal_offset_mm: overload.text_horizontal_offset_mm,
                         text_vertical_offset_mm: overload.text_vertical_offset_mm,
+                        labels: None,
+                        auto_expand,
                     });
                 }
-                "STAMP_HEADING_PADDING" => {
+                "STAMP_HEADING_PADDING" | "NATIVE_STAMP_HEADING_PADDING" => {
                     count(c, 1, 1)?;
                     heading_padding = stamp_heading::signed_mm(n(c, 0)?, &c.name)?;
                 }
-                "STAMP_FOOTER_TXT_ALIGN" => {
+                "STAMP_FOOTER_TXT_ALIGN" | "NATIVE_STAMP_FOOTER_TEXT_ALIGN" => {
                     count(c, 1, 1)?;
                     if c.args[0].quoted {
                         return Err("Footer text alignment must be unquoted".into());
                     }
                     footer_alignment = FooterTextAlignment::parse(&c.args[0].value)?;
                 }
-                "STAMP_FOOTER_TXT_PAD" => {
+                "STAMP_FOOTER_TXT_PAD" | "NATIVE_STAMP_FOOTER_TEXT_PAD" => {
                     count(c, 1, 1)?;
                     footer_padding_mm = stamp_heading::signed_mm(n(c, 0)?, &c.name)?;
+                }
+                "NATIVE_STAMP_IMAGE_POLICY" => {
+                    count(c, 7, 7)?;
+                    let padding_unit = match c.args[0].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.padding_unit,
+                        "MM" => ImagePaddingUnit::Millimetres,
+                        "PERCENT" => ImagePaddingUnit::Percent,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY unit must be MM, PERCENT, or INHERIT"
+                                    .into(),
+                            );
+                        }
+                    };
+                    let padding_horizontal = if c.args[1].value.eq_ignore_ascii_case("INHERIT") {
+                        options.padding_horizontal
+                    } else {
+                        let val = n(c, 1)?;
+                        if val < 0.0 {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY horizontal padding must be >= 0".into(),
+                            );
+                        }
+                        val
+                    };
+                    let padding_vertical = if c.args[2].value.eq_ignore_ascii_case("INHERIT") {
+                        options.padding_vertical
+                    } else {
+                        let val = n(c, 2)?;
+                        if val < 0.0 {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY vertical padding must be >= 0".into()
+                            );
+                        }
+                        val
+                    };
+                    let stretch_small = match c.args[3].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.stretch_small,
+                        "STRETCH_SMALL" => true,
+                        "NO_STRETCH" => false,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY stretch must be STRETCH_SMALL, NO_STRETCH, or INHERIT"
+                                    .into(),
+                            );
+                        }
+                    };
+                    let aspect_ratio = match c.args[4].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.aspect_ratio,
+                        "PRESERVE" => ImageAspectRatio::Preserve,
+                        "FIT" => ImageAspectRatio::Fit,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY aspect must be PRESERVE, FIT, or INHERIT"
+                                    .into(),
+                            );
+                        }
+                    };
+                    let grayscale = match c.args[5].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.grayscale,
+                        "GRAYSCALE" => true,
+                        "COLOUR" | "COLOR" => false,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY colour mode must be COLOUR, GRAYSCALE, or INHERIT"
+                                    .into(),
+                            );
+                        }
+                    };
+                    let visible = match c.args[6].value.to_ascii_uppercase().as_str() {
+                        "INHERIT" => options.visible,
+                        "VISIBLE" => true,
+                        "HIDDEN" => false,
+                        _ => {
+                            return Err(
+                                "NATIVE_STAMP_IMAGE_POLICY visibility must be VISIBLE, HIDDEN, or INHERIT"
+                                    .into(),
+                            );
+                        }
+                    };
+                    options = StampImageOptions {
+                        padding_unit,
+                        padding_horizontal,
+                        padding_vertical,
+                        stretch_small,
+                        aspect_ratio,
+                        grayscale,
+                        visible,
+                    };
+                }
+                "NATIVE_STAMP_IMAGE_LABEL" => {
+                    count(c, 5, 5)?;
+                    let row = row
+                        .as_mut()
+                        .ok_or("NATIVE_STAMP_IMAGE_LABEL requires a preceding stamp in a row")?;
+                    let item = row
+                        .items
+                        .last_mut()
+                        .ok_or("NATIVE_STAMP_IMAGE_LABEL requires a preceding stamp")?;
+                    let font = c.args[0].value.clone();
+                    let size = n(c, 1)?;
+                    let colour = NamedColour::parse(&c.args[2].value)?;
+                    let above_txt = text(c, 3)?;
+                    let below_txt = text(c, 4)?;
+                    let above = if above_txt.trim().is_empty() {
+                        None
+                    } else {
+                        MeasuredText::new(&font, size, above_txt)?;
+                        Some(StampTextSettings::new(above_txt, &font, size, colour))
+                    };
+                    let below = if below_txt.trim().is_empty() {
+                        None
+                    } else {
+                        MeasuredText::new(&font, size, below_txt)?;
+                        Some(StampTextSettings::new(below_txt, &font, size, colour))
+                    };
+                    if above.is_some() || below.is_some() {
+                        let labels = item.labels.get_or_insert_with(StampImageLabels::default);
+                        labels.above = above;
+                        labels.below = below;
+                    }
+                }
+                "NATIVE_STAMP_IMAGE_SIDE_LABEL" => {
+                    count(c, 4, 7)?;
+                    let row = row.as_mut().ok_or(
+                        "NATIVE_STAMP_IMAGE_SIDE_LABEL requires a preceding stamp in a row",
+                    )?;
+                    let item = row
+                        .items
+                        .last_mut()
+                        .ok_or("NATIVE_STAMP_IMAGE_SIDE_LABEL requires a preceding stamp")?;
+                    let has_size = matches!(c.args.len(), 5 | 7);
+                    let has_wrap = matches!(c.args.len(), 6 | 7);
+                    let colour_idx = if has_size { 2 } else { 1 };
+                    let font = c.args[0].value.clone();
+                    let default_size = side_label_cfg
+                        .map(|cfg| cfg.default_font_size_pt)
+                        .unwrap_or(3.5);
+                    let size = if has_size {
+                        Some(n(c, 1)?)
+                    } else {
+                        Some(default_size)
+                    };
+                    let colour = NamedColour::parse(&c.args[colour_idx].value)?;
+                    let (wrap_width_mm, max_lines, left_idx, right_idx) = if has_wrap {
+                        let w = n(c, colour_idx + 1)?;
+                        let ml = n(c, colour_idx + 2)? as usize;
+                        (
+                            Some(w.max(1.0)),
+                            Some(ml.max(1)),
+                            colour_idx + 3,
+                            colour_idx + 4,
+                        )
+                    } else {
+                        (
+                            side_label_cfg.map(|cfg| cfg.default_wrap_width_mm),
+                            side_label_cfg.map(|cfg| cfg.default_max_lines),
+                            colour_idx + 1,
+                            colour_idx + 2,
+                        )
+                    };
+                    let left_txt = text(c, left_idx)?;
+                    let right_txt = text(c, right_idx)?;
+                    let left = if left_txt.trim().is_empty() {
+                        None
+                    } else {
+                        Some(StampSideLabelSettings::new(left_txt, &font, size, colour))
+                    };
+                    let right = if right_txt.trim().is_empty() {
+                        None
+                    } else {
+                        Some(StampSideLabelSettings::new(right_txt, &font, size, colour))
+                    };
+                    if left.is_some() || right.is_some() {
+                        let labels = item.labels.get_or_insert_with(StampImageLabels::default);
+                        labels.left = left;
+                        labels.right = right;
+                        labels.clamp_to_page_bounds = true;
+                        if wrap_width_mm.is_some() {
+                            labels.wrap_width_mm = wrap_width_mm;
+                        }
+                        if max_lines.is_some() {
+                            labels.max_lines = max_lines;
+                        }
+                    }
                 }
                 "TEXT_LINE_LEADING" => {
                     count(c, 1, 1)?;
@@ -1574,7 +3548,12 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                 }
                 "STAMP_HEADING" | "STAMP_HEADING_VA" => {
                     count(c, 3, 4)?;
-                    if command_index == 0 || commands[command_index - 1].name != "STAMP_ADD_IMG" {
+                    if command_index == 0
+                        || !matches!(
+                            commands[command_index - 1].name.as_str(),
+                            "STAMP_ADD_IMG" | "STAMP_ADD"
+                        )
+                    {
                         return Err(format!("{} must immediately follow STAMP_ADD_IMG", c.name));
                     }
                     let item = row
@@ -1584,7 +3563,11 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                     if c.args[0].quoted {
                         return Err("Heading font must be unquoted".into());
                     }
-                    let measured = MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
+                    let mut measured = MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
+                    if let Some(policy) = stamp_text_policy {
+                        let wrap_w = policy.wrap_width_mm(item.width)?;
+                        measured = measured.wrapped_to_width(wrap_w).unwrap_or(measured);
+                    }
                     // AlbumEasy's heading gap is one font-size unit to the last baseline.
                     let gap = super::units::points_to_mm(measured.size_pt) + heading_padding;
                     item.heading = Some(StampHeading::new(
@@ -1599,25 +3582,156 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                         heading_colour,
                     )?);
                 }
-                "PAGE_VSPACE" | "PAGE_TEXT" | "PAGE_TEXT_CENTRE" | "PAGE_TEXT_RIGHT" => {
-                    let page = pages.last_mut().ok_or("Page content requires PAGE_START")?;
-                    flush(
+                "PAGE_RULE_H" => {
+                    count(c, 1, 3)?;
+                    if pages.is_empty() {
+                        return Err("PAGE_RULE_H requires PAGE_START".into());
+                    }
+                    flush_onto_pages(
                         &mut row,
-                        page,
+                        &mut pages,
                         &mut top,
-                        page_settings.spacing().vertical_mm(),
+                        &page_settings,
+                        total,
+                        generation_date,
                     )?;
+                    let page = pages.last_mut().ok_or("PAGE_RULE_H requires PAGE_START")?;
+                    let thickness = n(c, 0)?;
+                    if thickness < 0.0 {
+                        return Err("PAGE_RULE_H thickness must be nonnegative".into());
+                    }
+                    let (inset, vspace) = match c.args.len() {
+                        1 => (0.0, 0.0),
+                        2 => (0.0, n(c, 1)?),
+                        _ => (n(c, 1)?, n(c, 2)?),
+                    };
+                    let left = page.layout.content_bounds.left + inset;
+                    let right = page.layout.content_bounds.right - inset;
+                    if left >= right {
+                        return Err("PAGE_RULE_H horizontal inset leaves no rule width".into());
+                    }
+                    let y = top - thickness / 2.0;
+                    page.rules
+                        .push(((left, y), (right, y), thickness, border_colour));
+                    top -= thickness + vspace;
+                    if !top.is_finite()
+                        || top < page.layout.content_bounds.bottom
+                        || top > page.layout.content_bounds.top
+                    {
+                        return Err("PAGE_RULE_H exceeds content bounds".into());
+                    }
+                }
+                "PAGE_TEXT_PARAGRAPH_START" => {
+                    // Last argument is the collected paragraph body attached by input_commands().
+                    if c.args.len() < 3 {
+                        return Err(
+                            "PAGE_TEXT_PARAGRAPH_START requires font, size, and body".into()
+                        );
+                    }
+                    if pages.is_empty() {
+                        return Err("PAGE_TEXT_PARAGRAPH_START requires PAGE_START".into());
+                    }
+                    flush_onto_pages(
+                        &mut row,
+                        &mut pages,
+                        &mut top,
+                        &page_settings,
+                        total,
+                        generation_date,
+                    )?;
+                    let page = pages
+                        .last_mut()
+                        .ok_or("PAGE_TEXT_PARAGRAPH_START requires PAGE_START")?;
+                    let body = c.args.last().map(|a| a.value.as_str()).unwrap_or("");
+                    let header_len = c.args.len() - 1;
+                    let font = &c.args[0].value;
+                    let size_pt = n(c, 1)?;
+                    let (align, left_pad, vspace, right_pad) = if header_len == 2 {
+                        (0usize, 0.0, 2.0, 0.0)
+                    } else if n(c, 2).is_ok() {
+                        // Official AlbumEasy order: (font size vspace [align [left_pad [right_pad]]])
+                        let vs = n(c, 2)?;
+                        let al = if header_len > 3 {
+                            match c.args[3].value.to_ascii_uppercase().as_str() {
+                                "CENTRE" | "CENTER" => 1,
+                                "RIGHT" => 2,
+                                _ => 0,
+                            }
+                        } else {
+                            0
+                        };
+                        let lp = if header_len > 4 { n(c, 4)? } else { 0.0 };
+                        let rp = if header_len > 5 { n(c, 5)? } else { lp };
+                        (al, lp, vs, rp)
+                    } else {
+                        // Generator/Wikipedia order: (font size ALIGN [left_pad [vspace [right_pad]]])
+                        let al = match c.args[2].value.to_ascii_uppercase().as_str() {
+                            "CENTRE" | "CENTER" => 1,
+                            "RIGHT" => 2,
+                            _ => 0,
+                        };
+                        let lp = if header_len > 3 { n(c, 3)? } else { 0.0 };
+                        let vs = if header_len > 4 { n(c, 4)? } else { 2.0 };
+                        let rp = if header_len > 5 { n(c, 5)? } else { lp };
+                        (al, lp, vs, rp)
+                    };
+                    if !body.trim().is_empty() {
+                        let content_w =
+                            page.layout.content_bounds.right - page.layout.content_bounds.left;
+                        let para_w = content_w - left_pad - right_pad;
+                        if para_w <= 2.0 {
+                            return Err(
+                                "PAGE_TEXT_PARAGRAPH_START padding leaves no text width".into()
+                            );
+                        }
+                        let raw_measured = measure_paragraph_text(font, size_pt, body)?;
+                        let wrapped = raw_measured.wrapped_to_width(para_w)?;
+                        let block = positioned(
+                            wrapped,
+                            page.layout.content_bounds.left + left_pad,
+                            top,
+                            para_w,
+                            align,
+                            text_colour,
+                        );
+                        top = block.bounds.bottom - vspace;
+                        page.text.push(block);
+                        if !top.is_finite()
+                            || top < page.layout.content_bounds.bottom
+                            || top > page.layout.content_bounds.top
+                        {
+                            return Err("PAGE_TEXT_PARAGRAPH_START exceeds content bounds".into());
+                        }
+                    }
+                }
+                "PAGE_VSPACE" | "PAGE_TEXT" | "PAGE_TEXT_CENTRE" | "PAGE_TEXT_RIGHT" => {
+                    if pages.is_empty() {
+                        return Err("Page content requires PAGE_START".into());
+                    }
+                    flush_onto_pages(
+                        &mut row,
+                        &mut pages,
+                        &mut top,
+                        &page_settings,
+                        total,
+                        generation_date,
+                    )?;
+                    let page = pages.last_mut().ok_or("Page content requires PAGE_START")?;
                     if c.name.to_uppercase() == "PAGE_VSPACE" {
                         count(c, 1, 1)?;
                         top -= n(c, 0)?;
                     } else {
                         count(c, 3, 4)?;
-                        let measured = MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
+                        let raw_measured =
+                            MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
                         let width =
                             page.layout.content_bounds.right - page.layout.content_bounds.left;
-                        if measured.lines.iter().any(|line| line.width_mm > width) {
-                            return Err(format!("{} exceeds content width", c.name));
-                        }
+                        let measured =
+                            if raw_measured.lines.iter().any(|line| line.width_mm > width) {
+                                raw_measured.wrapped_to_width(width)?
+                            } else {
+                                raw_measured
+                            };
                         let align = match c.name.to_uppercase().as_str() {
                             "PAGE_TEXT" => 0,
                             "PAGE_TEXT_RIGHT" => 2,
@@ -1650,6 +3764,16 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
                             | "COLOUR_ALBUM_MARGIN_TXT"
                             | "COLOUR_ALBUM_HEADER"
                             | "COLOUR_ALBUM_TITLE"
+                            | "COLOUR_ALBUM_DECORATIVE_BORDER"
+                            | "NATIVE_PAGE_MARGINS"
+                            | "NATIVE_PAGES_MARGINS"
+                            | "NATIVE_PAGE_MARGINSE"
+                            | "NATIVE_PAGES_MARGINSE"
+                            | "NATIVE_PAGE_SPACING"
+                            | "NATIVE_PAGES_SPACING"
+                            | "NATIVE_PAGE_DECORATIVE_BORDER"
+                            | "NATIVE_DECORATIVE_BORDER_COLOR"
+                            | "NATIVE_DECORATIVE_BORDER_COLOUR"
                             | "ALBUM_AUTHOR"
                             | "ALBUM_TITLE"
                     ) =>
@@ -1666,161 +3790,20 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
         })();
         result.map_err(|e| format!("{} ({}): {e}", c.location(), c.name))?;
     }
-    flush(
+    if pages.is_empty() {
+        return Err("No pages".into());
+    }
+    flush_onto_pages(
         &mut row,
-        pages.last_mut().ok_or("No pages")?,
+        &mut pages,
         &mut top,
-        page_settings.spacing().vertical_mm(),
+        &page_settings,
+        total,
+        generation_date,
     )?;
-    let count = pages.len();
-    write_imported_album_pdf(&settings, pages, output)?;
-    Ok(count)
+    Ok((settings, pages))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn page_start_placeholders_preserve_quotes_and_are_expanded_once() -> Result<()> {
-        let (_, args) = parse_command(
-            r#"PAGE_START ("United States" 1959 "$$1" four five six seven eight "ninth \"value\"")"#,
-        )?;
-        let result = expand_group_line(r#"PAGE_TEXT_CENTRE (HN 9 $$1 5)"#, &args)?;
-        assert_eq!(text(&command(&result, 1)?, 2)?, "United States");
-        let result = expand_group_line(r#"PAGE_TEXT_CENTRE (HN 9 $$3)"#, &args)?;
-        assert_eq!(text(&command(&result, 1)?, 2)?, "$$1");
-        let result = expand_group_line(r#"PAGE_TEXT_CENTRE (HN 9 $$9)"#, &args)?;
-        assert_eq!(text(&command(&result, 1)?, 2)?, "ninth \"value\"");
-        let result = expand_group_line(
-            r#"PAGE_TEXT_CENTRE (HN 9 "$$2 $$4 $$5 $$6 $$7 $$8 / $$2")"#,
-            &args,
-        )?;
-        assert_eq!(
-            text(&command(&result, 1)?, 2)?,
-            "1959 four five six seven eight / 1959"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn group_syntax_and_argument_limits_fail_with_source_locations() {
-        for source in [
-            "PAGE_START_GROUP_BEGIN (1)",
-            "PAGE_START_GROUP_BEGIN\nPAGE_START_GROUP_END (1)",
-            "PAGE_START_GROUP_BEGIN\nPAGE_START_GROUP_END\nPAGE_START_GROUP_BEGIN",
-            "PAGE_START_GROUP_BEGIN\nPAGE_START_GROUP_END\nPAGE_START (1 2 3 4 5 6 7 8 9 10)",
-        ] {
-            let error = input_commands(source).expect_err(source);
-            assert!(error.contains("Line "), "{error}");
-        }
-    }
-
-    fn parse_overload(source: &str) -> Result<StampImageOverload> {
-        stamp_image_overload(&command(source, 1)?)
-    }
-
-    fn close(actual: f64, expected: f64) {
-        assert!((actual - expected).abs() < 0.0001, "{actual} != {expected}");
-    }
-
-    #[test]
-    fn stamp_image_overloads_accept_documented_optional_argument_combinations() -> Result<()> {
-        let cases = [
-            (
-                r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "")"#,
-                false,
-                false,
-                0.0,
-                0.0,
-            ),
-            (
-                r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" NO_FRAME)"#,
-                false,
-                true,
-                0.0,
-                0.0,
-            ),
-            (
-                r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4 3)"#,
-                true,
-                false,
-                0.0,
-                0.0,
-            ),
-            (
-                r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4 3 NO_FRAME)"#,
-                true,
-                true,
-                0.0,
-                0.0,
-            ),
-            (
-                r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4 3 -2 5)"#,
-                true,
-                false,
-                -2.0,
-                5.0,
-            ),
-            (
-                r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4 3 -2 5 NO_FRAME)"#,
-                true,
-                true,
-                -2.0,
-                5.0,
-            ),
-        ];
-        for (source, combined, no_frame, image_x, text_x) in cases {
-            let parsed = parse_overload(source)?;
-            assert_eq!(parsed.inside_text.is_some(), combined, "{source}");
-            assert_eq!(parsed.no_frame, no_frame, "{source}");
-            close(parsed.image_horizontal_offset_mm, image_x);
-            close(parsed.text_horizontal_offset_mm, text_x);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn stamp_image_overloads_reject_incomplete_or_misplaced_optional_arguments() {
-        for source in [
-            r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4)"#,
-            r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4 3 -2)"#,
-            r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4 3 "NO_FRAME")"#,
-            r#"STAMP_ADD_IMG (42 34 "a.png" "" "" "" "inside" -4 3 -2 5 "NO_FRAME")"#,
-        ] {
-            assert!(parse_overload(source).is_err(), "{source}");
-        }
-    }
-
-    #[test]
-    fn inside_text_offsets_and_multiline_alignment_follow_the_reference_rules() -> Result<()> {
-        let frame = Bounds {
-            left: 10.0,
-            bottom: 20.0,
-            right: 50.0,
-            top: 60.0,
-        };
-        let text = MeasuredText::new("HN", 8.0, "LONG\nx")?;
-        let centred =
-            position_inside_text(text.clone(), frame, 0.0, 0.0, NamedColour::parse("black")?)?;
-        close(
-            centred.lines[0].left_mm + centred.lines[0].width_mm / 2.0,
-            30.0,
-        );
-        close(
-            centred.lines[1].left_mm + centred.lines[1].width_mm / 2.0,
-            30.0,
-        );
-        let offset = position_inside_text(text, frame, 3.0, 2.5, NamedColour::parse("black")?)?;
-        close(
-            offset.lines[0].left_mm + offset.lines[0].width_mm / 2.0,
-            33.0,
-        );
-        close(offset.lines[1].left_mm, offset.lines[0].left_mm);
-        close(
-            offset.lines[0].baseline_mm,
-            frame.top - 2.5 - offset.measured.ascent_mm,
-        );
-        Ok(())
-    }
-}
+#[path = "albumeasy_tests.rs"]
+mod tests;

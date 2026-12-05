@@ -8,52 +8,85 @@
 </head>
 {compare_top_html}
     <div class='controlGroups'>
-        <div class='groupCard session'>
-            <h4>Session</h4>
-            <div class='sessionStack'>
-                <div class='sessionSection sessionSectionBlue'>
-                    <div class='sessionSectionTitle'>Configuration</div>
-                    {local_catalog_select_assets}
-                    <div id='configStatus' class='sessionStatusBox sessionStatusBlue'>Ready</div>
-                </div>
-                <div class='sessionSection sessionSectionGreen'>
-                    {import_colnect_files}
-                    {colnect_destination_dir_path}
-                    {colnect_import_status}
-
-                </div>
-                <div class='sessionSection sessionSectionAmber reviewStampWorldSection'>
-                    <div class='sessionSectionTitle'>StampWorld Pull</div>
-                    <div class='sessionRow reviewSwRow reviewSwCountryRow'>
-                        <label>Current country</label>
-                        <span class='badge'><span id='reviewSwCountry'>Unknown</span></span>
+        <div id='sessionSetupCard' class='groupCard session collapsibleSection is-collapsed' data-collapse-key='reviewui.section.sessionSetup' data-default-open='0'>
+            <div class='collapsibleBar'>
+                <button type='button' class='collapsibleHeaderBtn' aria-expanded='false' aria-controls='sessionSetupBody' onclick='toggleCollapsibleSection("sessionSetupCard")'>
+                    <span class='collapsibleChevron' aria-hidden='true'>&#9656;</span>
+                    <span class='collapsibleTitle'>Session Setup &amp; Data Sources</span>
+                    <span class='collapsibleHint'>Configuration, Colnect Import, Stamp Page Import &amp; Database Backups</span>
+                </button>
+            </div>
+            <div id='sessionSetupBody' class='collapsibleBody'>
+                <div class='sessionStack'>
+                    <div class='sessionSection sessionSectionBlue'>
+                        <div class='sessionSectionTitle'>Configuration</div>
+                        {local_catalog_select_assets}
+                        <div id='configStatus' class='sessionStatusBox sessionStatusBlue'>Ready</div>
                     </div>
-                    {country_url_controls}
-                    <div class='sessionRow'>
-                        <button id='reviewSwImportBtn' class='accent' onclick='importReviewStampworldFile()'>Import StampWorld PDF/HTML&#8230;</button>
+                    <div class='sessionSection sessionSectionGreen'>
+                        {import_colnect_files}
+                        {colnect_destination_dir_path}
+                        {colnect_import_status}
                     </div>
-                    <div id='reviewSwImportStatus' class='sessionStatusBox' role='status'>Ready to import into the current country.</div>
-                </div>
-                <div class='sessionSection sessionSectionAmber'>
-                        <div class='sessionSectionTitle'>PDF</div>
+                    <div class='sessionSection sessionSectionAmber reviewStampWorldSection'>
+                        <div class='sessionSectionTitle'>Stamp Page Import</div>
+                        <div class='sessionRow reviewSwRow reviewSwCountryRow'>
+                            <label>Current country</label>
+                            <span class='badge'><span id='reviewSwCountry'>Unknown</span></span>
+                        </div>
+                        <div class='initiallyHidden' aria-hidden='true'>{country_url_controls}</div>
                         <div class='sessionRow'>
-
-                            {stampworld_generate_pdf_button}
-
-                            {stampworld_sort_order_selector}
-                            {stampworld_start_end_year}
-                            {stampworld_pdf_status}
-
+                            <button id='reviewSwImportBtn' class='btn-import' onclick='importReviewStampworldFile()'>Stamp Page Import (PDF/HTML)&#8230;</button>
+                        </div>
+                        <div id='reviewSwImportStatus' class='sessionStatusBox' role='status'>Ready to import into the current country.</div>
                     </div>
-
+                    <div class='sessionSection sessionSectionSlate reviewDbBackupSection'>
+                        <div class='sessionSectionTitle'>Database Backups</div>
+                        <div class='sessionRow'>
+                            <button id='reviewDbBackupNowBtn' class='btn-import' type='button' onclick='backupDatabaseNow()' title='Create a verified timestamped backup of this country database in its db_backups folder right now'>Backup Database Now</button>
+                            <button id='reviewDbOpenBackupsBtn' class='btn-folder' type='button' onclick='openDbBackupsFolder()' title='Open this country db_backups folder in your file explorer'>Open Backups Folder</button>
+                            <button id='reviewDbRestoreBtn' class='warn' type='button' onclick='openDbRestoreModal()' title='View saved backups and safely restore an earlier snapshot'>Restore Backup&#8230;</button>
+                            <span id='reviewDbBackupCountBadge' class='badge'>Backups: 0</span>
+                        </div>
+                        <div class='reviewColnectDestination'>
+                            Folder: <code id='reviewDbBackupsDirPath' class='reviewColnectDirPath'>(loading&#8230;)</code>
+                        </div>
+                        <div id='reviewDbBackupStatus' class='sessionStatusBox sessionStatusBlue' role='status'>Ready &#8212; automatic backups also save here before program and database updates.</div>
+                    </div>
                 </div>
-                {compare_navigation_html}
+            </div>
+        </div>
+
+        <div id='pdfSectionCard' class='groupCard pdfSectionCard collapsibleSection' data-collapse-key='reviewui.section.pdfGeneration' data-default-open='1'>
+            <div class='pdfSectionHeader'>
+                <button type='button' class='collapsibleHeaderBtn pdfHeaderToggleBtn' aria-expanded='true' aria-controls='pdfSectionBody' onclick='toggleCollapsibleSection("pdfSectionCard")'>
+                    <span class='collapsibleChevron' aria-hidden='true'>&#9662;</span>
+                    <span class='collapsibleTitle'>Album &amp; PDF Generation</span>
+                </button>
+                <div class='pdfToolbarRow'>
+                    {stampworld_generate_pdf_button}
+                </div>
+            </div>
+            <div id='pdfSectionBody' class='collapsibleBody'>
+                <div class='pdfOptionsGrid'>
+                    <div class='pdfOptionsCol'>
+                        {stampworld_sort_order_selector}
+                        {stampworld_start_end_year}
+                    </div>
+                    <div class='pdfOptionsCol'>
+                        {stampworld_pdf_filters}
+                    </div>
+                </div>
+                <div class='pdfStatusFooter'>
+                    {stampworld_pdf_status}
+                </div>
             </div>
         </div>
     </div>
 {compare_filters_html}
 {compare_action_rows_html}
 {compare_panels_html}
+{runtime_log_compare_panel_html}
 </div>
 
 {compare_add_modal_html}
@@ -98,7 +131,7 @@
 
         <div id='siteAccountsStatus' style='font-size:12px;min-height:18px;'></div>
         <div style='display:flex;gap:8px;justify-content:flex-end;'>
-            <button type='button' onclick='closeSiteAccountsDialog()'>Cancel</button>
+            <button type='button' class='btn-subtle' onclick='closeSiteAccountsDialog()'>Cancel</button>
             <button type='button' class='primary' onclick='submitSiteAccounts()'>Save Credentials</button>
         </div>
     </div>
@@ -177,11 +210,15 @@
             </section>
         </div>
         <div class='leftEditorActions'>
-            <button onclick='closeLeftEditor()'>Cancel</button>
+            <button class='btn-subtle' onclick='closeLeftEditor()'>Cancel</button>
             <button class='primary' onclick='submitLeftEditor()'>Save</button>
         </div>
     </div>
 </div>
+{compare_convert_modal_html}
+{compare_stamp_style_modal_html}
+{compare_db_upgrade_dialog_html}
+{compare_db_backup_restore_modal_html}
 <script>
 {compare_script_html}
 </script>

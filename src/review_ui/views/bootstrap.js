@@ -905,6 +905,7 @@ async function checkAlbumeasyStatusAfterPull() {
         const r = await fetch('/api/albumeasy-status');
         const j = await r.json();
         if (!j.ok) return;
+        if (j.pdf_renderer === 'native_pdf') return;
 
         const answer = await showAlbumeasyPathDialog(j);
         if (answer === null || !String(answer).trim()) return;
@@ -1393,6 +1394,7 @@ async function generateAlbumPdfNow() {
         });
         const j = await r.json();
         setBusy(false, '');
+        if (typeof refreshRuntimeLog === 'function') refreshRuntimeLog();
 
         if (!j.ok) {
             if (status) status.innerText = j.message || 'PDF generation failed.';

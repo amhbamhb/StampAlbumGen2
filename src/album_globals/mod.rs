@@ -105,8 +105,11 @@ fn albumeasy_reported_error(diagnostics: &str) -> bool {
 fn maybe_generate_album_pdf_with_settings(
     output_txt_path: &Path,
     generate_pdf: bool,
+    pdf_renderer: crate::config::PdfRenderer,
     cli_path: Option<&str>,
     pdf_timeout: Duration,
+    native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
+    use_stampalbum: bool,
 ) -> (Option<PathBuf>, Option<String>) {
     if !generate_pdf {
         return (None, None);
@@ -114,9 +117,56 @@ fn maybe_generate_album_pdf_with_settings(
 
     let expected_pdf_path = output_txt_path.with_extension("pdf");
 
-    let Some(cli_path) = cli_path else {
-        match crate::native_pdf::albumeasy::render_file(output_txt_path, &expected_pdf_path) {
-            Ok(_) => {
+    if pdf_renderer == crate::config::PdfRenderer::NativePdf {
+        let stampalbum_path = output_txt_path.with_extension("stampalbum");
+        let render_input = if use_stampalbum && stampalbum_path.exists() {
+            stampalbum_path.as_path()
+        } else {
+            output_txt_path
+        };
+        if pdf_dx_logging_enabled() {
+            log::info!(
+                "[pdf-dx] invoking native PDF renderer input='{}' expected_pdf='{}' native_cfg_present={}",
+                render_input.display(),
+                expected_pdf_path.display(),
+                native_cfg.is_some()
+            );
+        }
+        crate::review_ui::log_runtime_event(&format!(
+            "[PDF] Rendering '{}' via Native PDF engine...",
+            render_input
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| render_input.display().to_string())
+        ));
+        let started = Instant::now();
+        match crate::native_pdf::albumeasy::render_file_with_config(
+            render_input,
+            &expected_pdf_path,
+            native_cfg,
+        ) {
+            Ok(page_count) => {
+                let elapsed_ms = started.elapsed().as_millis();
+                let bytes = std::fs::metadata(&expected_pdf_path)
+                    .ok()
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                let kb = (bytes as f64) / 1024.0;
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Native PDF rendered {} page(s) ({:.1} KB) in {} ms -> {}",
+                    page_count,
+                    kb,
+                    elapsed_ms,
+                    expected_pdf_path.display()
+                ));
+                if pdf_dx_logging_enabled() {
+                    log::info!(
+                        "[pdf-dx] native PDF renderer succeeded in {} ms path='{}' size_bytes={}",
+                        elapsed_ms,
+                        expected_pdf_path.display(),
+                        bytes
+                    );
+                }
                 log::info!(
                     "Generated album PDF via native PDF renderer: {}",
                     expected_pdf_path.display()
@@ -124,14 +174,29 @@ fn maybe_generate_album_pdf_with_settings(
                 return (Some(expected_pdf_path), None);
             }
             Err(e) => {
+                let elapsed_ms = started.elapsed().as_millis();
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Native PDF rendering failed in {} ms: {}",
+                    elapsed_ms, e
+                ));
                 log::warn!(
                     "Native PDF rendering failed for {}: {}",
-                    output_txt_path.display(),
+                    render_input.display(),
                     e
                 );
                 return (None, Some(format!("Native PDF rendering failed: {e}")));
             }
         }
+    }
+
+    let Some(cli_path) = cli_path else {
+        return (
+            None,
+            Some(
+                "AlbumEasy CLI is not configured. Set runtime.albumeasy_cli_path in config.toml or switch runtime.pdf_renderer = \"native_pdf\"."
+                    .to_string(),
+            ),
+        );
     };
     let previous_modified = std::fs::metadata(&expected_pdf_path)
         .ok()
@@ -146,6 +211,14 @@ fn maybe_generate_album_pdf_with_settings(
         );
     }
 
+    crate::review_ui::log_runtime_event(&format!(
+        "[PDF] Invoking AlbumEasy CLI '{}' on '{}'...",
+        cli_path,
+        output_txt_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| output_txt_path.display().to_string())
+    ));
     let started = Instant::now();
     let mut cmd = Command::new(cli_path);
     cmd.arg("-c");
@@ -210,6 +283,16 @@ fn maybe_generate_album_pdf_with_settings(
                 output_txt_path.display()
             );
             if wait_for_generated_pdf(&expected_pdf_path, previous_modified, pdf_timeout) {
+                let bytes = std::fs::metadata(&expected_pdf_path)
+                    .ok()
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] AlbumEasy CLI produced PDF ({:.1} KB) in {} ms -> {}",
+                    (bytes as f64) / 1024.0,
+                    started.elapsed().as_millis(),
+                    expected_pdf_path.display()
+                ));
                 if pdf_dx_logging_enabled() {
                     let meta = std::fs::metadata(&expected_pdf_path).ok();
                     let bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
@@ -279,17 +362,105 @@ fn generated_artifacts_from_path(
     generate_pdf_override: Option<bool>,
 ) -> GeneratedAlbumArtifacts {
     let cfg = crate::config::load_effective_config("config.toml");
+    let pdf_renderer = cfg.effective_pdf_renderer();
     let cli_path = cfg.effective_albumeasy_cli_path().map(str::to_owned);
     let generate_pdf = generate_pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
     let pdf_timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
     let stampalbum_path = output_txt_path.with_extension("stampalbum");
-    let _ = std::fs::copy(&output_txt_path, &stampalbum_path);
+    let (conversion_report, use_stampalbum) =
+        match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(
+            &output_txt_path,
+            &stampalbum_path,
+        ) {
+            Ok(rep) => (Some(rep), true),
+            Err(err) => {
+                log::warn!(
+                    "Failed to convert '{}' to '{}': {err}. Falling back to rendering the fresh .txt directly.",
+                    output_txt_path.display(),
+                    stampalbum_path.display()
+                );
+                if generate_pdf {
+                    crate::review_ui::log_runtime_event(&format!(
+                        "[PDF] Warning: could not convert '{}' to .stampalbum ({}); falling back to rendering the fresh .txt directly.",
+                        output_txt_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| output_txt_path.display().to_string()),
+                        err
+                    ));
+                }
+                (None, false)
+            }
+        };
+    if generate_pdf {
+        crate::review_ui::log_runtime_event(&format!(
+            "[PDF] Active renderer: {} (source: {})",
+            pdf_renderer.as_str(),
+            output_txt_path.display()
+        ));
+        if let Some(ref rep) = conversion_report {
+            let upgraded = rep
+                .changes
+                .iter()
+                .filter(|c| c.kind == "upgraded_to_native")
+                .count();
+            crate::review_ui::log_runtime_event(&format!(
+                "[PDF] Generated native .stampalbum (STAMPALBUM 1; {} commands, {} upgraded to NATIVE_*): {}",
+                rep.supported_commands,
+                upgraded,
+                stampalbum_path.display()
+            ));
+        }
+    }
+
+    let native_cfg = if generate_pdf && pdf_renderer == crate::config::PdfRenderer::NativePdf {
+        match crate::config::load_effective_native_pdf_config("config.toml") {
+            Ok(loaded) => {
+                let mut features = loaded.config.page_settings.enabled_native_feature_names();
+                if loaded.apply_border_colors {
+                    features.push("border_colors");
+                }
+                if loaded.config.stamp_text.is_some() {
+                    features.push("stamp_text");
+                }
+                let summary = if features.is_empty() {
+                    "defaults only".to_string()
+                } else {
+                    features.join(", ")
+                };
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Loaded [native_pdf.*] config (enabled overrides: {})",
+                    summary
+                ));
+                Some(loaded)
+            }
+            Err(err) => {
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Configuration error in [native_pdf.*]: {}",
+                    err
+                ));
+                log::warn!("Invalid [native_pdf.*] configuration: {}", err);
+                return GeneratedAlbumArtifacts {
+                    output_txt_path,
+                    generated_pdf_path: None,
+                    pdf_failure_reason: Some(format!(
+                        "Invalid [native_pdf.*] configuration: {err}"
+                    )),
+                };
+            }
+        }
+    } else {
+        None
+    };
 
     let (generated_pdf_path, pdf_failure_reason) = maybe_generate_album_pdf_with_settings(
         &output_txt_path,
         generate_pdf,
+        pdf_renderer,
         cli_path.as_deref(),
         pdf_timeout,
+        native_cfg.as_ref(),
+        use_stampalbum,
     );
 
     GeneratedAlbumArtifacts {
@@ -479,167 +650,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use super::wait_for_generated_pdf_with_timing;
-    use std::fs;
-    use std::time::{Duration, SystemTime};
-
-    #[test]
-    fn albumeasy_errors_are_detected_in_both_output_streams() {
-        let output = super::albumeasy_diagnostics(
-            b"Generating the Album ...\n",
-            b"Error in line 74: images/coat_of_arms.png was not found.\n",
-        );
-        assert!(output.contains("Generating the Album"));
-        assert!(super::albumeasy_reported_error(&output));
-        assert!(super::albumeasy_reported_error(" ERROR: Invalid album"));
-        assert!(!super::albumeasy_reported_error("Generated successfully"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn albumeasy_success_exit_with_render_error_fails_without_pdf_timeout() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().expect("renderer test directory");
-        let launcher = dir.path().join("AlbumEasytest.sh");
-        fs::write(
-            &launcher,
-            include_str!("../../tests/fixtures/albumeasy_render_error.sh"),
-        )
-        .expect("write test launcher");
-        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755))
-            .expect("launcher permissions");
-        let txt = dir.path().join("album.txt");
-        fs::write(&txt, b"").expect("test album");
-        let started = std::time::Instant::now();
-        let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
-            &txt,
-            true,
-            launcher.to_str(),
-            Duration::from_secs(30),
-        );
-        assert!(pdf.is_none());
-        let reason = failure.expect("render error");
-        assert!(reason.contains("Error in line 74"));
-        assert!(reason.contains("images/coat_of_arms.png"));
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(!reason.contains("within 30 seconds"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn albumeasy_captured_output_preserves_successful_pdf_generation() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().expect("renderer test directory");
-        let launcher = dir.path().join("AlbumEasy success.sh");
-        fs::write(
-            &launcher,
-            include_str!("../../tests/fixtures/albumeasy_render_success.sh"),
-        )
-        .expect("write test launcher");
-        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755))
-            .expect("launcher permissions");
-        let txt = dir.path().join("album with spaces.txt");
-        fs::write(&txt, b"").expect("test album");
-        let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
-            &txt,
-            true,
-            launcher.to_str(),
-            Duration::from_secs(1),
-        );
-        assert_eq!(pdf, Some(txt.with_extension("pdf")));
-        assert_eq!(failure, None);
-    }
-
-    #[test]
-    fn wait_for_generated_pdf_rejects_missing_empty_and_stale_files() {
-        let dir = tempfile::tempdir().expect("PDF test directory");
-        let path = dir.path().join("album.pdf");
-        let timeout = Duration::from_millis(30);
-        let poll = Duration::from_millis(100);
-        assert!(!wait_for_generated_pdf_with_timing(
-            &path, None, timeout, poll
-        ));
-        fs::write(&path, b"").expect("empty PDF");
-        assert!(!wait_for_generated_pdf_with_timing(
-            &path, None, timeout, poll
-        ));
-        fs::write(&path, b"old PDF").expect("stale PDF");
-        let modified = fs::metadata(&path)
-            .expect("metadata")
-            .modified()
-            .expect("mtime");
-        assert!(!wait_for_generated_pdf_with_timing(
-            &path,
-            Some(modified),
-            timeout,
-            poll
-        ));
-        assert!(wait_for_generated_pdf_with_timing(
-            &path, None, timeout, poll
-        ));
-    }
-
-    // #[cfg(unix)]
-    // #[test]
-    // fn albumeasy_pdf_timeout_failure_reports_actual_wait() {
-    //     use std::os::unix::fs::PermissionsExt;
-    //     let dir = tempfile::tempdir().expect("launcher test directory");
-    //     let launcher = dir.path().join("AlbumEasytest.sh");
-    //     fs::write(
-    //         &launcher,
-    //         include_str!("../../tests/fixtures/albumeasy_success.sh"),
-    //     )
-    //     .expect("write test launcher");
-    //     fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755))
-    //         .expect("launcher permissions");
-    //     let txt = dir.path().join("album.txt");
-    //     fs::write(&txt, b"").expect("test album");
-    //     let (pdf, failure) = super::maybe_generate_album_pdf_with_settings(
-    //         &txt,
-    //         true,
-    //         launcher.to_str(),
-    //         Duration::from_secs(1),
-    //     );
-    //     assert!(pdf.is_none());
-    //     assert_eq!(
-    //         failure,
-    //         Some(format!(
-    //             "AlbumEasy ran but no PDF appeared at '{}' within 1 seconds",
-    //             txt.with_extension("pdf").display(),
-    //         ))
-    //     );
-    // }
-
-    #[test]
-    fn wait_for_generated_pdf_detects_delayed_new_write() {
-        let temp_dir = tempfile::tempdir().expect("tempdir should be created");
-        let pdf_path = temp_dir.path().join("album.pdf");
-
-        fs::write(&pdf_path, b"old").expect("seed file should be written");
-        let previous_modified = fs::metadata(&pdf_path)
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .or(Some(SystemTime::now()));
-
-        std::thread::sleep(Duration::from_millis(150));
-        let delayed_path = pdf_path.clone();
-        let writer = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(250));
-            fs::write(delayed_path, b"new-content").expect("delayed file write should succeed");
-        });
-
-        let observed = wait_for_generated_pdf_with_timing(
-            &pdf_path,
-            previous_modified,
-            Duration::from_secs(2),
-            Duration::from_millis(50),
-        );
-
-        writer.join().expect("delayed writer thread should finish");
-        assert!(
-            observed,
-            "expected delayed PDF write to be detected within timeout"
-        );
-    }
-}
+mod tests;

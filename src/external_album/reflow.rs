@@ -1,23 +1,57 @@
 use super::{LayoutCommand, LayoutPage, Result, parser::number};
 
-fn setting<'a>(globals: &'a [LayoutCommand], name: &str) -> Result<&'a LayoutCommand> {
+fn setting_any<'a>(
+    globals: &'a [LayoutCommand],
+    names: &[&str],
+    label: &str,
+) -> Result<&'a LayoutCommand> {
     globals
         .iter()
         .rev()
-        .find(|c| c.name == name)
-        .ok_or_else(|| format!("Missing setting {name}"))
+        .find(|c| names.contains(&c.name.as_str()))
+        .ok_or_else(|| format!("Missing setting {label}"))
 }
 
 pub(super) fn reflow(globals: &[LayoutCommand], page: LayoutPage) -> Result<LayoutPage> {
-    let size = setting(globals, "ALBUM_PAGES_SIZE")?;
+    let size = setting_any(
+        globals,
+        &["ALBUM_PAGES_SIZE", "NATIVE_PAGES_SIZE", "NATIVE_PAGE_SIZE"],
+        "ALBUM_PAGES_SIZE",
+    )?;
+    let even_aliases = [
+        "ALBUM_PAGES_MARGINSE",
+        "NATIVE_PAGES_MARGINSE",
+        "NATIVE_PAGE_MARGINSE",
+    ];
     let margins = if page.index.is_multiple_of(2)
-        && globals.iter().any(|c| c.name == "ALBUM_PAGES_MARGINSE")
+        && globals
+            .iter()
+            .any(|c| even_aliases.contains(&c.name.as_str()))
     {
-        setting(globals, "ALBUM_PAGES_MARGINSE")?
+        setting_any(globals, &even_aliases, "ALBUM_PAGES_MARGINSE")?
     } else {
-        setting(globals, "ALBUM_PAGES_MARGINS")?
+        setting_any(
+            globals,
+            &[
+                "ALBUM_PAGES_MARGINS",
+                "NATIVE_PAGES_MARGINS",
+                "NATIVE_PAGE_MARGINS",
+                "ALBUM_PAGES_MARGINSE",
+                "NATIVE_PAGES_MARGINSE",
+                "NATIVE_PAGE_MARGINSE",
+            ],
+            "ALBUM_PAGES_MARGINS",
+        )?
     };
-    let spacing = setting(globals, "ALBUM_PAGES_SPACING")?;
+    let spacing = setting_any(
+        globals,
+        &[
+            "ALBUM_PAGES_SPACING",
+            "NATIVE_PAGES_SPACING",
+            "NATIVE_PAGE_SPACING",
+        ],
+        "ALBUM_PAGES_SPACING",
+    )?;
     let width =
         number(size, 0)? - number(margins, 0)? - number(margins, 1)? - 2.0 * number(spacing, 0)?;
     let height = number(size, 1)? - number(margins, 2)? - number(margins, 3)?;
@@ -55,9 +89,18 @@ pub(super) fn reflow(globals: &[LayoutCommand], page: LayoutPage) -> Result<Layo
             row_count = 0;
             row_width = 0.0;
             row_height = 0.0;
-            if command.name == "ROW_START_FS" {
+            if matches!(
+                command.name.as_str(),
+                "ROW_START_FS" | "ROW_START_ES" | "ROW_START_JS"
+            ) {
                 row = Some(command.clone());
-            } else if command.name == "PAGE_TEXT_CENTRE" {
+            } else if command.name == "PAGE_VSPACE" {
+                used_height += number(&command, 0)?;
+                row = None;
+            } else if matches!(
+                command.name.as_str(),
+                "PAGE_TEXT" | "PAGE_TEXT_CENTRE" | "PAGE_TEXT_RIGHT"
+            ) {
                 let font_height = number(&command, 1)? * 25.4 / 72.0;
                 let text = &command.args[2].value;
                 // Conservative built-in-font bound. Renderer validation remains mandatory.
@@ -87,11 +130,12 @@ pub(super) fn reflow(globals: &[LayoutCommand], page: LayoutPage) -> Result<Layo
                 page.index, command.source_line
             ));
         }
-        let gap = if row_count == 0 {
-            0.0
-        } else {
+        let row_gap = if settings.args.len() > 3 {
             number(settings, 3)?
+        } else {
+            number(spacing, 0)?
         };
+        let gap = if row_count == 0 { 0.0 } else { row_gap };
         if row_width + gap + stamp_width > width {
             used_height += row_height + vertical;
             result.commands.push(settings.clone());
@@ -99,12 +143,7 @@ pub(super) fn reflow(globals: &[LayoutCommand], page: LayoutPage) -> Result<Layo
             row_height = 0.0;
             row_count = 0;
         }
-        row_width += stamp_width
-            + if row_count == 0 {
-                0.0
-            } else {
-                number(settings, 3)?
-            };
+        row_width += stamp_width + if row_count == 0 { 0.0 } else { row_gap };
         let caption_lines = command.args[3..6]
             .iter()
             .map(|a| {

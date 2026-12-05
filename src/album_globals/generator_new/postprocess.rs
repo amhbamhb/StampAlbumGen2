@@ -94,6 +94,11 @@ fn center_page(
         }
     };
 
+    let page_series = if is_cover {
+        Vec::new()
+    } else {
+        extract_series_names_from_page_lines(&cleaned)
+    };
     let mut current_row_index = 0;
     for line in cleaned {
         if line.starts_with("# ROW_HEIGHT ") {
@@ -103,12 +108,93 @@ fn center_page(
             }
             current_row_index += 1;
         }
-        output.push(line.to_string());
+        if !is_cover
+            && !page_series.is_empty()
+            && let Some(enriched) = format_page_banner_with_series(line, &page_series)
+        {
+            output.push(enriched);
+        } else {
+            output.push(line.to_string());
+        }
         if line.trim() == "PAGE_START" && rows > 0 && !is_cover && top_gap > 0.0 {
             output.push(CENTERING_MARKER.to_string());
             output.push(super::layout::format_page_vspace_mm(top_gap));
         }
     }
+}
+
+/// Extract ordered, deduplicated series names that appear on a generated page.
+pub(crate) fn extract_series_names_from_page_lines(lines: &[&str]) -> Vec<String> {
+    fn extract_attr(line: &str, key: &str) -> Option<String> {
+        let needle = format!("{key}=\"");
+        let start = line.find(&needle)? + needle.len();
+        let rest = &line[start..];
+        let end = rest.find('"')?;
+        let val = rest[..end].trim();
+        if val.is_empty() {
+            None
+        } else {
+            Some(val.to_string())
+        }
+    }
+
+    fn push_unique(out: &mut Vec<String>, seen: &mut Vec<String>, name: String) {
+        let cleaned = name.trim();
+        if cleaned.is_empty() {
+            return;
+        }
+        let key = cleaned.to_ascii_lowercase();
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(cleaned.to_string());
+        }
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+
+    // Prefer # HEADING_DIAG lines because they are emitted directly alongside
+    // the stamps placed on this exact page.
+    for line in lines {
+        let t = line.trim();
+        if t.starts_with("# HEADING_DIAG ")
+            && let Some(series) = extract_attr(t, "series")
+        {
+            push_unique(&mut out, &mut seen, series);
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+
+    // Fallback to # PAGE_FIT entries that actually fit on this page.
+    for line in lines {
+        let t = line.trim();
+        if t.starts_with("# PAGE_FIT ")
+            && t.contains("will_fit=\"true\"")
+            && let Some(series) = extract_attr(t, "series")
+        {
+            push_unique(&mut out, &mut seen, series);
+        }
+    }
+    out
+}
+
+/// Rewrite a `### Page <N> ... ###` banner line to include the page's series name(s).
+pub(crate) fn format_page_banner_with_series(line: &str, series: &[String]) -> Option<String> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix("### Page ")?;
+    if !trimmed.ends_with(" ###") {
+        return None;
+    }
+    let digits_end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let page_num = &rest[..digits_end];
+    if page_num.is_empty() || series.is_empty() {
+        return None;
+    }
+    Some(format!("### Page {page_num} - {} ###", series.join(" / ")))
 }
 
 /// Sum measured header/row content and explicit page spacing.
@@ -133,70 +219,5 @@ pub fn compute_page_used_height(page: &[&str], _config: &crate::config::Config) 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn centering_preserves_explicit_spacing_and_is_idempotent() {
-        let dir = tempfile::tempdir().expect("temporary output directory");
-        let path = dir.path().join("album.txt");
-        let original = "### Page 1 - Stamps ###\nPAGE_START\nROW_START_ES (HN 6 0.1 6)\n\
-            PAGE_VSPACE (1)\n# HEADER_HEIGHT mm=12.0\nPAGE_TEXT_CENTRE (HN 8 \"Series\" 1)\n\
-            PAGE_VSPACE (2)\n# ROW_HEIGHT mm=95.0\nROW_START_ES (HN 6 0.1 6)\n\
-            STAMP_ADD (24 28 \"test\" \"\" \"\" \"\")\nPAGE_VSPACE (4)\n\
-            # ROW_HEIGHT mm=90.0\nROW_START_ES (HN 6 0.1 6)\n";
-        std::fs::write(&path, original).expect("write output");
-        let mut config = crate::config::Config::with_defaults();
-        config.page_vertical_equal_spacing = Some(false);
-        assert_eq!(
-            compute_page_used_height(&original.lines().collect::<Vec<_>>(), &config),
-            204.0
-        );
-        center_tmp_pages(&path, &config, 220.0).expect("center pages");
-        let once = std::fs::read_to_string(&path).expect("read centered output");
-        assert!(once.contains("# PAGE_CENTERING\nPAGE_VSPACE (8)"));
-        for spacing in ["PAGE_VSPACE (1)", "PAGE_VSPACE (2)", "PAGE_VSPACE (4)"] {
-            assert!(once.contains(spacing));
-        }
-        center_tmp_pages(&path, &config, 220.0).expect("repeat centering");
-        assert_eq!(std::fs::read_to_string(&path).expect("read output"), once);
-    }
-
-    #[test]
-    fn equal_spacing_distributes_between_top_rows_and_bottom() {
-        let dir = tempfile::tempdir().expect("temporary output directory");
-        let path = dir.path().join("album.txt");
-        let original = "### Page 1 - Stamps ###\nPAGE_START\n# ROW_HEIGHT mm=95.0\n\
-            ROW_START_ES (HN 6 0.1 6)\nSTAMP_ADD (24 28 \"test\" \"\" \"\" \"\")\n\
-            # ROW_HEIGHT mm=90.0\nROW_START_ES (HN 6 0.1 6)\n";
-        std::fs::write(&path, original).expect("write output");
-        let mut config = crate::config::Config::with_defaults();
-        config.page_vertical_alignment = Some("center".to_string());
-        config.page_vertical_equal_spacing = Some(true);
-        // used = 185, usable = 200, extra = 15, rows = 2 => slots = 3 => gap = 5.0
-        center_tmp_pages(&path, &config, 200.0).expect("center pages");
-        let content = std::fs::read_to_string(&path).expect("read content");
-        let vspace_count = content.matches("PAGE_VSPACE (5)").count();
-        assert_eq!(vspace_count, 2); // 1 at PAGE_START, 1 before row 2
-    }
-
-    #[test]
-    fn full_pages_covers_and_disabled_centering_get_no_extra_space() {
-        let config = crate::config::Config::with_defaults();
-        let mut output = Vec::new();
-        let full_page = [
-            "### Page 1 - Stamps ###",
-            "PAGE_START",
-            "# ROW_HEIGHT mm=250",
-        ];
-        center_page(&full_page, &config, 240.0, 10.0, &mut output);
-        assert!(!output.iter().any(|line| line == CENTERING_MARKER));
-        output.clear();
-        center_page(&full_page, &config, 300.0, 0.0, &mut output);
-        assert!(!output.iter().any(|line| line == CENTERING_MARKER));
-        output.clear();
-        let cover = ["### Spain Flag ###", "PAGE_START", "PAGE_VSPACE (20)"];
-        center_page(&cover, &config, 240.0, 10.0, &mut output);
-        assert_eq!(output, cover);
-    }
-}
+#[path = "postprocess_tests.rs"]
+mod tests;

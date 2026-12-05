@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
+use crate::review_ui::matcher_service::save_stamp_native_style;
 use crate::review_ui::pdf_generation::review_pdf_error;
 use crate::review_ui::ui_state::{BootstrapHandlersState, ReviewHandlersState};
 
@@ -1154,6 +1155,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
 
         if method == Method::Get && req_url == "/api/albumeasy-status" {
             let cfg = crate::config::load_config("config.toml");
+            let pdf_renderer = cfg.effective_pdf_renderer().as_str().to_string();
             let cli_path = cfg.effective_albumeasy_cli_path().map(str::to_owned);
             let path_exists = cli_path
                 .as_deref()
@@ -1164,7 +1166,9 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                 .map(|p| !p.trim().is_empty())
                 .unwrap_or(false);
 
-            let message = if configured && path_exists {
+            let message = if cfg.uses_native_pdf() {
+                "Using built-in Native PDF renderer (AlbumEasy CLI is not required).".to_string()
+            } else if configured && path_exists {
                 "AlbumEasy CLI is configured and path exists.".to_string()
             } else if configured {
                 "AlbumEasy CLI path is set but file was not found.".to_string()
@@ -1179,6 +1183,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                 path_exists,
                 message,
                 download_url: "https://www.thestampweb.com/albumeasy/download".to_string(),
+                pdf_renderer,
             };
 
             let mut resp = Response::from_string(
@@ -1464,6 +1469,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                             .to_string(),
                     generated_output_path: None,
                     generated_pdf_path: None,
+                    action_log: Vec::new(),
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"PDF generation already in progress\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1489,6 +1495,11 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                         Some(c) => {
                             match crate::db_utils::init_db(&c.db_path) {
                                 Ok(conn) => {
+                                    let log_start = runtime_log_seq();
+                                    log_runtime_event(&format!(
+                                        "[PDF] Starting generation for '{}' (years: {:?}..={:?})",
+                                        c.country, req.start_year, req.end_year
+                                    ));
                                     let (real_image_rows, local_real_files) =
                                         tokio::task::block_in_place(|| {
                                             tokio::runtime::Handle::current().block_on(
@@ -1518,24 +1529,42 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                                         )
                                     });
                                     if let Some(pdf_path) = artifacts.generated_pdf_path.as_ref() {
+                                        log_runtime_event(&format!(
+                                            "[PDF] Opening generated PDF: {}",
+                                            pdf_path.display()
+                                        ));
                                         let _ = open_local_path(pdf_path);
                                     }
 
-                                    serde_json::to_string(&BootstrapGeneratePdfResponse {
-                                        ok: true,
-                                        message: if real_image_rows > 0 && local_real_files == 0 {
+                                    let gen_msg = if artifacts.generated_pdf_path.is_none() {
+                                        if let Some(reason) = artifacts.pdf_failure_reason.as_deref() {
                                             format!(
-                                                "Generated album output for {}. Warning: no local real stamp images were found, so placeholders may dominate output.",
-                                                c.country
+                                                "Generated album text for {}, but no PDF was produced. Reason: {}",
+                                                c.country, reason
                                             )
                                         } else {
-                                            format!("Generated album output for {}", c.country)
-                                        },
+                                            format!(
+                                                "Generated album text for {}, but no PDF was produced.",
+                                                c.country
+                                            )
+                                        }
+                                    } else if real_image_rows > 0 && local_real_files == 0 {
+                                        format!(
+                                            "Generated album output and PDF for {}. Warning: no local real stamp images were found, so placeholders may dominate output.",
+                                            c.country
+                                        )
+                                    } else {
+                                        format!("Generated album output and PDF for {}", c.country)
+                                    };
+                                    serde_json::to_string(&BootstrapGeneratePdfResponse {
+                                        ok: true,
+                                        message: gen_msg,
                                         generated_output_path: Some(artifacts.output_txt_path.display().to_string()),
                                         generated_pdf_path: artifacts
                                             .generated_pdf_path
                                             .as_ref()
                                             .map(|p| p.display().to_string()),
+                                        action_log: get_runtime_log_since(log_start),
                                     })
                                     .unwrap_or_else(|_| {
                                         "{\"ok\":false,\"message\":\"serialization failed\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1547,6 +1576,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                                     message: format!("failed to open DB {}: {}", c.db_path, e),
                                     generated_output_path: None,
                                     generated_pdf_path: None,
+                                    action_log: Vec::new(),
                                 })
                                 .unwrap_or_else(|_| {
                                     "{\"ok\":false,\"message\":\"failed to open DB\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1559,6 +1589,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                             message: "Selected country not found or missing DB".to_string(),
                             generated_output_path: None,
                             generated_pdf_path: None,
+                            action_log: Vec::new(),
                         })
                         .unwrap_or_else(|_| {
                             "{\"ok\":false,\"message\":\"selected country not found\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1571,6 +1602,7 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
                     message: format!("invalid request: {}", e),
                     generated_output_path: None,
                     generated_pdf_path: None,
+                    action_log: Vec::new(),
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -1762,6 +1794,7 @@ pub(super) struct ReviewHandlersStateRequests {
     pub(super) show_imageless_left_rows_default: bool,
     pub(super) albumeasy_auto_generate_pdf_default: bool,
     pub(super) albumeasy_cli_configured: bool,
+    pub(super) pdf_renderer: String,
     pub(super) catalog_family_options: Vec<String>,
 }
 // struct ReviewHandlersStateRequests {
@@ -1793,9 +1826,54 @@ pub(super) struct ReviewHandlersStateRequests {
 //     albumeasy_cli_configured: bool,
 //     catalog_family_options: Vec<String>,
 // }
+fn find_latest_album_txt_for_conversion(album_dir: &Path, album_name: &str) -> Option<PathBuf> {
+    let primary_names = [
+        format!("{album_name}.txt").to_ascii_lowercase(),
+        format!("{}.txt", album_name.replace(' ', "_")).to_ascii_lowercase(),
+    ];
+    if let Ok(entries) = std::fs::read_dir(album_dir) {
+        let mut txt_files: Vec<(std::time::SystemTime, bool, PathBuf)> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+            })
+            .map(|p| {
+                let mtime = std::fs::metadata(&p)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                let is_primary = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| primary_names.contains(&n.to_ascii_lowercase()));
+                (mtime, is_primary, p)
+            })
+            .collect();
+        // Prefer the most recently generated .txt (e.g. Canada-1967-1967.txt over stale Canada.txt),
+        // breaking equal timestamps in favor of the primary <AlbumName>.txt file.
+        txt_files.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        if let Some((_, _, newest)) = txt_files.into_iter().next() {
+            return Some(newest);
+        }
+    }
+    [
+        album_dir.join(format!("{album_name}.txt")),
+        album_dir.join(format!("{}.txt", album_name.replace(' ', "_"))),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
 pub(super) fn serve_review_requests(
     server: &Server,
-    input: ReviewHandlersStateRequests,
+    mut input: ReviewHandlersStateRequests,
 ) -> ReviewHandlersState {
     let reload_requested = false;
     let mut return_to_start_requested = false;
@@ -2142,6 +2220,7 @@ pub(super) fn serve_review_requests(
                         albumeasy_auto_generate_pdf_default: input
                             .albumeasy_auto_generate_pdf_default,
                         albumeasy_cli_configured: input.albumeasy_cli_configured,
+                        pdf_renderer: &input.pdf_renderer,
                         catalog_family_options: &input.catalog_family_options,
                     },
                     show_imageless_left_rows,
@@ -2346,6 +2425,323 @@ pub(super) fn serve_review_requests(
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"added_left\":null}".to_string()
+                }),
+            };
+
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Get && req_url == "/api/db-upgrade-status" {
+            let status =
+                crate::db_utils::migrations::inspect_db_upgrade_status(&input.conn, &input.db_path);
+            let resp_json = serde_json::json!({
+                "needs_upgrade": status.needs_upgrade,
+                "db_path": status.db_path,
+                "album_name": input.album_name,
+                "stamp_count": status.stamp_count,
+                "upgrades": status.upgrades,
+            })
+            .to_string();
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/api/db-upgrade" {
+            let outcome =
+                crate::db_utils::migrations::apply_optional_db_upgrades_with_backup_and_restore(
+                    &mut input.conn,
+                    &input.db_path,
+                );
+            let resp_json = serde_json::to_string(&outcome).unwrap_or_else(|_| {
+                "{\"ok\":false,\"message\":\"serialization failed\",\"backup_path\":null,\"restored_from_backup\":false,\"stamp_count_before\":0,\"stamp_count_after\":0,\"applied_upgrades\":[]}".to_string()
+            });
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Get && req_url == "/api/db-backups" {
+            let db_path_ref = Path::new(&input.db_path);
+            let backups_dir = crate::db_utils::migrations::db_backups_dir_for_db(db_path_ref);
+            let backups = crate::db_utils::migrations::list_db_backups(db_path_ref);
+            let resp_json = serde_json::json!({
+                "ok": true,
+                "album_name": input.album_name,
+                "db_path": input.db_path,
+                "backups_dir": backups_dir.to_string_lossy().to_string(),
+                "backups": backups,
+            })
+            .to_string();
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/api/db-backup-now" {
+            let db_path_ref = Path::new(&input.db_path);
+            let backups_dir = crate::db_utils::migrations::db_backups_dir_for_db(db_path_ref);
+            let resp_json =
+                match crate::db_utils::migrations::create_timestamped_db_backup_with_reason(
+                    &input.conn,
+                    db_path_ref,
+                    Some("manual"),
+                ) {
+                    Ok(backup_path) => {
+                        let file_name = backup_path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        let size_bytes = std::fs::metadata(&backup_path)
+                            .map(|m| m.len())
+                            .unwrap_or(0);
+                        log_runtime_event(&format!(
+                            "Review UI: manual database backup created for '{}' at {}",
+                            input.album_name,
+                            backup_path.display()
+                        ));
+                        let backups = crate::db_utils::migrations::list_db_backups(db_path_ref);
+                        serde_json::json!({
+                            "ok": true,
+                            "message": format!("Verified database backup saved: {}", file_name),
+                            "backup_path": backup_path.to_string_lossy().to_string(),
+                            "file_name": file_name,
+                            "size_bytes": size_bytes,
+                            "backups_dir": backups_dir.to_string_lossy().to_string(),
+                            "backups": backups,
+                        })
+                        .to_string()
+                    }
+                    Err(err) => {
+                        log_runtime_event(&format!(
+                            "Review UI: manual database backup failed for '{}': {}",
+                            input.album_name, err
+                        ));
+                        let backups = crate::db_utils::migrations::list_db_backups(db_path_ref);
+                        serde_json::json!({
+                            "ok": false,
+                            "message": err,
+                            "backups_dir": backups_dir.to_string_lossy().to_string(),
+                            "backups": backups,
+                        })
+                        .to_string()
+                    }
+                };
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/api/open-db-backups-folder" {
+            let db_path_ref = Path::new(&input.db_path);
+            let backups_dir = crate::db_utils::migrations::db_backups_dir_for_db(db_path_ref);
+            let _ = std::fs::create_dir_all(&backups_dir);
+            let dir_str = backups_dir.to_string_lossy().to_string();
+            let opened = open_folder_in_file_manager(&dir_str);
+            let resp_json = serde_json::json!({
+                "ok": opened,
+                "path": dir_str,
+                "message": if opened {
+                    "Opened database backups folder."
+                } else {
+                    "Could not open database backups folder in your file manager."
+                }
+            })
+            .to_string();
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/api/db-restore-backup" {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                let _ = request.respond(Response::empty(StatusCode(400)));
+                continue;
+            }
+            let requested_path = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| {
+                    v.get("backup_path")
+                        .and_then(|p| p.as_str())
+                        .map(|s| s.to_string())
+                })
+                .unwrap_or_default();
+
+            let db_path_ref = Path::new(&input.db_path);
+            let backups_dir = crate::db_utils::migrations::db_backups_dir_for_db(db_path_ref);
+            let resp_json = match crate::db_utils::migrations::restore_db_from_verified_backup_live(
+                &mut input.conn,
+                &input.db_path,
+                &requested_path,
+            ) {
+                Ok(outcome) => {
+                    log_runtime_event(&format!(
+                        "Review UI: restored database for '{}' from '{}' (safety backup: {:?})",
+                        input.album_name, requested_path, outcome.safety_backup_path
+                    ));
+                    // Rebuild cached compare HTML & candidate map so a page reload reflects the restored DB immediately.
+                    if let Ok(payload) = build_matcher_payload(
+                        &input.conn,
+                        &input.db_path,
+                        &input.album_name,
+                        &MatcherPayloadOptions {
+                            default_catalog_code: &input.default_catalog_code,
+                            default_sort_mode: &input.default_sort_mode,
+                            odd_row_color: &input.odd_row_color,
+                            even_row_color: &input.even_row_color,
+                            first_column_color: &input.first_column_color,
+                            second_column_color: &input.second_column_color,
+                            series_default_checked: input.series_default_checked,
+                            description_default_checked: input.description_default_checked,
+                            watermark_default_checked: input.watermark_default_checked,
+                            design_default_checked: input.design_default_checked,
+                            engraving_default_checked: input.engraving_default_checked,
+                            perforation_default_checked: input.perforation_default_checked,
+                            context_default_checked: input.context_default_checked,
+                            colnect_links_default_checked: input.colnect_links_default_checked,
+                            colnect_image_url_default_checked: input
+                                .colnect_image_url_default_checked,
+                            colnect_metadata_default_checked: input
+                                .colnect_metadata_default_checked,
+                            replace_sg_number_default_checked: input
+                                .replace_sg_number_default_checked,
+                            right_unmatched_only_default_checked: input
+                                .right_unmatched_only_default_checked,
+                            show_imageless_left_rows_default: input
+                                .show_imageless_left_rows_default,
+                            albumeasy_auto_generate_pdf_default: input
+                                .albumeasy_auto_generate_pdf_default,
+                            albumeasy_cli_configured: input.albumeasy_cli_configured,
+                            pdf_renderer: &input.pdf_renderer,
+                            catalog_family_options: &input.catalog_family_options,
+                        },
+                        input.show_imageless_left_rows_default,
+                    ) {
+                        input.right_map = payload
+                            .right
+                            .iter()
+                            .cloned()
+                            .map(|c| (c.colnect_id.clone(), c))
+                            .collect();
+                        input.html = render_html(&payload);
+                    }
+                    let backups = crate::db_utils::migrations::list_db_backups(db_path_ref);
+                    serde_json::json!({
+                        "ok": true,
+                        "message": outcome.message,
+                        "restored_from": outcome.restored_from,
+                        "safety_backup_path": outcome.safety_backup_path,
+                        "stamp_count_after": outcome.stamp_count_after,
+                        "backups_dir": backups_dir.to_string_lossy().to_string(),
+                        "backups": backups,
+                    })
+                    .to_string()
+                }
+                Err(err) => {
+                    log_runtime_event(&format!(
+                        "Review UI: database restore failed for '{}': {}",
+                        input.album_name, err
+                    ));
+                    let backups = crate::db_utils::migrations::list_db_backups(db_path_ref);
+                    serde_json::json!({
+                        "ok": false,
+                        "message": err,
+                        "backups_dir": backups_dir.to_string_lossy().to_string(),
+                        "backups": backups,
+                    })
+                    .to_string()
+                }
+            };
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Get && req_url.starts_with("/api/stamp-preview-text") {
+            let rowid_opt = req_url.split('?').nth(1).and_then(|q| {
+                q.split('&').find_map(|pair| {
+                    let (k, v) = pair.split_once('=')?;
+                    if k == "rowid" {
+                        v.parse::<i64>().ok()
+                    } else {
+                        None
+                    }
+                })
+            });
+            let resp_json = match rowid_opt {
+                Some(rowid) => match crate::album_globals::generator::preview_stamp_text_for_rowid(
+                    &input.conn,
+                    rowid,
+                    &input.album_name,
+                    &input.db_path,
+                ) {
+                    Ok(preview) => {
+                        serde_json::json!({ "ok": true, "preview": preview }).to_string()
+                    }
+                    Err(e) => serde_json::json!({ "ok": false, "message": e }).to_string(),
+                },
+                None => serde_json::json!({
+                    "ok": false,
+                    "message": "Missing or invalid rowid parameter"
+                })
+                .to_string(),
+            };
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/save-stamp-style" {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                let _ = request.respond(Response::empty(StatusCode(400)));
+                continue;
+            }
+
+            let parsed: Result<SaveStampStyleRequest, _> = serde_json::from_str(&body);
+            let resp_json = match parsed {
+                Ok(req) => serde_json::to_string(&save_stamp_native_style(&input.conn, req))
+                    .unwrap_or_else(|_| {
+                        "{\"ok\":false,\"message\":\"serialization failed\",\"updated_count\":0,\"native_style_json\":\"\",\"affected_rowids\":[]}".to_string()
+                    }),
+                Err(e) => serde_json::to_string(&SaveStampStyleResponse {
+                    ok: false,
+                    message: format!("invalid request: {}", e),
+                    updated_count: 0,
+                    native_style_json: String::new(),
+                    affected_rowids: Vec::new(),
+                    upgrade_required: false,
+                })
+                .unwrap_or_else(|_| {
+                    "{\"ok\":false,\"message\":\"invalid request\",\"updated_count\":0,\"native_style_json\":\"\",\"affected_rowids\":[]}".to_string()
                 }),
             };
 
@@ -2899,6 +3295,7 @@ pub(super) fn serve_review_requests(
                             .to_string(),
                     generated_output_path: None,
                     generated_pdf_path: None,
+                    action_log: Vec::new(),
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"PDF generation already in progress\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -2927,19 +3324,34 @@ pub(super) fn serve_review_requests(
                 let _ = request.respond(review_pdf_error(&error, 400));
                 continue;
             }
+            let log_start = runtime_log_seq();
             let req_start_year = req.start_year;
             let req_end_year = req.end_year;
             let req_open_pdf = req.open_pdf;
+            log_runtime_event(&format!(
+                "[PDF] Starting PDF generation for '{}' (years: {:?}..={:?}, sort: {})",
+                input.album_name,
+                req_start_year,
+                req_end_year,
+                req.sort_mode.as_deref().unwrap_or("default")
+            ));
             let prepared = if req.filters.is_all() {
                 None
             } else {
+                log_runtime_event("[PDF] Applying emission/format metadata filters...");
                 match crate::album_globals::selection::prepare_pdf_stamps(
                     &input.conn,
                     &req.filters,
                     req_start_year,
                     req_end_year,
                 ) {
-                    Ok(stamps) => Some(stamps),
+                    Ok(stamps) => {
+                        log_runtime_event(&format!(
+                            "[PDF] Selected {} filtered stamp(s)",
+                            stamps.len()
+                        ));
+                        Some(stamps)
+                    }
                     Err(error) => {
                         let _ = request.respond(review_pdf_error(&error, 422));
                         continue;
@@ -2947,12 +3359,18 @@ pub(super) fn serve_review_requests(
                 }
             };
 
+            log_runtime_event("[PDF] Checking local stamp images...");
             let (real_image_rows, local_real_files) = tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(best_effort_prepare_images_for_pdf(
                     &input.conn,
                     &input.album_name,
                 ))
             });
+            log_runtime_event(&format!(
+                "[PDF] Image check complete: {} local image file(s) found for {} DB image row(s)",
+                local_real_files, real_image_rows
+            ));
+            log_runtime_event("[PDF] Generating album layout (.txt / .stampalbum)...");
             let mut generated_output_path = None;
             let mut generated_pdf_path = None;
             let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -3012,7 +3430,7 @@ pub(super) fn serve_review_requests(
                         if let Some(reason) = artifacts.pdf_failure_reason {
                             format!("{} Reason: {}", base, reason)
                         } else {
-                            format!("{} Check AlbumEasy CLI configuration/logs.", base)
+                            format!("{} Check PDF renderer configuration/logs.", base)
                         }
                     }
                 }
@@ -3024,12 +3442,201 @@ pub(super) fn serve_review_requests(
                 message,
                 generated_output_path,
                 generated_pdf_path,
+                action_log: get_runtime_log_since(log_start),
             })
             .unwrap_or_else(|_| {
                 "{\"ok\":false,\"message\":\"serialization failed\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
                     .to_string()
             });
 
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/convert-to-stampalbum" {
+            let log_start = runtime_log_seq();
+            let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+            log_runtime_event(&format!(
+                "[Convert] Looking for album .txt file in '{}'",
+                album_dir.display()
+            ));
+            let source_path = find_latest_album_txt_for_conversion(&album_dir, &input.album_name);
+
+            let response = match source_path {
+                Some(src) => {
+                    let output_path = src.with_extension("stampalbum");
+                    match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(
+                        &src,
+                        &output_path,
+                    ) {
+                        Ok(report) => {
+                            let mut issues = report.issues;
+                            let mut validated_pages = None;
+                            log_runtime_event("[Convert] Running dry-run Native PDF validation...");
+                            let native_cfg_res =
+                                crate::config::with_album_config_override(&album_dir, || {
+                                    crate::config::load_effective_native_pdf_config("config.toml")
+                                });
+                            match native_cfg_res {
+                                Ok(native_cfg) => {
+                                    match crate::native_pdf::albumeasy::validate_file_with_config(
+                                        &output_path,
+                                        Some(&native_cfg),
+                                    ) {
+                                        Ok(pages) => {
+                                            validated_pages = Some(pages);
+                                            log_runtime_event(&format!(
+                                                "[Convert] Dry-run Native PDF check passed: {} page(s) ready.",
+                                                pages
+                                            ));
+                                        }
+                                        Err(val_err) => {
+                                            log_runtime_event(&format!(
+                                                "[Convert] Dry-run Native PDF check found an issue: {}",
+                                                val_err
+                                            ));
+                                            issues.push(
+                                                crate::native_pdf::albumeasy::suggest_for_validation_error(
+                                                    &val_err,
+                                                ),
+                                            );
+                                        }
+                                    }
+                                }
+                                Err(cfg_err) => {
+                                    log_runtime_event(&format!(
+                                        "[Convert] Config validation issue: {}",
+                                        cfg_err
+                                    ));
+                                    issues.push(
+                                        crate::native_pdf::albumeasy::suggest_for_validation_error(
+                                            &cfg_err,
+                                        ),
+                                    );
+                                }
+                            }
+
+                            let src_name = src
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| src.display().to_string());
+                            let out_name = output_path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| output_path.display().to_string());
+                            let error_count = issues
+                                .iter()
+                                .filter(|i| i.severity.eq_ignore_ascii_case("error"))
+                                .count();
+                            let msg = if error_count > 0 {
+                                format!(
+                                    "Converted {src_name} -> {out_name} ({} commands; {} validation issue(s) found — see suggestions). Original .txt preserved.",
+                                    report.supported_commands, error_count
+                                )
+                            } else if let Some(pages) = validated_pages {
+                                if report.unsupported_commands.is_empty() {
+                                    format!(
+                                        "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; 0 issues). Original .txt preserved.",
+                                        report.supported_commands, pages
+                                    )
+                                } else {
+                                    format!(
+                                        "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; {} unsupported commented with # NATIVE-TODO). Original .txt preserved.",
+                                        report.supported_commands,
+                                        pages,
+                                        report.unsupported_commands.len()
+                                    )
+                                }
+                            } else {
+                                format!(
+                                    "Converted {src_name} -> {out_name} ({} commands ready; {} unsupported). Original .txt preserved.",
+                                    report.supported_commands,
+                                    report.unsupported_commands.len()
+                                )
+                            };
+                            log_runtime_event(&format!("Review UI: {}", msg));
+                            ReviewConvertStampalbumResponse {
+                                ok: true,
+                                message: msg,
+                                source_path: Some(src.display().to_string()),
+                                output_path: Some(output_path.display().to_string()),
+                                total_lines: report.total_lines,
+                                supported_commands: report.supported_commands,
+                                unsupported_commands: report.unsupported_commands,
+                                validated_pages,
+                                changes: report.changes,
+                                issues,
+                                action_log: get_runtime_log_since(log_start),
+                            }
+                        }
+                        Err(err) => {
+                            log_runtime_event(&format!(
+                                "[Convert] Failed to convert '{}': {}",
+                                src.display(),
+                                err
+                            ));
+                            ReviewConvertStampalbumResponse {
+                                ok: false,
+                                message: format!("Conversion to .stampalbum failed: {err}"),
+                                source_path: Some(src.display().to_string()),
+                                output_path: Some(output_path.display().to_string()),
+                                total_lines: 0,
+                                supported_commands: 0,
+                                unsupported_commands: Vec::new(),
+                                validated_pages: None,
+                                changes: Vec::new(),
+                                issues: vec![
+                                    crate::native_pdf::albumeasy::suggest_for_validation_error(
+                                        &err,
+                                    ),
+                                ],
+                                action_log: get_runtime_log_since(log_start),
+                            }
+                        }
+                    }
+                }
+                None => {
+                    log_runtime_event(&format!(
+                        "[Convert] No .txt file found in '{}'",
+                        album_dir.display()
+                    ));
+                    ReviewConvertStampalbumResponse {
+                        ok: false,
+                        message: format!(
+                            "No album .txt file found in '{}'.",
+                            album_dir.display()
+                        ),
+                        source_path: None,
+                        output_path: None,
+                        total_lines: 0,
+                        supported_commands: 0,
+                        unsupported_commands: Vec::new(),
+                        validated_pages: None,
+                        changes: Vec::new(),
+                        issues: vec![crate::native_pdf::albumeasy::ConversionIssue {
+                            severity: "error".to_string(),
+                            line: None,
+                            command: None,
+                            message: format!(
+                                "No album .txt file was found in '{}'.",
+                                album_dir.display()
+                            ),
+                            suggestion: "Click 'Generate PDF Now' first to generate the album file for this country, or place an existing AlbumEasy .txt file in the album folder and try again."
+                                .to_string(),
+                        }],
+                        action_log: get_runtime_log_since(log_start),
+                    }
+                }
+            };
+
+            let resp_json = serde_json::to_string(&response).unwrap_or_else(|_| {
+                "{\"ok\":false,\"message\":\"serialization failed\",\"source_path\":null,\"output_path\":null,\"total_lines\":0,\"supported_commands\":0,\"unsupported_commands\":[],\"validated_pages\":null,\"changes\":[],\"issues\":[],\"action_log\":[]}"
+                    .to_string()
+            });
             let mut resp = Response::from_string(resp_json);
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
@@ -3188,7 +3795,7 @@ pub(super) fn serve_review_requests(
                                         if let Some(reason) = artifacts.pdf_failure_reason {
                                             format!("{} Reason: {}", base, reason)
                                         } else {
-                                            format!("{} Check AlbumEasy CLI configuration or logs.", base)
+                                            format!("{} Check PDF renderer configuration or logs.", base)
                                         }
                                     }
                                     (false, _) => {
@@ -3237,200 +3844,7 @@ pub(super) fn serve_review_requests(
         return_to_start_requested,
     }
 }
-// #[cfg(test)]
-// mod site_account_tests {
-//     use super::*;
 
-//     // fn review_input() -> ReviewHandlersStateRequests {
-//     //     ReviewHandlersStateRequests {
-//     //         conn: Connection::open_in_memory().expect("test database"),
-//     //         db_path: String::new(),
-//     //         album_name: String::new(),
-//     //         html: String::new(),
-//     //         right_map: HashMap::new(),
-//     //         default_catalog_code: String::new(),
-//     //         default_sort_mode: String::new(),
-//     //         odd_row_color: String::new(),
-//     //         even_row_color: String::new(),
-//     //         first_column_color: String::new(),
-//     //         second_column_color: String::new(),
-//     //         series_default_checked: false,
-//     //         description_default_checked: false,
-//     //         watermark_default_checked: false,
-//     //         design_default_checked: false,
-//     //         engraving_default_checked: false,
-//     //         perforation_default_checked: false,
-//     //         context_default_checked: false,
-//     //         colnect_links_default_checked: false,
-//     //         colnect_image_url_default_checked: false,
-//     //         colnect_metadata_default_checked: false,
-//     //         replace_sg_number_default_checked: false,
-//     //         right_unmatched_only_default_checked: false,
-//     //         albumeasy_auto_generate_pdf_default: false,
-//     //         albumeasy_cli_configured: false,
-//     //         catalog_family_options: Vec::new(),
-//     //     }
-//     // }
-// }
-
-// #[test]
-// fn stampworld_file_import_route_reports_invalid_requests_in_both_loops() {
-//     for review in [false, true] {
-//         let server = std::sync::Arc::new(Server::http("127.0.0.1:0").expect("test server"));
-//         let addr = server.server_addr().to_ip().expect("TCP address");
-//         let worker_server = server.clone();
-//         let worker = std::thread::spawn(move || {
-//             if review {
-//                 serve_review_requests(&worker_server, review_input());
-//             } else {
-//                 serve_bootstrap_requests(&worker_server, "");
-//             }
-//         });
-//         let client = reqwest::blocking::Client::builder()
-//             .timeout(std::time::Duration::from_secs(10))
-//             .build()
-//             .expect("HTTP client");
-//         for body in ["{", "{}", r#"{"country":42}"#] {
-//             let response = client
-//                 .post(format!("http://{addr}/api/stampworld-import-file"))
-//                 .header("Content-Type", "application/json")
-//                 .body(body)
-//                 .send()
-//                 .expect("import response");
-//             assert_eq!(response.status().as_u16(), 400);
-//             assert_eq!(response.headers()["content-type"], "application/json");
-//             let error: serde_json::Value = response.json().expect("structured error");
-//             assert_eq!(error["ok"], false);
-//             assert!(
-//                 error["message"]
-//                     .as_str()
-//                     .expect("error message")
-//                     .contains("Invalid import request")
-//             );
-//         }
-//         server.unblock();
-//         worker.join().expect("server worker");
-//     }
-// }
-
-// // #[test]
-// fn review_pdf_filters_routes_validate_requests_and_report_empty_selection() {
-//     let server = std::sync::Arc::new(Server::http("127.0.0.1:0").expect("test server"));
-//     let addr = server.server_addr().to_ip().expect("TCP address");
-//     let worker_server = server.clone();
-//     let worker = std::thread::spawn(move || {
-//         let mut input = review_input();
-//         input.conn = crate::db_utils::init_db(":memory:").expect("country DB");
-//         input
-//             .conn
-//             .execute(
-//                 "INSERT INTO stamps (country, series, year, sg_number, type,
-//              colnect_emission, colnect_format, uniq_key)
-//              VALUES ('Testland', 'Test Series', 1976, '1001', 'Postage',
-//              'Official', 'Stamp', 'one')",
-//                 [],
-//             )
-//             .expect("fixture");
-//         serve_review_requests(&worker_server, input);
-//     });
-//     let client = reqwest::blocking::Client::builder()
-//         .timeout(std::time::Duration::from_secs(10))
-//         .build()
-//         .expect("test client");
-//     let options: serde_json::Value = client
-//         .get(format!("http://{addr}/api/review-pdf-options"))
-//         .send()
-//         .expect("options response")
-//         .json()
-//         .expect("options");
-//     assert_eq!(
-//         options["options"]["emission"],
-//         serde_json::json!(["Official"])
-//     );
-//     assert_eq!(options["options"]["format"], serde_json::json!(["Stamp"]));
-//     for body in [
-//         "{",
-//         r#"{"filters":{"emission":"Official"}}"#,
-//         r#"{"filters":{"paper":["Coated"]}}"#,
-//         r#"{"start_year":1977,"end_year":1976}"#,
-//         r#"{"start_year":999999999999}"#,
-//     ] {
-//         let response = client
-//             .post(format!("http://{addr}/generate-pdf-now"))
-//             .body(body)
-//             .send()
-//             .expect("invalid request response");
-//         assert_eq!(response.status().as_u16(), 400);
-//         assert_eq!(response.headers()["content-type"], "application/json");
-//         let error: serde_json::Value = response.json().expect("error JSON");
-//         assert_eq!(error["ok"], false);
-//     }
-//     let response = client
-//         .post(format!("http://{addr}/generate-pdf-now"))
-//         .json(&serde_json::json!({"filters":{"emission":["Not present"]}}))
-//         .send()
-//         .expect("empty selection response");
-//     assert_eq!(response.status().as_u16(), 422);
-//     let error: serde_json::Value = response.json().expect("empty JSON");
-//     assert!(
-//         error["message"]
-//             .as_str()
-//             .expect("message")
-//             .contains("No stamps match")
-//     );
-//     client
-//         .post(format!("http://{addr}/shutdown"))
-//         .json(&serde_json::json!({"generate_album":false}))
-//         .send()
-//         .expect("shutdown");
-//     worker.join().expect("server worker");
-// }
-
-//     #[test]
-//     fn site_accounts_routes_return_json_in_bootstrap_and_review_modes() {
-//         for review in [false, true] {
-//             let server = std::sync::Arc::new(Server::http("127.0.0.1:0").expect("test server"));
-//             let addr = server.server_addr().to_ip().expect("TCP address");
-//             let worker_server = server.clone();
-//             let worker = std::thread::spawn(move || {
-//                 if review {
-//                     serve_review_requests(&worker_server, review_input());
-//                 } else {
-//                     serve_bootstrap_requests(&worker_server, "");
-//                 }
-//             });
-//             let client = reqwest::blocking::Client::builder()
-//                 .timeout(std::time::Duration::from_secs(10))
-//                 .build()
-//                 .expect("test client");
-//             // Invalid bodies exercise save routing without touching the user's config.
-//             for body in ["", "{", r#"{"stampworld_password":42}"#] {
-//                 let response = client
-//                     .post(format!("http://{addr}/api/save-site-credentials"))
-//                     .body(body)
-//                     .send()
-//                     .expect("credentials response");
-//                 assert_eq!(response.status().as_u16(), 400);
-//                 assert_eq!(response.headers()["content-type"], "application/json");
-//                 assert_eq!(response.headers()["cache-control"], "no-store");
-//                 let data: serde_json::Value = response.json().expect("JSON error response");
-//                 assert_eq!(data["ok"], false);
-//                 assert_eq!(data["message"], "Invalid credentials request JSON");
-//             }
-//             let response = client
-//                 .get(format!("http://{addr}/api/account-auth-status"))
-//                 .send()
-//                 .expect("account status response");
-//             assert_eq!(response.status().as_u16(), 200);
-//             let data: serde_json::Value = response.json().expect("JSON account status");
-//             assert_eq!(data["ok"], true);
-//             for site in ["stampworld", "colnect"] {
-//                 assert!(data[site]["username"].is_string());
-//                 assert!(data[site]["has_password"].is_boolean());
-//                 assert!(data[site].get("password").is_none());
-//             }
-//             server.unblock();
-//             worker.join().expect("server worker");
-//         }
-//     }
-// }
+#[cfg(test)]
+#[path = "http_handlers_tests.rs"]
+mod convert_selection_tests;

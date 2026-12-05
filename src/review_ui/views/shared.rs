@@ -37,8 +37,8 @@ pub(super) fn render_reconnect_banner_html(params: &ReconnectBannerParams) -> St
         r#"<div id='{banner_id}' class='reconnectBanner' role='status' aria-live='polite'>
         <div id='{title_id}' class='title'>Connection lost, retrying...</div>{text_section}{extra_html}
         <div class='actions'>
-            <button type='button' onclick='{retry_fn}()'>Retry Now</button>
-            <button type='button' onclick='{reload_fn}()'>Reload Page</button>
+            <button type='button' class='primary' onclick='{retry_fn}()'>Retry Now</button>
+            <button type='button' class='btn-refresh' onclick='{reload_fn}()'>Reload Page</button>
             <span id='{meta_id}' class='meta'></span>
         </div>
     </div>"#,
@@ -75,7 +75,7 @@ pub(super) fn render_runtime_log_panel_html(params: &RuntimeLogPanelParams) -> S
                     <input id='{checkbox_id}' type='checkbox' checked onchange='{toggle_fn}()' />
                     Show Log
                 </label>
-                <button onclick='{copy_fn}()'>Copy Log</button>
+                <button class='btn-refresh' onclick='{copy_fn}()'>Copy Log</button>
             </div>
         </div>
         <div id='{body_id}'>
@@ -127,6 +127,10 @@ pub(super) fn render_update_dialog_html() -> &'static str {
         <div style='background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:9px 12px;font-size:12px;color:#166534;display:flex;align-items:center;gap:8px;'>
             <span style='font-size:16px;'>📘</span>
             <span>The latest Help Manual PDF (<code>StampAlbumGenerator2HelpManual.pdf</code>) will also be updated automatically.</span>
+        </div>
+        <div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:9px 12px;font-size:12px;color:#1e3a5f;display:flex;align-items:center;gap:8px;'>
+            <span style='font-size:16px;'>🛡️</span>
+            <span>All country stamp databases are automatically backed up into each country's <code>db_backups/</code> folder before the update installs.</span>
         </div>
         <div id='updateStatusBox' style='display:none;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:12px;color:#166534;font-size:13px;'>
             <div id='updateStatusMsg' style='display:flex;align-items:center;gap:8px;'>
@@ -586,13 +590,5 @@ if (document.readyState === 'loading') {
 "#;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn update_dialog_wires_full_release_notes_link_to_release_url() {
-        assert!(render_update_dialog_html().contains("id='updateReleaseDocLink'"));
-        assert!(UPDATE_CLIENT_JS.contains("document.getElementById('updateReleaseDocLink')"));
-        assert!(UPDATE_CLIENT_JS.contains("data.release_url"));
-    }
-}
+#[path = "shared_tests.rs"]
+mod tests;

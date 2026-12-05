@@ -74,7 +74,7 @@ Album page borders provide visual structure and elegance. StampAlbumGen2 offers 
   [Borderless / Omitted], [`ALBUM_PAGES_BORDER (0.0 0.0 0.0 0.0)`], [Disables border strokes entirely for modern full-bleed or minimalist page designs.],
 )
 
-=== Automatic Content Inset Calculation
+=== 5.4.1 Automatic Content Inset Calculation
 The vector engine dynamically computes the total border occupancy inset ($"occupancy"_"mm"$) reserving spacing only for active border rules:
 $ "occupancy" = w_"outer" + sum_(i in {"inner"_1, "inner"_2}, w_i > 0) (w_i + "gap") $
 This mathematical guarantee ensures that title blocks, header captions, and stamp mounts never encroach upon or collide with page border strokes.
@@ -124,3 +124,12 @@ The following table summarizes the most commonly used commands across the layout
   [`IMAGE_BORDER_PAD`], [`(pad)`], [Expands or contracts the enclosing frame line to fit decorative ornaments.],
   [`COLOUR_ALBUM_DECORATIVE_BORDER`], [`(colour)`], [Applies a uniform philatelic ink tint to all page ornaments.],
 )
+
+== 5.7 The `.stampalbum` Format (`STAMPALBUM 1`) & Lossless Conversion
+
+When generating or converting albums under the default Native PDF renderer, StampAlbumGen2 produces a `.stampalbum` source file alongside your classic `.txt` backup:
+
+- *Version Header:* Every native layout begins with `STAMPALBUM 1` on its first non-comment line, identifying the versioned native command grammar.
+- *Canonical `NATIVE_*` Upgrades:* Supported legacy commands (such as `ALBUM_PAGES_SIZE`, `ALBUM_PAGES_MARGINS`, `ALBUM_PAGES_BORDER`, and `STAMP_BORDER_STYLE`) are automatically upgraded to their canonical `NATIVE_*` equivalents while remaining 100% readable by the Native PDF engine.
+- *Per-Stamp Scoped Styling & Auto-Assembled Stamp Units:* Customizations configured in the Review UI's *Stamp Style…* modal are emitted as clean `NATIVE_STAMP_SETTINGS_SAVE` / `NATIVE_STAMP_*` / `NATIVE_STAMP_SETTINGS_RESTORE` blocks around the affected stamp so style overrides never leak onto neighboring stamps. Native PDF automatically treats stamps with oversized inside labels or colliding side labels as self-contained assembled units—expanding up to usable page margins on their own centered row while keeping the stamp photo at its physical dimensions. Checking *Dedicated Showcase Row* emits `NATIVE_STAMP_AUTO_EXPAND (ON)` to explicitly force a centered showcase row even for short notes.
+- *Lossless Legacy Comments (`# [LEGACY_INFO]`):* Informational comments from legacy AlbumEasy files are preserved cleanly with `# [LEGACY_INFO]` tags rather than discarded. Any legacy shaped-frame command not yet implemented in Native PDF is commented with `# NATIVE-TODO:` and reported in the Conversion Summary dialog.

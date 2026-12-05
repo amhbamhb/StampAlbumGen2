@@ -43,11 +43,12 @@ mod windows_picker;
 
 static PDF_GENERATION_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 const RUNTIME_LOG_CAP: usize = 800;
-static REVIEW_UI_RUNTIME_LOG: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+static RUNTIME_LOG_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static REVIEW_UI_RUNTIME_LOG: OnceLock<Mutex<VecDeque<(usize, String)>>> = OnceLock::new();
 static STAMPWORLD_JOB_STATE: OnceLock<Mutex<StampWorldJobState>> = OnceLock::new();
 static BOOTSTRAP_ALBUMS_ROOT_OVERRIDE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
 
-fn runtime_log_buffer() -> &'static Mutex<VecDeque<String>> {
+fn runtime_log_buffer() -> &'static Mutex<VecDeque<(usize, String)>> {
     REVIEW_UI_RUNTIME_LOG.get_or_init(|| Mutex::new(VecDeque::with_capacity(RUNTIME_LOG_CAP)))
 }
 
@@ -76,19 +77,41 @@ pub fn sanitize_credentials_in_text(raw: &str) -> String {
 
 pub fn log_runtime_event(message: &str) {
     let sanitized = sanitize_credentials_in_text(message);
-    eprintln!("{}", sanitized);
+    let stamped = format!(
+        "[{}] {}",
+        chrono::Local::now().format("%H:%M:%S"),
+        sanitized
+    );
+    eprintln!("{}", stamped);
+    let seq = RUNTIME_LOG_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(mut q) = runtime_log_buffer().lock() {
-        q.push_back(sanitized);
+        q.push_back((seq, stamped));
         while q.len() > RUNTIME_LOG_CAP {
             let _ = q.pop_front();
         }
     }
 }
 
+pub fn runtime_log_seq() -> usize {
+    RUNTIME_LOG_SEQ.load(Ordering::SeqCst)
+}
+
+pub fn get_runtime_log_since(start_seq: usize) -> Vec<String> {
+    runtime_log_buffer()
+        .lock()
+        .map(|q| {
+            q.iter()
+                .filter(|(seq, _)| *seq > start_seq)
+                .map(|(_, line)| line.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub fn get_runtime_log_lines() -> Vec<String> {
     runtime_log_buffer()
         .lock()
-        .map(|q| q.iter().cloned().collect())
+        .map(|q| q.iter().map(|(_, line)| line.clone()).collect())
         .unwrap_or_default()
 }
 
@@ -242,7 +265,45 @@ struct LeftStamp {
     colnect_condition: String,
     colnect_public_note: String,
     colnect_private_note: String,
+    #[serde(default)]
+    country: String,
+    #[serde(default)]
+    issued_on: String,
+    #[serde(default)]
+    themes: String,
+    #[serde(default)]
+    stamp_type: String,
+    #[serde(default)]
+    denomination: String,
+    #[serde(default)]
+    stamp_color: String,
+    #[serde(default)]
+    stamps_issued: String,
+    #[serde(default)]
+    currency: String,
+    #[serde(default)]
+    native_style_json: String,
     all_db_fields: Vec<DbField>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct SaveStampStyleRequest {
+    rowid: i64,
+    #[serde(default)]
+    style: crate::native_pdf::stamp_style::StampNativeStyle,
+    #[serde(default)]
+    apply_to_series: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct SaveStampStyleResponse {
+    ok: bool,
+    message: String,
+    updated_count: usize,
+    native_style_json: String,
+    affected_rowids: Vec<i64>,
+    #[serde(default)]
+    upgrade_required: bool,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -290,6 +351,10 @@ struct RightCandidate {
     condition: String,
     public_note: String,
     private_note: String,
+    #[serde(default)]
+    issued_on: String,
+    #[serde(default)]
+    themes: String,
     catalog_code_pairs: Vec<CatalogCodePair>,
 }
 
@@ -327,6 +392,7 @@ struct MatcherPayload {
     right_unmatched_only_default_checked: bool,
     albumeasy_auto_generate_pdf_default: bool,
     albumeasy_cli_configured: bool,
+    pdf_renderer: String,
     catalog_family_options: Vec<String>,
 }
 
@@ -422,6 +488,7 @@ struct BootstrapGeneratePdfResponse {
     message: String,
     generated_output_path: Option<String>,
     generated_pdf_path: Option<String>,
+    action_log: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -461,6 +528,22 @@ struct BootstrapAlbumEasyStatusResponse {
     path_exists: bool,
     message: String,
     download_url: String,
+    pdf_renderer: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ReviewConvertStampalbumResponse {
+    ok: bool,
+    message: String,
+    source_path: Option<String>,
+    output_path: Option<String>,
+    total_lines: usize,
+    supported_commands: usize,
+    unsupported_commands: Vec<String>,
+    validated_pages: Option<usize>,
+    changes: Vec<crate::native_pdf::albumeasy::ConversionChange>,
+    issues: Vec<crate::native_pdf::albumeasy::ConversionIssue>,
+    action_log: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -674,11 +757,12 @@ fn find_global_config_path() -> Option<std::path::PathBuf> {
     search_dirs.into_iter().find(|p| p.exists())
 }
 
-fn save_runtime_string_setting(key: &str, value: Option<&str>) -> Result<(), String> {
-    ensure_runtime_startup_files()?;
-    let config_path =
-        find_global_config_path().ok_or_else(|| "could not locate config.toml".to_string())?;
-    let content = fs::read_to_string(&config_path)
+fn save_runtime_string_setting_to_path(
+    config_path: &Path,
+    key: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
+    let content = fs::read_to_string(config_path)
         .map_err(|e| format!("failed to read {}: {}", config_path.display(), e))?;
     let mut root_table = toml::from_str::<toml::Table>(&content)
         .map_err(|e| format!("invalid TOML in {}: {}", config_path.display(), e))?;
@@ -693,20 +777,21 @@ fn save_runtime_string_setting(key: &str, value: Option<&str>) -> Result<(), Str
     let runtime_tbl = runtime_entry
         .as_table_mut()
         .ok_or_else(|| "failed to access runtime table".to_string())?;
-    match value.map(str::trim).filter(|v| !v.is_empty()) {
-        Some(v) => {
-            runtime_tbl.insert(key.to_string(), toml::Value::String(v.to_string()));
-        }
-        None => {
-            runtime_tbl.remove(key);
-        }
-    }
+    let normalized = value.map(str::trim).unwrap_or("");
+    runtime_tbl.insert(key.to_string(), toml::Value::String(normalized.to_string()));
 
     let rendered = toml::to_string_pretty(&root_table)
         .map_err(|e| format!("failed to render updated config TOML: {}", e))?;
-    fs::write(&config_path, rendered)
+    fs::write(config_path, rendered)
         .map_err(|e| format!("failed to write {}: {}", config_path.display(), e))?;
     Ok(())
+}
+
+fn save_runtime_string_setting(key: &str, value: Option<&str>) -> Result<(), String> {
+    ensure_runtime_startup_files()?;
+    let config_path =
+        find_global_config_path().ok_or_else(|| "could not locate config.toml".to_string())?;
+    save_runtime_string_setting_to_path(&config_path, key, value)
 }
 
 fn ensure_runtime_startup_files() -> Result<(), String> {
@@ -2740,6 +2825,7 @@ pub struct MatcherPayloadOptions<'a> {
     pub show_imageless_left_rows_default: bool,
     pub albumeasy_auto_generate_pdf_default: bool,
     pub albumeasy_cli_configured: bool,
+    pub pdf_renderer: &'a str,
     pub catalog_family_options: &'a [String],
 }
 
@@ -2775,6 +2861,7 @@ fn build_matcher_payload(
         show_imageless_left_rows_default: _,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
+        pdf_renderer,
         catalog_family_options,
     } = *opts;
 
@@ -2810,6 +2897,7 @@ fn build_matcher_payload(
         right_unmatched_only_default_checked,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
+        pdf_renderer: pdf_renderer.to_string(),
         catalog_family_options: catalog_family_options.to_vec(),
     })
 }
@@ -3267,6 +3355,7 @@ pub fn run_review_ui(
         show_imageless_left_rows_default,
         albumeasy_auto_generate_pdf_default,
         albumeasy_cli_configured,
+        pdf_renderer,
         catalog_family_options,
     } = *opts;
 
@@ -3466,6 +3555,7 @@ pub fn run_review_ui(
             show_imageless_left_rows_default,
             albumeasy_auto_generate_pdf_default,
             albumeasy_cli_configured,
+            pdf_renderer: pdf_renderer.to_string(),
             catalog_family_options: catalog_family_options.to_vec(),
         },
     );
@@ -3484,462 +3574,7 @@ pub fn run_review_ui(
     Ok(ReviewUiRunOutcome::Exit)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn test_parse_query_flag_with_default() {
-        use super::parse_query_flag_with_default;
-
-        assert!(parse_query_flag_with_default("/", "show_no_image", true));
-        assert!(!parse_query_flag_with_default("/", "show_no_image", false));
-
-        assert!(parse_query_flag_with_default(
-            "/?show_no_image=1",
-            "show_no_image",
-            false
-        ));
-        assert!(parse_query_flag_with_default(
-            "/?show_no_image=true",
-            "show_no_image",
-            false
-        ));
-        assert!(parse_query_flag_with_default(
-            "/?show_no_image=yes",
-            "show_no_image",
-            false
-        ));
-        assert!(parse_query_flag_with_default(
-            "/?show_no_image=on",
-            "show_no_image",
-            false
-        ));
-        assert!(parse_query_flag_with_default(
-            "/?show_no_image",
-            "show_no_image",
-            false
-        ));
-
-        assert!(!parse_query_flag_with_default(
-            "/?show_no_image=0",
-            "show_no_image",
-            true
-        ));
-        assert!(!parse_query_flag_with_default(
-            "/?show_no_image=false",
-            "show_no_image",
-            true
-        ));
-        assert!(!parse_query_flag_with_default(
-            "/?show_no_image=no",
-            "show_no_image",
-            true
-        ));
-        assert!(!parse_query_flag_with_default(
-            "/?show_no_image=off",
-            "show_no_image",
-            true
-        ));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn linux_folder_picker_distinguishes_selection_cancel_and_failure() {
-        use std::os::unix::process::ExitStatusExt;
-        let output = |code, stdout: &[u8], stderr: &[u8]| std::process::Output {
-            status: std::process::ExitStatus::from_raw(code << 8),
-            stdout: stdout.to_vec(),
-            stderr: stderr.to_vec(),
-        };
-        for name in ["zenity", "kdialog"] {
-            assert_eq!(
-                super::folder_picker_result(name, output(0, b"/tmp/Documents with spaces\n", b""))
-                    .expect("selected"),
-                Some("/tmp/Documents with spaces".to_string())
-            );
-            assert_eq!(
-                super::folder_picker_result(name, output(1, b"", b"")).expect("cancelled"),
-                None
-            );
-            let error = super::folder_picker_result(name, output(2, b"", b"cannot open display"))
-                .expect_err("picker failure");
-            assert!(error.contains(name));
-            assert!(error.contains("cannot open display"));
-            assert!(
-                super::folder_picker_result(name, output(0, &[0xff], b"")).is_err(),
-                "Invalid paths must not be silently changed"
-            );
-        }
-    }
-
-    #[test]
-    fn explicit_review_bind_is_loopback_only() {
-        for invalid in ["0.0.0.0:0", "[::]:0", "192.0.2.1:7878", "example.com:7878"] {
-            assert!(
-                super::bind_review_server(Some(invalid)).is_err(),
-                "{invalid}"
-            );
-        }
-        for valid in ["127.0.0.1:0", "localhost:0"] {
-            let (server, address) = super::bind_review_server(Some(valid)).expect("loopback bind");
-            let address: std::net::SocketAddr = address.parse().expect("socket address");
-            assert!(address.ip().is_loopback());
-            assert_ne!(address.port(), 0);
-            drop(server);
-        }
-        let ipv6: std::net::SocketAddr = "[::1]:0".parse().expect("IPv6");
-        if let Ok(probe) = std::net::TcpListener::bind(ipv6) {
-            drop(probe);
-            assert!(super::bind_review_server(Some("[::1]:0")).is_ok());
-        }
-    }
-
-    use super::matcher_service::{
-        mark_colnect_candidate_processed, sync_processed_colnect_candidates,
-    };
-    use rusqlite::Connection;
-
-    #[test]
-    fn stampworld_pull_arguments_preserve_multiword_identity_and_snapshot_the_url() {
-        use clap::Parser;
-        for (country, slug) in [
-            ("South Korea", "South-Korea"),
-            (
-                "North Korean Occ. South Korea",
-                "North-Korean-Occ.-South-Korea",
-            ),
-            ("British Canada", "British-Canada"),
-        ] {
-            let url = format!("https://www.stampworld.com/en/stamps/{slug}/");
-            let req = super::BootstrapStampWorldRunRequest {
-                country: country.into(),
-                start_year: 1970,
-                end_year: 1980,
-                preset: None,
-                extra_flags: None,
-            };
-            let args = super::build_stampworld_args(&req, &url);
-            let cli = crate::cli::Cli::try_parse_from(
-                std::iter::once("stamp_album_gen2".to_string()).chain(args),
-            )
-            .expect("valid pull arguments");
-            assert_eq!(cli.site_name.as_deref(), Some(country));
-            assert_eq!(cli.album_name.as_deref(), Some(country));
-            assert_eq!(cli.stampworld_country_url.as_deref(), Some(url.as_str()));
-            assert_eq!(
-                crate::stampworld::country_url::listing_url_from_country_url(
-                    cli.stampworld_country_url.as_deref().expect("snapshot URL"),
-                    cli.start_year,
-                    cli.end_year,
-                )
-                .expect("listing"),
-                format!("{url}Postage%20stamps/1970-1980?page="),
-            );
-        }
-    }
-
-    #[test]
-    fn site_accounts_preserve_saved_passwords_and_unrelated_config() {
-        let dir = tempfile::tempdir().expect("temp config directory");
-        let path = dir.path().join("config.toml");
-        std::fs::write(
-            &path,
-            "[stampworld]\nusername = 'sw-test'\npassword = 'sw-test-secret'\n\
-             [colnect]\nusername = 'col-test'\npassword = 'col-test-secret'\n\
-             [runtime]\nbootstrap_albums_root_path = 'Albums'\n",
-        )
-        .expect("write test config");
-        super::save_site_credentials_to_path(&path, Some(" updated "), Some(""), None, None)
-            .expect("save without replacing passwords");
-        let content = std::fs::read_to_string(&path).expect("read config");
-        let table: toml::Table = toml::from_str(&content).expect("parse saved config");
-        assert_eq!(table["stampworld"]["username"].as_str(), Some("updated"));
-        assert_eq!(
-            table["stampworld"]["password"].as_str(),
-            Some("sw-test-secret")
-        );
-        assert_eq!(
-            table["colnect"]["password"].as_str(),
-            Some("col-test-secret")
-        );
-        assert_eq!(
-            table["runtime"]["bootstrap_albums_root_path"].as_str(),
-            Some("Albums")
-        );
-        super::save_site_credentials_to_path(&path, None, Some("new-secret"), None, Some(""))
-            .expect("replace StampWorld password only");
-        let cfg: crate::config::Config =
-            toml::from_str(&std::fs::read_to_string(&path).expect("read updated config"))
-                .expect("parse config");
-        assert_eq!(
-            cfg.stampworld
-                .as_ref()
-                .expect("stampworld section")
-                .password
-                .as_deref(),
-            Some("new-secret")
-        );
-        let status = super::account_auth_status_from_config(&cfg);
-        assert!(status.stampworld.configured);
-        assert!(status.colnect.configured);
-        assert_eq!(
-            status.stampworld.username,
-            cfg.effective_stampworld_username()
-                .expect("effective username")
-        );
-        let json = serde_json::to_string(&status).expect("serialize account status");
-        assert!(!json.contains("new-secret"));
-        assert!(!json.contains("col-test-secret"));
-    }
-
-    #[test]
-    fn site_accounts_reject_invalid_config_without_overwriting_it() {
-        let dir = tempfile::tempdir().expect("temp config directory");
-        let path = dir.path().join("config.toml");
-        for content in ["[stampworld", "stampworld = 'not a table'"] {
-            std::fs::write(&path, content).expect("write invalid config");
-            assert!(
-                super::save_site_credentials_to_path(&path, Some("test"), None, None, None)
-                    .is_err()
-            );
-            assert_eq!(
-                std::fs::read_to_string(&path).expect("read config"),
-                content
-            );
-        }
-    }
-
-    #[test]
-    fn sync_processed_colnect_candidates_marks_existing_stamp_links() {
-        let conn = Connection::open_in_memory().expect("in-memory db");
-        conn.execute("CREATE TABLE stamps (colnect_id TEXT)", [])
-            .expect("create stamps");
-        conn.execute(
-            "CREATE TABLE colnect_stamps (colnect_id TEXT, is_processed INTEGER DEFAULT 0)",
-            [],
-        )
-        .expect("create colnect_stamps");
-
-        conn.execute("INSERT INTO stamps (colnect_id) VALUES ('CID-1')", [])
-            .expect("insert stamp");
-        conn.execute(
-            "INSERT INTO colnect_stamps (colnect_id, is_processed) VALUES ('CID-1', 0), ('CID-2', 1)",
-            [],
-        )
-        .expect("insert candidates");
-
-        sync_processed_colnect_candidates(&conn).expect("sync processed flags");
-
-        let cid1: i64 = conn
-            .query_row(
-                "SELECT is_processed FROM colnect_stamps WHERE colnect_id = 'CID-1'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("cid1 processed state");
-        let cid2: i64 = conn
-            .query_row(
-                "SELECT is_processed FROM colnect_stamps WHERE colnect_id = 'CID-2'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("cid2 processed state");
-
-        assert_eq!(cid1, 1);
-        assert_eq!(cid2, 0);
-    }
-
-    #[test]
-    fn mark_colnect_candidate_processed_sets_flag_for_matching_candidate() {
-        let conn = Connection::open_in_memory().expect("in-memory db");
-        conn.execute(
-            "CREATE TABLE colnect_stamps (colnect_id TEXT, is_processed INTEGER DEFAULT 0)",
-            [],
-        )
-        .expect("create colnect_stamps");
-        conn.execute(
-            "INSERT INTO colnect_stamps (colnect_id, is_processed) VALUES ('CID-9', 0)",
-            [],
-        )
-        .expect("insert candidate");
-
-        let updated = mark_colnect_candidate_processed(&conn, "CID-9").expect("mark processed");
-        let processed: i64 = conn
-            .query_row(
-                "SELECT is_processed FROM colnect_stamps WHERE colnect_id = 'CID-9'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("processed state");
-
-        assert_eq!(updated, 1);
-        assert_eq!(processed, 1);
-    }
-
-    #[test]
-    fn test_is_allowed_image_file_security() {
-        use super::is_allowed_image_file;
-        use std::path::Path;
-
-        // Valid image extensions should pass
-        assert!(is_allowed_image_file(Path::new("stamp.png")));
-        assert!(is_allowed_image_file(Path::new("images/photo.jpg")));
-        assert!(is_allowed_image_file(Path::new(
-            "Albums/Switzerland/images/s1.JPEG"
-        )));
-        assert!(is_allowed_image_file(Path::new("flag.webp")));
-        assert!(is_allowed_image_file(Path::new("coa.svg")));
-        assert!(is_allowed_image_file(Path::new("icon.ico")));
-        assert!(is_allowed_image_file(Path::new("bitmap.bmp")));
-        assert!(is_allowed_image_file(Path::new("animation.gif")));
-
-        // Sensitive, executable, or non-image files must be rejected
-        assert!(!is_allowed_image_file(Path::new("config.toml")));
-        assert!(!is_allowed_image_file(Path::new(
-            "Albums/Switzerland/config.toml"
-        )));
-        assert!(!is_allowed_image_file(Path::new("stamps.db")));
-        assert!(!is_allowed_image_file(Path::new(
-            "Albums/Switzerland/Switzerland.db"
-        )));
-        assert!(!is_allowed_image_file(Path::new("/etc/passwd")));
-        assert!(!is_allowed_image_file(Path::new("C:/Windows/win.ini")));
-        assert!(!is_allowed_image_file(Path::new("secret.env")));
-        assert!(!is_allowed_image_file(Path::new(".env")));
-        assert!(!is_allowed_image_file(Path::new("id_rsa")));
-        assert!(!is_allowed_image_file(Path::new("script.sh")));
-        assert!(!is_allowed_image_file(Path::new("app.exe")));
-
-        // Hidden files/directories must be rejected even with image extensions
-        assert!(!is_allowed_image_file(Path::new(".git/HEAD.png")));
-        assert!(!is_allowed_image_file(Path::new(".ssh/id_rsa.jpg")));
-        assert!(!is_allowed_image_file(Path::new(".secret/stamp.png")));
-    }
-
-    #[test]
-    fn test_create_bootstrap_country_or_theme_security_validation() {
-        use super::{BootstrapCreateCountryRequest, create_bootstrap_country_or_theme};
-
-        // Path traversal attempts must be rejected
-        let r1 = create_bootstrap_country_or_theme(&BootstrapCreateCountryRequest {
-            name: "../bad".to_string(),
-        });
-        assert!(r1.is_err(), "Must reject ../ traversal");
-
-        let r2 = create_bootstrap_country_or_theme(&BootstrapCreateCountryRequest {
-            name: "sub/folder".to_string(),
-        });
-        assert!(r2.is_err(), "Must reject / separator");
-
-        let r3 = create_bootstrap_country_or_theme(&BootstrapCreateCountryRequest {
-            name: "sub\\folder".to_string(),
-        });
-        assert!(r3.is_err(), "Must reject \\ separator");
-
-        // Invalid Windows filename characters must be rejected
-        for bad_char in [':', '*', '?', '"', '<', '>', '|'] {
-            let r = create_bootstrap_country_or_theme(&BootstrapCreateCountryRequest {
-                name: format!("bad{}name", bad_char),
-            });
-            assert!(r.is_err(), "Must reject character: {}", bad_char);
-        }
-
-        // Windows reserved device names must be rejected
-        for reserved in ["CON", "PRN", "AUX", "NUL", "COM1", "LPT1"] {
-            let r = create_bootstrap_country_or_theme(&BootstrapCreateCountryRequest {
-                name: reserved.to_string(),
-            });
-            assert!(r.is_err(), "Must reject reserved device name: {}", reserved);
-        }
-    }
-
-    #[test]
-    fn test_resolve_album_image_path_prevents_traversal() {
-        let p = crate::file_utils::resolve_album_image_path("Malta", "../../secret.png");
-        // Must sanitize traversal components and resolve strictly inside images
-        assert!(
-            !p.to_string_lossy().contains(".."),
-            "Path must not contain '..'"
-        );
-        assert!(p.ends_with("secret.png"), "Must preserve image filename");
-        assert!(
-            p.to_string_lossy().contains("images"),
-            "Must be placed inside images directory"
-        );
-    }
-
-    #[test]
-    fn test_create_bootstrap_country_seeds_starter_placeholder() {
-        use super::{
-            BootstrapCreateCountryRequest, create_bootstrap_country_or_theme,
-            set_bootstrap_albums_root_override,
-        };
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let albums_dir = temp_dir.path().join("Albums");
-        std::fs::create_dir_all(&albums_dir).expect("create Albums dir");
-        struct CleanupOverride;
-        impl Drop for CleanupOverride {
-            fn drop(&mut self) {
-                let _ = set_bootstrap_albums_root_override("");
-            }
-        }
-        let _cleanup = CleanupOverride;
-        set_bootstrap_albums_root_override(&albums_dir.to_string_lossy())
-            .expect("set bootstrap override");
-
-        let res = create_bootstrap_country_or_theme(&BootstrapCreateCountryRequest {
-            name: "Test Country".to_string(),
-        })
-        .expect("bootstrap new country");
-
-        assert!(res.ok);
-        assert_eq!(res.country.as_deref(), Some("Test Country"));
-
-        let country_dir = albums_dir.join("Test-Country");
-        let placeholder_img = country_dir.join("images").join("placeholder.jpg");
-        assert!(
-            placeholder_img.exists(),
-            "Starter placeholder image must exist"
-        );
-        assert!(
-            placeholder_img.metadata().unwrap().len() > 0,
-            "Starter placeholder image must not be empty"
-        );
-
-        let db_path = country_dir.join("Test-Country.db");
-        assert!(db_path.exists(), "Country database must exist");
-
-        let conn = rusqlite::Connection::open(&db_path).expect("open db");
-        let stamp_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
-            .expect("count stamps");
-        assert_eq!(
-            stamp_count, 1,
-            "Must seed exactly 1 starter placeholder stamp"
-        );
-
-        let (sg, series, desc, img_path): (String, String, String, String) = conn
-            .query_row(
-                "SELECT sg_number, series, description, image_path FROM stamps LIMIT 1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .expect("read starter stamp");
-        assert_eq!(sg, "1");
-        assert_eq!(series, "Starter Placeholder");
-        assert!(desc.contains("Starter placeholder"));
-        assert_eq!(img_path, "images/placeholder.jpg");
-
-        // Running again must be idempotent and not create duplicate records
-        let res2 = create_bootstrap_country_or_theme(&BootstrapCreateCountryRequest {
-            name: "Test Country".to_string(),
-        })
-        .expect("bootstrap existing country");
-        assert!(res2.ok);
-
-        let stamp_count_after: i64 = conn
-            .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
-            .expect("count stamps after");
-        assert_eq!(stamp_count_after, 1, "Must remain exactly 1 stamp");
-    }
-}
 pub mod pdf_parser;
+
+#[cfg(test)]
+mod tests;

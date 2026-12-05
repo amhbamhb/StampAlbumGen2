@@ -281,6 +281,7 @@ struct StoredColnectMeta {
     colnect_public_note: String,
     colnect_private_note: String,
     colnect_ord_sg: String,
+    native_style_json: String,
 }
 
 fn load_stored_colnect_meta(
@@ -356,10 +357,37 @@ fn load_stored_colnect_meta(
                 colnect_public_note: row.get(24)?,
                 colnect_private_note: row.get(25)?,
                 colnect_ord_sg: row.get(26)?,
+                native_style_json: String::new(),
             })
         },
     )
     .optional()
+    .map(|opt| {
+        opt.map(|mut meta| {
+            if let Ok(Some(style_json)) = conn
+                .query_row(
+                    "SELECT COALESCE(native_style_json, '')
+                     FROM stamps
+                     WHERE series = ?1
+                       AND year = ?2
+                       AND sg_number = ?3
+                     ORDER BY CASE WHEN image_path = ?4 THEN 0 ELSE 1 END, rowid DESC
+                     LIMIT 1",
+                    [
+                        &stamp.series,
+                        &stamp.year.to_string(),
+                        &stamp.sg_number,
+                        &stamp.image_path,
+                    ],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+            {
+                meta.native_style_json = style_json;
+            }
+            meta
+        })
+    })
 }
 
 fn set_attr_if_non_empty(attrs: &mut GenericAttrs, key: &str, value: &str) {
@@ -547,6 +575,7 @@ fn fetch_and_filter_stamps_impl(
                 &meta.colnect_private_note,
             );
             set_attr_if_non_empty(&mut attrs, "colnect_ord_sg", &meta.colnect_ord_sg);
+            set_attr_if_non_empty(&mut attrs, "native_style_json", &meta.native_style_json);
         }
 
         // Enrich missing attributes from Colnect reference tables.

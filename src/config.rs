@@ -804,6 +804,9 @@ pub struct Config {
     // Default Colnect inbox directory used when `--colnect-inbox` is not
     // provided on the CLI for `--source colnectexport` runs.
     pub colnect_inbox_path: Option<String>,
+    // PDF rendering engine used to generate PDFs from album files.
+    // Supported values: "native_pdf" (default) or "albumeasy".
+    pub pdf_renderer: Option<String>,
     // Optional AlbumEasy CLI path for PDF generation from generated text files.
     // Example: "/path/to/AlbumEasy/AlbumEasy.sh"
     pub albumeasy_cli_path: Option<String>,
@@ -942,6 +945,34 @@ pub struct ReviewUiConfig {
     // Format per entry: "code|label|count" (count optional)
     // Example: "sn|Stamp Number|814224"
     pub catalog_family_options: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PdfRenderer {
+    NativePdf,
+    AlbumEasy,
+}
+
+impl PdfRenderer {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "native_pdf" | "native-pdf" | "native" => Some(Self::NativePdf),
+            "albumeasy" | "album_easy" | "album-easy" => Some(Self::AlbumEasy),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NativePdf => "native_pdf",
+            Self::AlbumEasy => "albumeasy",
+        }
+    }
+}
+
+pub struct EffectiveNativePdfConfig {
+    pub config: crate::native_pdf::config::NativePdfConfig,
+    pub apply_border_colors: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -1187,6 +1218,7 @@ impl Config {
             sizing_mode: Some("fit_box".to_string()),
             show_progress_indicator: Some(true),
             colnect_inbox_path: Some("samples/colnect_inbox".to_string()),
+            pdf_renderer: Some("native_pdf".to_string()),
             albumeasy_cli_path: None,
             bootstrap_albums_root_path: None,
             albumeasy_auto_generate_pdf: Some(false),
@@ -1627,6 +1659,28 @@ impl Config {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
+    }
+
+    /// Effective PDF rendering engine (`native_pdf` by default, or `albumeasy`).
+    pub fn effective_pdf_renderer(&self) -> PdfRenderer {
+        match self.pdf_renderer.as_deref().map(str::trim) {
+            None | Some("") => PdfRenderer::NativePdf,
+            Some(raw) => match PdfRenderer::parse(raw) {
+                Some(engine) => engine,
+                None => {
+                    log::warn!(
+                        "Unknown runtime.pdf_renderer value '{}'; defaulting to 'native_pdf'",
+                        raw
+                    );
+                    PdfRenderer::NativePdf
+                }
+            },
+        }
+    }
+
+    /// True when the built-in native PDF engine is selected.
+    pub fn uses_native_pdf(&self) -> bool {
+        self.effective_pdf_renderer() == PdfRenderer::NativePdf
     }
 
     /// Effective AlbumEasy CLI path for post-generation PDF rendering.
@@ -2402,6 +2456,10 @@ pub fn load_config(path: &str) -> Config {
                                     cfg.colnect_inbox_path = defaults.colnect_inbox_path;
                                     has_missing = true;
                                 }
+                                if cfg.pdf_renderer.is_none() {
+                                    cfg.pdf_renderer = defaults.pdf_renderer;
+                                    has_missing = true;
+                                }
                                 if cfg.albumeasy_cli_path.is_none() {
                                     cfg.albumeasy_cli_path = defaults.albumeasy_cli_path;
                                     has_missing = true;
@@ -2706,6 +2764,196 @@ use std::collections::HashMap;
 
 // use crate::album_globals::pdf_dx_logging_enabled;
 
+/// Find the active global config file using the same search order as `load_config`.
+fn find_config_file_path(path: &str) -> Option<PathBuf> {
+    let try_paths = if Path::new(path).is_absolute() {
+        vec![PathBuf::from(path)]
+    } else {
+        let mut paths = Vec::new();
+        if let Ok(mut dir) = std::env::current_dir() {
+            for _ in 0..8 {
+                paths.push(dir.join(path));
+                if !dir.pop() {
+                    break;
+                }
+            }
+        }
+        if let Ok(exe_path) = std::env::current_exe()
+            && let Some(mut exe_dir) = exe_path.parent()
+        {
+            for _ in 0..8 {
+                paths.push(exe_dir.join(path));
+                if let Some(parent) = exe_dir.parent() {
+                    exe_dir = parent;
+                } else {
+                    break;
+                }
+            }
+        }
+        paths.push(PathBuf::from(path));
+        paths
+    };
+    try_paths.into_iter().find(|candidate| candidate.is_file())
+}
+
+fn has_custom_native_border_colours(table: &toml::Value) -> bool {
+    let Some(border) = table
+        .get("native_pdf")
+        .and_then(|v| v.get("border_colours"))
+        .and_then(|v| v.as_table())
+    else {
+        return false;
+    };
+    ["outer", "inner1", "inner2"].iter().any(|key| {
+        border
+            .get(*key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|val| !val.trim().eq_ignore_ascii_case("black"))
+    })
+}
+
+/// Load the effective `[native_pdf.*]` configuration by merging:
+/// 1) Embedded `config_template.toml` defaults (so older user configs without
+///    `[native_pdf.*]` tables remain valid)
+/// 2) Global `config.toml` (if found)
+/// 3) Scoped album-local `config.toml` override (if active)
+fn strip_inline_toml_comment_from_polluted_string(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_double = false;
+            }
+        } else if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+        } else {
+            match b {
+                b'"' => in_double = true,
+                b'\'' => in_single = true,
+                b'#' => {
+                    let prefix = trimmed[..idx].trim();
+                    if !prefix.is_empty() {
+                        return Some(prefix);
+                    }
+                    return None;
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn sanitize_inline_comment_polluted_toml(value: &mut toml::Value) -> usize {
+    let mut repaired = 0;
+    match value {
+        toml::Value::Table(tbl) => {
+            for (_, entry) in tbl.iter_mut() {
+                repaired += sanitize_inline_comment_polluted_toml(entry);
+            }
+        }
+        toml::Value::String(text) => {
+            if let Some(prefix) = strip_inline_toml_comment_from_polluted_string(text)
+                && let Ok(parsed) = toml::from_str::<toml::Table>(&format!("v = {prefix}"))
+                && let Some(clean_val) = parsed.get("v")
+            {
+                *value = clean_val.clone();
+                repaired += 1;
+            }
+        }
+        _ => {}
+    }
+    repaired
+}
+
+pub fn load_effective_native_pdf_config(
+    global_path: &str,
+) -> Result<EffectiveNativePdfConfig, String> {
+    let mut merged: toml::Value = toml::from_str(EMBEDDED_CONFIG_TEMPLATE)
+        .map_err(|e| format!("Failed to parse embedded config template for native PDF: {e}"))?;
+    let mut base_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut apply_border_colors = false;
+
+    if let Some(global_file) = find_config_file_path(global_path) {
+        if let Some(parent) = global_file.parent() {
+            base_dir = parent.to_path_buf();
+        }
+        if let Ok(content) = fs::read_to_string(&global_file) {
+            let mut user_val: toml::Value = toml::from_str(&content).map_err(|e| {
+                format!(
+                    "Invalid TOML in {} while loading native_pdf settings: {e}",
+                    global_file.display()
+                )
+            })?;
+            let repaired = sanitize_inline_comment_polluted_toml(&mut user_val);
+            if repaired > 0 {
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Auto-cleaned {} comment-polluted value(s) in {}",
+                    repaired,
+                    global_file.display()
+                ));
+            }
+            if has_custom_native_border_colours(&user_val) {
+                apply_border_colors = true;
+            }
+            merged = deep_merge_toml_values(merged, user_val);
+        }
+    }
+
+    if let Some(album_dir) = SCOPED_ALBUM_CONFIG_DIR.with(|slot| slot.borrow().clone()) {
+        let override_path = album_dir.join("config.toml");
+        if override_path.is_file()
+            && let Ok(content) = fs::read_to_string(&override_path)
+        {
+            let mut override_val: toml::Value = toml::from_str(&content).map_err(|e| {
+                format!(
+                    "Invalid TOML in {} while loading native_pdf settings: {e}",
+                    override_path.display()
+                )
+            })?;
+            let repaired = sanitize_inline_comment_polluted_toml(&mut override_val);
+            if repaired > 0 {
+                crate::review_ui::log_runtime_event(&format!(
+                    "[PDF] Auto-cleaned {} comment-polluted value(s) in {}",
+                    repaired,
+                    override_path.display()
+                ));
+            }
+            if has_custom_native_border_colours(&override_val) {
+                apply_border_colors = true;
+            }
+            if override_val
+                .get("native_pdf")
+                .and_then(|v| v.get("decorative_border"))
+                .and_then(|v| v.get("definition_file"))
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.trim().is_empty())
+            {
+                base_dir = album_dir;
+            }
+            merged = deep_merge_toml_values(merged, override_val);
+        }
+    }
+
+    let merged_toml = toml::to_string(&merged)
+        .map_err(|e| format!("Failed to serialize merged native PDF config: {e}"))?;
+    let config = crate::native_pdf::config::NativePdfConfig::from_toml_in(&merged_toml, &base_dir)?;
+    Ok(EffectiveNativePdfConfig {
+        config,
+        apply_border_colors,
+    })
+}
+
 /// Recursively merge two `toml::Value` trees.  When both sides are tables the
 /// overlay's keys win (scalars/arrays are replaced; inner tables are merged
 /// recurively).  For any non-table type the overlay always wins.
@@ -2952,303 +3200,5 @@ pub(crate) fn try_load_slug_overrides(path: &str) -> Result<HashMap<String, Stri
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Config, detect_duplicate_keys};
-
-    #[test]
-    fn albumeasy_pdf_timeout_defaults_and_positive_overrides() {
-        assert_eq!(Config::with_defaults().albumeasy_pdf_timeout_secs(), 300);
-        let legacy: Config = toml::from_str("").expect("legacy config");
-        assert_eq!(legacy.albumeasy_pdf_timeout_secs(), 300);
-        let custom: Config =
-            toml::from_str("albumeasy_pdf_timeout_secs = 600").expect("custom PDF timeout");
-        assert_eq!(custom.albumeasy_pdf_timeout_secs(), 600);
-        let roundtrip: Config =
-            toml::from_str(&toml::to_string(&custom).expect("serialize timeout"))
-                .expect("deserialize timeout");
-        assert_eq!(roundtrip.albumeasy_pdf_timeout_secs(), 600);
-        for invalid in ["0", "-1", "1.5", "\"600\""] {
-            assert!(
-                toml::from_str::<Config>(&format!("albumeasy_pdf_timeout_secs = {invalid}"))
-                    .is_err(),
-                "invalid timeout accepted: {invalid}"
-            );
-        }
-    }
-
-    #[test]
-    fn albumeasy_pdf_timeout_album_runtime_override_wins() {
-        let dir = tempfile::tempdir().expect("album config directory");
-        std::fs::write(
-            dir.path().join("config.toml"),
-            "[runtime]\nalbumeasy_pdf_timeout_secs = 600\n",
-        )
-        .expect("write album config");
-        let global = dir.path().join("global.toml");
-        std::fs::write(
-            &global,
-            toml::to_string(&Config::with_defaults()).expect("serialize global config"),
-        )
-        .expect("write global config");
-        let merged =
-            super::load_config_with_override(global.to_str().expect("global path"), dir.path());
-        assert_eq!(merged.albumeasy_pdf_timeout_secs(), 600);
-    }
-
-    #[test]
-    fn colnect_fields_boolean_toggles_are_parsed() {
-        let cfg_toml = r#"
-[colnect]
-include_details = true
-detail_fields = "catalog_codes,themes,printing,perforation"
-
-[colnect.fields]
-catalog_codes = true
-themes = true
-perforation = true
-issued_on = true
-face_value = true
-print_run = true
-"#;
-
-        let cfg: Config = toml::from_str(cfg_toml).expect("config should parse");
-        let fields = cfg.effective_colnect_detail_field_set();
-
-        assert!(fields.contains("catalog_codes"));
-        assert!(fields.contains("themes"));
-        assert!(fields.contains("perforation"));
-        assert!(fields.contains("issued_on"));
-        assert!(fields.contains("face_value"));
-        assert!(fields.contains("print_run"));
-        assert!(!fields.contains("printing"));
-    }
-
-    #[test]
-    fn colnect_printing_type_alias_is_supported() {
-        let cfg_toml = r#"
-[colnect]
-detail_fields = "themes"
-
-[colnect.fields]
-printing_type = true
-"#;
-
-        let cfg: Config = toml::from_str(cfg_toml).expect("config should parse");
-        let fields = cfg.effective_colnect_detail_field_set();
-        assert!(fields.contains("printing_type"));
-    }
-
-    #[test]
-    fn colnect_all_false_toggles_override_detail_fields_to_empty() {
-        let cfg_toml = r#"
-[colnect]
-detail_fields = "print_run,printing"
-
-[colnect.fields]
-print_run = false
-printing = false
-"#;
-
-        let cfg: Config = toml::from_str(cfg_toml).expect("config should parse");
-        let fields = cfg.effective_colnect_detail_field_set();
-        assert!(fields.is_empty());
-    }
-
-    #[test]
-    fn colnect_false_override_disables_global_true_field() {
-        let base_toml = r#"
-[colnect]
-detail_fields = "print_run,printing"
-
-[colnect.fields]
-catalog_codes = true
-issued_on = true
-expiry_date = true
-face_value = true
-print_run = true
-score = true
-description = true
-"#;
-
-        let override_toml = r#"
-[colnect.fields]
-expiry_date = false
-face_value = false
-score = false
-"#;
-
-        let base_val: toml::Value = toml::from_str(base_toml).expect("base parse should succeed");
-        let override_val: toml::Value =
-            toml::from_str(override_toml).expect("override parse should succeed");
-        let merged = super::deep_merge_toml_values(base_val, override_val);
-        let cfg: Config =
-            toml::from_str(&toml::to_string(&merged).expect("serialize merged config"))
-                .expect("merged config should parse");
-
-        let fields = cfg.effective_colnect_detail_field_set();
-        assert!(fields.contains("catalog_codes"));
-        assert!(fields.contains("issued_on"));
-        assert!(fields.contains("print_run"));
-        assert!(fields.contains("description"));
-        assert!(!fields.contains("expiry_date"));
-        assert!(!fields.contains("face_value"));
-        assert!(!fields.contains("score"));
-    }
-
-    #[test]
-    fn duplicate_detection_ignores_same_key_in_different_sections() {
-        let cfg_toml = r#"
-[stamps]
-description = "A"
-
-[review_ui]
-description = "B"
-"#;
-
-        let duplicates = detect_duplicate_keys(cfg_toml);
-        assert!(
-            duplicates.is_none(),
-            "same key name in different sections must not be treated as duplicate"
-        );
-    }
-
-    #[test]
-    fn duplicate_detection_finds_duplicates_in_same_section() {
-        let cfg_toml = r#"
-[runtime]
-albumeasy_auto_generate_pdf = false
-albumeasy_auto_generate_pdf = true
-"#;
-
-        let duplicates = detect_duplicate_keys(cfg_toml).unwrap_or_default();
-        assert!(duplicates.contains(&"runtime.albumeasy_auto_generate_pdf".to_string()));
-    }
-
-    #[test]
-    fn album_override_section_value_wins_over_root_for_stamp_visibility_keys() {
-        use std::fs;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock before unix epoch")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("stamp_cfg_override_test_{}", nonce));
-        let album_dir = root.join("Albums").join("Testland");
-        fs::create_dir_all(&album_dir).expect("create temp album dir");
-
-        let global_path = root.join("config.toml");
-        fs::write(
-            &global_path,
-            r#"
-include_denomination = true
-[stamps]
-include_denomination = true
-"#,
-        )
-        .expect("write global config");
-
-        fs::write(
-            album_dir.join("config.toml"),
-            r#"
-include_denomination = true
-[stamps]
-include_denomination = false
-"#,
-        )
-        .expect("write album override config");
-
-        let cfg = super::load_config_with_override(
-            global_path.to_str().expect("global path utf8"),
-            &album_dir,
-        );
-        assert_eq!(cfg.include_denomination, Some(false));
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn scoped_album_override_applies_stamp_visibility_keys_in_effective_config() {
-        use std::fs;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock before unix epoch")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("stamp_cfg_scope_test_{}", nonce));
-        let album_dir = root.join("Albums").join("Testland");
-        fs::create_dir_all(&album_dir).expect("create temp album dir");
-
-        let global_path = root.join("config.toml");
-        fs::write(
-            &global_path,
-            r#"
-[stamps]
-include_denomination = true
-include_stamps_issued = true
-include_description = true
-include_color = true
-include_mint_unused = true
-include_used = true
-"#,
-        )
-        .expect("write global config");
-
-        fs::write(
-            album_dir.join("config.toml"),
-            r#"
-[stamps]
-include_denomination = false
-include_stamps_issued = false
-include_description = false
-include_color = false
-include_mint_unused = false
-include_used = false
-"#,
-        )
-        .expect("write album override config");
-
-        let previous_dir = std::env::current_dir().expect("current dir");
-        std::env::set_current_dir(&root).expect("set current dir to temp root");
-
-        let cfg = super::with_album_config_override(&album_dir, || {
-            super::load_effective_config("config.toml")
-        });
-
-        std::env::set_current_dir(previous_dir).expect("restore current dir");
-        let _ = fs::remove_dir_all(&root);
-
-        assert_eq!(cfg.include_denomination, Some(false));
-        assert_eq!(cfg.include_stamps_issued, Some(false));
-        assert_eq!(cfg.include_description, Some(false));
-        assert_eq!(cfg.include_color, Some(false));
-        assert_eq!(cfg.include_mint_unused, Some(false));
-        assert_eq!(cfg.include_used, Some(false));
-    }
-
-    #[test]
-    fn review_ui_show_imageless_left_rows_defaults_to_true() {
-        let default_cfg = super::Config::default();
-        assert!(default_cfg.review_ui_show_imageless_left_rows_default());
-
-        let toml_empty: super::Config = toml::from_str("").expect("parse empty toml");
-        assert!(toml_empty.review_ui_show_imageless_left_rows_default());
-
-        let toml_explicit_false: super::Config = toml::from_str(
-            r#"[review_ui]
-default_show_imageless_left_rows = false
-"#,
-        )
-        .expect("parse explicit false");
-        assert!(!toml_explicit_false.review_ui_show_imageless_left_rows_default());
-
-        let toml_alias_false: super::Config = toml::from_str(
-            r#"[review_ui]
-show_imageless_left_rows = false
-"#,
-        )
-        .expect("parse alias false");
-        assert!(!toml_alias_false.review_ui_show_imageless_left_rows_default());
-    }
-}
+#[path = "config_tests.rs"]
+mod tests;

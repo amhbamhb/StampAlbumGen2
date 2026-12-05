@@ -73,18 +73,22 @@ fn root() -> Result<PathBuf, String> {
 }
 
 fn renderer() -> Result<(String, Duration), String> {
-    let config = crate::config::load_config("config.toml");
+    let config = crate::config::load_effective_config("config.toml");
+    let timeout = Duration::from_secs(config.albumeasy_pdf_timeout_secs().into());
+    if config.uses_native_pdf() {
+        return Ok((
+            external_album::NATIVE_PDF_RENDERER_MARKER.to_string(),
+            timeout,
+        ));
+    }
     let cli = config
         .effective_albumeasy_cli_path()
         .ok_or_else(|| {
-            "Configure the AlbumEasy executable first. Import requires fresh PDF validation."
+            "Configure the AlbumEasy executable first, or switch runtime.pdf_renderer = \"native_pdf\"."
                 .to_string()
         })?
         .to_string();
-    Ok((
-        cli,
-        Duration::from_secs(config.albumeasy_pdf_timeout_secs().into()),
-    ))
+    Ok((cli, timeout))
 }
 
 fn start_job<F>(work: F) -> Result<Value, String>
@@ -209,10 +213,10 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
                     {
                         let item = item.map_err(|e| format!("Cannot read folder entry: {e}"))?;
                         if item.file_type().map_err(|e| e.to_string())?.is_file()
-                            && item
-                                .path()
-                                .extension()
-                                .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+                            && item.path().extension().is_some_and(|e| {
+                                e.eq_ignore_ascii_case("txt")
+                                    || e.eq_ignore_ascii_case("stampalbum")
+                            })
                         {
                             entries.push(item.file_name().to_string_lossy().into_owned());
                         }
@@ -234,22 +238,30 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
             let input: ImportRequest = body(request)?;
             let root = root()?;
             let (cli, timeout) = renderer()?;
+            let album_dir = root.join(&input.name);
             start_job(move || {
-                external_album::import_album(
-                    &root,
-                    &input.name,
-                    Path::new(&input.source),
-                    Path::new(&input.entry),
-                    &cli,
-                    timeout,
-                )
+                crate::config::with_album_config_override(&album_dir, || {
+                    external_album::import_album(
+                        &root,
+                        &input.name,
+                        Path::new(&input.source),
+                        Path::new(&input.entry),
+                        &cli,
+                        timeout,
+                    )
+                })
             })
         }
         (&Method::Post, "retry") => {
             let input: AlbumRequest = body(request)?;
             let root = root()?;
             let (cli, timeout) = renderer()?;
-            start_job(move || external_album::retry_album(&root, &input.name, &cli, timeout))
+            let album_dir = root.join(&input.name);
+            start_job(move || {
+                crate::config::with_album_config_override(&album_dir, || {
+                    external_album::retry_album(&root, &input.name, &cli, timeout)
+                })
+            })
         }
         (&Method::Post, "approve") => {
             let input: AlbumRequest = body(request)?;
@@ -262,16 +274,19 @@ fn route(request: &mut tiny_http::Request, action: &str) -> Result<Value, String
             let input: EditRequest = body(request)?;
             let root = root()?;
             let (cli, timeout) = renderer()?;
+            let album_dir = root.join(&input.name);
             start_job(move || {
-                external_album::edit_page(
-                    &root,
-                    &input.name,
-                    input.page,
-                    input.commands,
-                    input.revision,
-                    &cli,
-                    timeout,
-                )
+                crate::config::with_album_config_override(&album_dir, || {
+                    external_album::edit_page(
+                        &root,
+                        &input.name,
+                        input.page,
+                        input.commands,
+                        input.revision,
+                        &cli,
+                        timeout,
+                    )
+                })
             })
         }
         (&Method::Post, "image") => {
@@ -447,116 +462,5 @@ fn respond(request: tiny_http::Request, result: Result<Value, String>, error_sta
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn external_album_query_decodes_names_without_interpreting_paths() {
-        assert_eq!(
-            parameter("/load?name=Brazil%20Album", "name").expect("name"),
-            "Brazil Album"
-        );
-        assert!(parameter("/load", "name").is_err());
-    }
-
-    #[test]
-    fn external_album_image_upload_preserves_original_and_rejects_invalid_data() {
-        let directory = tempfile::tempdir().expect("album folder");
-        let original = directory.path().join("Images");
-        fs::create_dir(&original).expect("original images");
-        fs::write(original.join("original.jpg"), b"original").expect("original file");
-        let png = image::DynamicImage::new_rgb8(2, 2);
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        png.write_to(&mut encoded, image::ImageFormat::Png)
-            .expect("PNG");
-        let data = format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(encoded.into_inner())
-        );
-        let path = store_image(directory.path(), &data).expect("upload");
-        assert!(directory.path().join(path).is_file());
-        assert_eq!(
-            fs::read(original.join("original.jpg")).expect("original"),
-            b"original"
-        );
-        assert!(store_image(directory.path(), "data:image/svg+xml;base64,AA==").is_err());
-        assert!(store_image(directory.path(), "data:image/png;base64,AA==").is_err());
-    }
-
-    #[test]
-    fn external_album_image_upload_rejects_case_collision() {
-        let directory = tempfile::tempdir().expect("album folder");
-        fs::create_dir(directory.path().join("Imported-Assets")).expect("existing case");
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::new_rgb8(1, 1)
-            .write_to(&mut encoded, image::ImageFormat::Png)
-            .expect("PNG");
-        let data = format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(encoded.into_inner())
-        );
-        assert!(
-            store_image(directory.path(), &data)
-                .expect_err("case conflict")
-                .contains("capitalization")
-        );
-    }
-
-    #[test]
-    fn external_album_inspect_endpoint_reports_sample_and_rejects_cross_origin() {
-        let server = Server::http("127.0.0.1:0").expect("test server");
-        let address = server.server_addr().to_ip().expect("IP");
-        let worker = thread::spawn(move || {
-            for request in server.incoming_requests().take(3) {
-                assert!(handle(request).is_none());
-            }
-        });
-        let client = reqwest::blocking::Client::new();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("Brazil");
-        // The user's album is optional outside this development checkout.
-        let folder = tempfile::tempdir().expect("source fixture");
-        let fixture = if source.is_dir() {
-            source
-        } else {
-            fs::write(
-                folder.path().join("album.txt"),
-                "PAGE_START\nPAGE_TEXT_CENTRE (HN 12 \"Example\")\n",
-            )
-            .expect("source");
-            folder.path().to_path_buf()
-        };
-        let entry = if fixture.join("Brazil.txt").exists() {
-            "Brazil.txt"
-        } else {
-            "album.txt"
-        };
-        let response = client
-            .post(format!("http://{address}{PREFIX}inspect"))
-            .json(&json!({"source": fixture, "entry": entry}))
-            .send()
-            .expect("inspect");
-        assert_eq!(response.status().as_u16(), 200);
-        let data: Value = response.json().expect("inspection");
-        assert_eq!(data["ok"], true);
-        if entry == "Brazil.txt" {
-            assert_eq!(data["inspection"]["pages"], 85);
-            assert_eq!(data["inspection"]["placements"], 655);
-            assert_eq!(data["inspection"]["unique_images"], 649);
-        }
-        let response = client
-            .post(format!("http://{address}{PREFIX}inspect"))
-            .header("Origin", "https://unrelated.example")
-            .json(&json!({"source": fixture, "entry": entry}))
-            .send()
-            .expect("cross origin");
-        assert_eq!(response.status().as_u16(), 403);
-        let response = client
-            .post(format!("http://{address}{PREFIX}inspect"))
-            .header("Content-Type", "application/json")
-            .body("{}")
-            .send()
-            .expect("invalid request");
-        assert_eq!(response.status().as_u16(), 400);
-        worker.join().expect("API worker");
-    }
-}
+#[path = "external_album_api_tests.rs"]
+mod tests;

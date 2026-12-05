@@ -204,6 +204,20 @@ impl StampInnerBorder {
         })
     }
 
+    /// Distance from the outer border centreline to the inner edge of the inner
+    /// border stroke, when an active visible inner border is drawn.
+    pub fn inner_edge_inset_mm(self, outer_thickness_mm: f64) -> Option<f64> {
+        if (self.thickness_mm == 0.0 && self.padding_mm == 0.0)
+            || matches!(self.state.style, InnerBorderStyle::Blank)
+        {
+            return None;
+        }
+        if !outer_thickness_mm.is_finite() || outer_thickness_mm < 0.0 {
+            return None;
+        }
+        Some(self.padding_mm + outer_thickness_mm / 2.0 + self.thickness_mm)
+    }
+
     pub fn layout(
         self,
         bounds: Bounds,
