@@ -605,7 +605,7 @@ Need richer stamp metadata—such as cross-catalog numbers (Scott, Michel, Stanl
 #v(6pt)
 
 #pagebreak()
-=== 2.3.3 Side-by-Side Stamp Matching
+== 2.4 Side-by-Side Stamp Matching
 
 #ui_box(
   "Figure 2.8: Side-by-Side Stamp Review & Candidate Matching",
@@ -618,7 +618,7 @@ Need richer stamp metadata—such as cross-catalog numbers (Scott, Michel, Stanl
 - *Independent or Synchronized Scrolling:* Moving between stamps keeps your scroll position steady so you never lose your place; enable the *Sync scroll* checkbox whenever you want both tables to scroll together.
 - *Confirming a Match:* Select your preferred catalog code and click *Assign Candidate* followed by *Apply Matches To DB* to link the candidate safely to your base stamp.
 
-== 2.4 Checking Details with the High-Resolution Artwork Zoom
+== 2.5 Checking Details with the High-Resolution Artwork Zoom
 
 Have two stamps that look almost identical, but one is carmine and the other is scarlet? Or an issue with an overprint or secret mark?
 
@@ -629,7 +629,7 @@ Have two stamps that look almost identical, but one is carmine and the other is 
 
 Clicking on any stamp image opens a crystal-clear zoom inspector. You can examine fine engraving details, check perforation counts, and ensure you have linked the exact variety in your physical collection.
 
-== 2.5 Customizing Stamp Box Sizes & Mount Clearances
+== 2.6 Customizing Stamp Box Sizes & Mount Clearances
 
 Every stamp collector knows that stamps need comfortable mounts. If you use *Showgard*, *Hawid*, or *Scott* mounts, you usually want a box that is about 3 mm larger than the actual stamp paper so it slides in smoothly.
 
@@ -641,7 +641,7 @@ Every stamp collector knows that stamps need comfortable mounts. If you use *Sho
 - You can freely type exact measurements in millimetres (like `26.5` wide by `31.0` high).
 - You can customize the caption printed underneath the stamp (such as `\"Scott #1040\\nMint Never Hinged\\nPerf 11\"`).
 
-=== 2.5.1 Per-Stamp Native PDF Styling ("Stamp Style…")
+=== 2.6.1 Per-Stamp Native PDF Styling ("Stamp Style…")
 
 When using the built-in *Native PDF* engine, you can go beyond global album defaults and customize the look of any individual stamp—or apply your custom style to every stamp in the same series with one click!
 
@@ -658,7 +658,7 @@ When using the built-in *Native PDF* engine, you can go beyond global album defa
 - *Native PDF Feature Only:* Classic AlbumEasy does not support this level of individual per-stamp styling. When you export a `.txt` file, StampAlbumGen2 writes your per-stamp settings only as comments that classic AlbumEasy safely ignores (so `.txt` files still open without errors), and then automatically expands and renders every custom style when generating `.stampalbum` / *Native PDF* albums.
 - *Safe, Opt-In Database Backup & Upgrade:* Per-stamp styles are stored inside your country's SQLite database (`native_style_json`). The first time you save a custom stamp style in an older country database, StampAlbumGen2 displays a friendly *Optional Database Upgrade* notice explaining what is being added, creates an automatic timestamped backup of your `.db` file before modifying anything, and restores automatically if an error ever occurs.
 
-== 2.6 Adding a Missing Stamp ("Add Colnect As Stamp")
+== 2.7 Adding a Missing Stamp ("Add Colnect As Stamp")
 
 What if you have a souvenir sheet, miniature sheet, or local variety that wasn't included in the default country listing?
 
@@ -669,7 +669,7 @@ What if you have a souvenir sheet, miniature sheet, or local variety that wasn't
 
 If you find the item in the candidate list on the right, simply click the *Add Colnect As Stamp* button! It immediately creates a new frame on your album page, complete with dimensions, series title, and photo.
 
-== 2.7 Generating Your PDF Album Pages ("Generate PDF Now")
+== 2.8 Generating Your PDF Album Pages ("Generate PDF Now")
 
 At the bottom of the Review screen, you have full control over generating your album:
 
@@ -684,7 +684,7 @@ At the bottom of the Review screen, you have full control over generating your a
 - *Convert to `.stampalbum` (One-Click Upgrade):* Have an existing AlbumEasy `.txt` layout? Click *Convert to .stampalbum* to upgrade it to `STAMPALBUM 1` format with lossless `# [LEGACY_INFO]` comment preservation and instant dry-run validation.
 - *Import External `.txt` or `.stampalbum` Albums:* From the startup dashboard, the *Import & edit external albums* panel accepts both legacy AlbumEasy `.txt` files and modern `.stampalbum` files, allowing you to inspect, edit individual pages, and render fresh PDFs without altering your original folder.
 
-== 2.8 Changing Application Settings Right in the Browser
+== 2.9 Changing Application Settings Right in the Browser
 
 You never need to edit configuration text files by hand unless you want to. Both the startup dashboard (*Edit Config* for global defaults applied to all countries) and every country review session (*Session Setup & Data Sources -> Edit Local Config* for country-specific overrides) open the same interactive 353-field Config Editor with plain-English descriptions and instant keyword search.
 
