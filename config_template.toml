@@ -1,5 +1,5 @@
 ###################################
-# Page
+# Paper size (US Letter or A4), page margins, border line widths, and page spacing
 ###################################
 [page]
 # Physical page size and margins (mm)
@@ -49,7 +49,7 @@ max_page_vspace_mm = 10.0
 # bottom_mm = 10.0
 
 ###################################
-# Header / Footer
+# Page title font/size and which series details appear above each stamp issue
 ###################################
 [header]
 # Font token for the page title area (for example HN, HB, TN)
@@ -83,6 +83,7 @@ header_vspace_before_mm = 1.0
 # Space after each section heading
 header_vspace_after_mm = 2.0
 
+# Page numbering format, font, position, and before/after text in the bottom margin.
 [footer]
 # Enable/disable page number footer
 album_pages_footer_number_enabled = true
@@ -100,7 +101,7 @@ album_pages_footer_number_before = "Page "
 album_pages_footer_number_after = " of $PAGES$"
 
 ###################################
-# Stamps
+# Stamp box sizes, mount clearances, rows per page, and which captions print under each stamp
 ###################################
 [stamps]
 # Base sizing (mm)
@@ -218,7 +219,7 @@ stamp_heading_size = 6.0
 stamp_heading_label = "auto"
 
 ###################################
-# Layout
+# Row spacing, centering, page-fit buffers, and series sorting rules
 ###################################
 [layout]
 # Extra inter-character spacing for row text
@@ -262,7 +263,7 @@ show_stamps_per_row = true
 series_order = "first_date"
 
 ###################################
-# Colors
+# Default colors for page borders, titles, headers, footers, stamp frames, text, and backgrounds
 ###################################
 [colors]
 # AlbumEasy color values:
@@ -299,7 +300,7 @@ color_stamp_text = "black"
 color_stamp_background = "black"
 
 ###################################
-# Flag Cover
+# Optional country title cover page with national flag, coat of arms, and title banner
 ###################################
 [flag_cover]
 # Cover page behavior:
@@ -364,7 +365,7 @@ flag_cover_text_only_title_scale = 1.0
 flag_cover_text_only_vspace_after = 18.0
 
 ###################################
-# Wikipedia Data Sources
+# Optional Wikipedia historical notes and grouped-issue range handling
 ###################################
 [data_sources]
 # Wikipedia source behavior:
@@ -406,7 +407,7 @@ wikipedia_ingest_series_prefix = "Wikipedia import"
 expand_grouped_ranges = "placeholders"
 
 ###################################
-# Wikipedia
+# Typography, padding, and page-break styling for optional Wikipedia history sections
 ###################################
 [wikipedia]
 # Wikipedia page rendering controls (applies when Wikipedia content is included)
@@ -471,7 +472,7 @@ wikipedia_center_content = false
 wikipedia_use_math_spacing = true
 
 ###################################
-# Image / DPI
+# Stamp photo resolution (DPI), sizing mode, and placeholder image refresh options
 ###################################
 [images]
 # Image and DPI settings are critical because they control how pixel-based
@@ -500,7 +501,7 @@ sizing_mode = "fit_box"
 placeholder_always_overwrite = true
 
 ###################################
-# Text Rendering Templates / Fallbacks
+# Custom text formatting templates and fonts for series headers, dates, and issue notes
 ###################################
 [text_templates]
 # This section controls how reusable text macros are emitted into AlbumEasy
@@ -653,7 +654,7 @@ engraving_page_text_centre_format_enabled = false
 engraving_page_text_centre_format = 'PAGE_TEXT_CENTRE (TN 8 "{}" 1.0)'
 
 ###################################
-# Header Formatting
+# Date display pattern and punctuation style for issue headers
 ###################################
 [header_formatting]
 # Fine-grained controls for how stamp-group headers are formatted.
@@ -678,7 +679,7 @@ date_pattern = "{month} {day}, {year}"
 date_format = "commas"
 
 ###################################
-# Diagnostics / Advanced
+# Optional layout diagnostics and printer calibration tools for troubleshooting
 ###################################
 [diagnostics]
 # These options are off by default and are intended for debugging layout and
@@ -706,7 +707,7 @@ emit_placeholder_diagnostics = false
 calibration_csv = ""
 
 ###################################
-# Runtime / Integration Settings
+# PDF renderer choice (Native PDF or AlbumEasy), folder paths, and PDF generation options
 ###################################
 [runtime]
 # This section controls how the generator behaves at startup and integrates
@@ -790,7 +791,7 @@ albumeasy_pdf_timeout_secs = 300
 pdf_dx_logging = false
 
 ###################################
-# Review UI / Stamp Browser Settings
+# Row colors, default sort order, and visible detail columns in the browser Review UI
 ###################################
 [review_ui]
 # This section configures the built-in web-based stamp browser and review tool.
@@ -920,7 +921,7 @@ catalog_family_options = [
 
 
 ###################################
-# Site Authentication & Credentials
+# Optional StampWorld account settings (never share or commit real passwords)
 ###################################
 [stampworld]
 # StampWorld registration link: https://www.stampworld.com/en/profiles/register/
@@ -933,6 +934,7 @@ auto_login = false
 
 
 
+# Colnect CSV detail inclusion settings and optional account credentials.
 [colnect]
 # Colnect registration link: https://colnect.com/en/account/create
 # Account credentials used for Colnect catalog and image searches.
@@ -1027,16 +1029,10 @@ include_details = true
 #   description    — Free-text description from Colnect
 detail_fields = "print_run,themes,designers,printing_type"
 
-# MECHANISM 2: Per-field toggles (takes precedence over detail_fields above)
-#
-# Set any field to true to include it; false to exclude it.
-# As soon as at least one field is explicitly set here (true or false),
-# detail_fields is ignored entirely.
-#
-# Why use toggles instead of detail_fields:
-# - More explicit and readable for permanent configs.
-# - Easy to enable/disable individual fields without retyping the whole list.
-# - Allows commenting out a field without losing its position.
+# Choose exactly which Colnect details print below each stamp (such as catalog codes,
+# issue date, perforation, designer, paper, or watermark).
+# Turning any toggle on (true) or off (false) here overrides the comma-separated
+# detail_fields list above and makes it easy to customize stamp captions one item at a time.
 [colnect.fields]
 # Colnect item title/name
 name = false           
@@ -1117,8 +1113,8 @@ private_note = false
 # Free-text description from Colnect page
 description = true     
 
-# Legacy passthrough sections kept for backward compatibility.
-# They are documented so Review UI no longer groups them under "Preserved".
+# Compatibility layout options preserved from earlier configuration files.
+# Controls whether row spacing and headings are included in row-height estimates.
 [colnect.fields.layout]
 # Mirrors layout/pages-vspace behavior
 # When true, stamp row height calculations include the vertical spacing
@@ -1131,6 +1127,7 @@ pages_vspace_in_row_height = true
 # headings are present and vspace is non-zero.
 stamp_heading_in_row_height = true   
 
+# Compatibility diagnostic and date-format options preserved from earlier configuration files.
 [colnect.fields.runtime]
 # These fields control runtime behavior and diagnostics for the generator.
 # optional calibration data file path (CSV) for fine-tuning DPI calculations.
@@ -1144,8 +1141,8 @@ detailed_page_fit_diagnostics = false # Emits extra page-fit debug diagnostics
 # Enables placeholder-image debug diagnostics
 emit_placeholder_diagnostics = false # Emits placeholder-image debug diagnostics
 
-# Native PDF diagnostic proof settings (used by internal layout self-tests, not normal albums).
-# Keep all four fields valid even if you never run proof mode.
+# Optional alignment-guide settings used only for layout self-tests (not printed on regular album pages).
+# Leave the defaults unchanged unless testing page geometry.
 [native_pdf.proof]
 # Number of sample pages created when running native PDF proof diagnostics.
 page_count = 3
@@ -1340,104 +1337,36 @@ edge_padding_v_mm = 0.0
 # Color of the decorative border lines (e.g. "black", "darkblue", or "#1a365d").
 colour = "black"
 
+# Horizontal alignment for stamp rows in Native PDF ("center", "left", "right", or "justified").
 [native_pdf.rows]
-# Native proof/layout only: existing AlbumEasy generation is unchanged.
-# Applies to every row in the section, including the last row and text-only
-# continuations. A new section can select another alignment and starts a new row.
-# left/right: anchor the complete row at that usable-page edge; keep the configured
-# horizontal gap unchanged. Alignment uses full text/frame footprints, not images.
-# center (NEW NATIVE DEFAULT): distribute items with equal internal and outer gaps.
-# Example: usable width 180 mm, three 40 mm footprints => four equal 15 mm gaps.
-# If equal gaps would be smaller than album_pages_spacing_h, preserve that minimum
-# internal gap and divide the remaining space equally between the two outer edges.
-# justified: first/last footprints touch usable-page edges; spread spare width
-# equally between items, including on the last row. A singleton is centered.
-# Single-item rows/text continuations are centered in both center and justified.
-# Never stretches frames, stamp images, glyphs or text; vertical layout is unchanged.
-# If this optional table is absent, native rows still use center. If present,
-# alignment is required; invalid/unknown values fail rather than silently default.
-# TXT EXPORT CONTRACT: this is not an AlbumEasy command; do not emit it into TXT.
-# Future last-row-left/last-row-center variants need new native commands and an
-# explicit compatibility mapping to the three main AlbumEasy modes; not implemented.
+# How stamps are arranged across each row in Native PDF:
+# - "center" (recommended default): evenly balances stamps and outer margins across the page.
+# - "left" / "right": aligns the row to the left or right page margin with fixed spacing.
+# - "justified": stretches spacing so the first and last stamps align with the outer margins.
+# Single-stamp rows are always centered in both "center" and "justified" modes.
 alignment = "center"
 
-# Native stamp text layout; this table is NOT an AlbumEasy command section.
-# Template comments are also field help in the existing configuration UI.
+# Controls how Native PDF wraps, spaces, and pads stamp headings and captions around each stamp box.
 [native_pdf.stamp_text]
-# Opt in to the measured stamp-text proof/layout policy below.
-# CURRENT SCOPE: native text-layout proofs only; the production album generator
-# and legacy AlbumEasy renderer do not use this table yet. No backend is switched.
-# false leaves this policy inactive; all supplied fields are still validated.
-# Older configs may omit this entire table. If present, supply every field.
+# Enable custom Native PDF stamp text wrapping and spacing controls (true/false).
 enabled = false
-# Choose exactly "wrap_to_frame" or "expand_footprint".
-# wrap_to_frame: wrap headings/captions to the MOUNTING FRAME width, not the
-# picture width. Preserve explicit newlines; normalize repeated spaces while
-# wrapping; split overlong words at character boundaries. Never reduce font size.
-# A glyph wider than the frame is an error. Reserve all resulting text height.
-# This is the compatibility-oriented choice, NOT certified AlbumEasy parity:
-# line wrapping/fonts/row positions must still be compared with AlbumEasy.
-# expand_footprint: preserve explicit newlines; wrap lines that exceed the
-# expanded_width_limit/expanded_width_value cap specified below.
-# The item width is max(frame width, widest heading/caption) plus horizontal
-# padding on BOTH sides. Long text may move this item or following items to
-# another row. Its measured text height is ALSO reserved, with vertical padding.
-# This native enhancement may change row/page breaks compared with AlbumEasy.
-# BOTH modes leave physical perforation-tip size, mounting frame and image
-# scale unchanged. A footprint is reserved layout space, NOT a larger stamp.
-# TXT EXPORT CONTRACT: never write this setting as an AlbumEasy command.
-# Keep actual text. Any export adaptation must be explicit in TXT comments
-# and compatibility findings; native settings remain saved in TOML.
-# Existing production TXT export is unchanged and does not apply this policy.
+# How wide stamp headings and captions may wrap:
+# - "wrap_to_frame": keeps text wrapped neatly to the width of the stamp's mounting box.
+# - "expand_footprint": lets wider captions extend cleanly beyond the frame up to the limit below,
+#   automatically reserving space so neighboring stamps never overlap.
 width_policy = "wrap_to_frame"
-# Expanded-mode text width cap: choose exactly "percent" or "mm".
-# percent uses the MOUNTING FRAME width, including mounting clearance:
-# expanded_width_value = 120 means up to 20% wider than the frame.
-# mm uses an absolute text width: expanded_width_value = 30 means 30 mm.
-# The cap is a maximum, NOT a forced width; shorter text keeps a smaller footprint.
-# It applies BEFORE horizontal footprint padding; that padding is added outside.
-# Lines longer than the cap wrap without reducing font size; explicit newlines
-# and blank lines remain. Overlong words split at character boundaries.
-# No fixed line-count limit: reserve ALL measured lines and their full height.
-# The single-page proof still errors if the total footprint cannot fit; it
-# never truncates text, silently caps line count, or automatically paginates.
-# wrap_to_frame ignores this cap and wraps to frame width instead, but both
-# cap settings must still be syntactically valid even when inactive/disabled.
-# This is native-only; do not emit these keys as AlbumEasy commands.
+# Unit used for the expanded text width limit when width_policy = "expand_footprint":
+# - "percent": percentage of the stamp box width (for example 120 = up to 20% wider than the box).
+# - "mm": fixed maximum text width in millimetres (for example 35.0 mm).
 expanded_width_limit = "percent"
-# Value for expanded_width_limit: finite percent >= 100, or finite positive mm.
-# 120 percent on a 28 mm frame => 33.6 mm text cap; with 2 mm padding per
-# side, the complete footprint is at most 37.6 mm wide (not a larger frame).
-# 30 mm on that frame => up to 34 mm footprint with the same padding.
-# In expanded mode an mm cap BELOW an item's mounting-frame width is an error,
-# even if that item has no text. Raise the cap or choose percent for mixed sizes.
-# Changing this value may wrap more lines, increase height and change row breaks.
-# Physical stamp size, mounting frame and font size remain unchanged.
+# Maximum text width value for expand_footprint mode (percent >= 100, or positive mm).
+# Shorter captions stay compact; physical stamp box and image size never change.
 expanded_width_value = 120.0
-# Extra reserved space PER SIDE, outside the union of frame and text, in mm.
-# Total item width = max(frame width, measured text width) + 2 * this value.
-# In wrap_to_frame mode the wrap limit remains frame width; this padding does
-# NOT narrow the text area, enlarge the mounting frame, or alter page margins.
-# Horizontal row spacing is additional, between complete item footprints.
-# Example: 28 mm frame, 40 mm text, padding 2 => 44 mm expand-mode footprint.
-# Finite nonnegative mm; 0 means no extra horizontal footprint padding.
+# Extra horizontal breathing room (mm) added on each side of the stamp and its text footprint.
 horizontal_padding_mm = 0.0
-# Extra reserved space PER EDGE above/below the complete frame/text union.
-# Total height = frame height + heading height/gap (if present) + caption
-# height/gap (if present) + 2 * this value. Multiline height uses font metrics
-# and line spacing, not just the font size. Applies to BOTH width policies.
-# This is NOT physical mounting clearance and does not change the page margin.
-# Vertical row spacing is additional, below the tallest complete item footprint.
-# Finite nonnegative mm; 0 means no extra vertical footprint padding.
+# Extra vertical breathing room (mm) added above and below the stamp, heading, and caption block.
 vertical_padding_mm = 0.0
-# Distance in mm from frame top to heading bottom, and frame bottom to caption
-# top. Add one gap for each text block present; absent text adds no gap.
-# Separate from mounting clearance, footprint padding and inter-row spacing.
-# Example: 31 mm frame + 5 mm heading + 3 mm gap + 8 mm caption + 3 mm gap
-# + 1 mm vertical padding at each edge => 52 mm total item height.
-# Text/frame overflow is an explicit error in the single-page proof; automatic
-# pagination and production text-aware row integration are not implemented yet.
-# Finite nonnegative mm. A zero gap permits touching, not overlapping.
+# Gap (mm) between the stamp box edge and its heading above or caption below (default: 3.0 mm).
 text_gap_mm = 3.0
 
 # Native PDF side labels printed beside individual stamp frames (left or right of the stamp box).

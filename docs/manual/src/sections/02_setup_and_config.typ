@@ -48,6 +48,46 @@ The *Review Screen* is the heart of Stamp Album Generator 2. This is where you w
   v(8pt)
 }
 
+#let config_row(title, fig_label, image_path, body, img_width: 48%) = {
+  v(5pt)
+  block(
+    breakable: false,
+    width: 100%,
+    fill: rgb("#F8FAFC"),
+    stroke: 0.6pt + rgb("#CBD5E1"),
+    radius: 5pt,
+    inset: 8pt,
+    [
+      #grid(
+        columns: (img_width, 1fr),
+        gutter: 10pt,
+        align: top,
+        [
+          #block(
+            stroke: 0.5pt + rgb("#CBD5E1"),
+            radius: 4pt,
+            clip: true,
+            fill: rgb("#FFFFFF"),
+            inset: 2pt,
+            width: 100%,
+            [#image(image_path, width: 100%)],
+          )
+          #v(2pt)
+          #align(center)[#text(size: 7.8pt, fill: rgb("#475569"), style: "italic")[#fig_label]]
+        ],
+        [
+          #text(size: 9.8pt, weight: "bold", fill: rgb("#1B365D"))[#title]
+          #v(3pt)
+          #set text(size: 8.6pt, fill: rgb("#1F2A37"))
+          #set par(justify: false, leading: 0.55em)
+          #body
+        ],
+      )
+    ],
+  )
+  v(4pt)
+}
+
 == 2.1 The Collection Dashboard: Choosing Your Country & Control Center
 
 When you first open `http://127.0.0.1:7878` in your web browser, you arrive at the main Collection Dashboard. This central control room gives you instant access to all your stamp albums, configuration tools, and collection management options.
@@ -301,6 +341,189 @@ At the very top of the Review Screen, a clear navigation bar and color-coded ses
   width_val: 62%,
 )
 
+=== Session Setup & Data Sources
+
+Clicking *Jump To Session Setup* (or expanding the *Session Setup & Data Sources* bar below the session header) reveals the four workspace cards that prepare your country's configuration, catalog imports, and database backups:
+
+#ui_box(
+  "Figure 2.7d: Session Setup & Data Sources Overview",
+  "Figure 2.7d: The collapsible Session Setup & Data Sources panel containing Configuration, Import Colnect - User Created Files, Stamp Page Import, and Database Backups.",
+  image_path: "../images/fig2_7d_session_setup_overview.png",
+)
+
+#pagebreak()
+==== Configuration (Per-Country Settings & Override Editor)
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#EFF6FF"),
+  stroke: (left: 3pt + rgb("#1D4ED8"), rest: 0.5pt + rgb("#BFDBFE")),
+  radius: 4pt,
+  inset: 9pt,
+  [
+    #text(size: 9.4pt, weight: "bold", fill: rgb("#1E3A8A"))[How Per-Country Configuration Works (Read This First)]
+    #v(3pt)
+    #set text(size: 8.9pt, fill: rgb("#1F2A37"))
+    #set par(justify: false, leading: 0.58em)
+    - *Saved Per Country / Theme:* Settings edited here are created from the master configuration template (`config_template.toml`) and apply *only to this country or theme*—so you can give Canada, Netherlands, or a topical album its own margins, borders, catalog family, or caption style without affecting any other album.
+    - *Lookup Order (Main File First, Then Country Override):* Every time you generate pages, Stamp Album Generator 2 loads your *main `config.toml` first*, then layers any additional overrides saved in this country's `.toml` file on top. The country file stores only a compact subset of settings that differ from your global defaults.
+    - *Want All Countries to Share a Setting?* Click *Back To Country Selection* and edit the *main config file* from the startup dashboard instead.
+    - *Instant Keyword Search (`Filter`):* Use the *Filter* box at the top of the editor to search by any keyword, section name, or option name—matching settings appear immediately as you type.
+    - *Reset Back to Defaults Anytime:* Click *Delete Album Override* at the top of the editor to remove this country's override file and revert cleanly to your main `config.toml` defaults.
+  ],
+)
+#v(4pt)
+
+The side-by-side visual guide below walks through the *Configuration* card and every collapsible group inside the Config Editor, based directly on `config_template.toml`:
+
+#config_row(
+  "Configuration Card (Quick Country Controls)",
+  "Figure 2.7e: Configuration card inside Session Setup & Data Sources.",
+  "../images/fig2_7e_config_card.png",
+  img_width: 42%,
+  [
+    - *Edit Local Config:* Opens the full visual Config Editor modal for this country's override file.
+    - *Local Catalog Dropdown:* Pick the preferred stamp catalog family for this country (for example *Scott Number (SN)*, *Stanley Gibbons (SG)*, *Michel (MI)*, or *Yvert et Tellier (YT)*).
+    - *Update Local Config Default:* Saves your chosen *Local Catalog* directly into this country's `[stamps].default_catalog_code` override so every heading and review view starts with your preferred catalog.
+    - *Status Banner:* Confirms when local settings are loaded or saved (e.g. *Saved local catalog default…*).
+  ],
+)
+
+#config_row(
+  "Config Editor Top Bar & Startup Quick Settings",
+  "Figure 2.7f: Editor toolbar, live Filter search box, and Startup Quick Settings.",
+  "../images/fig2_7f_config_startup.png",
+  img_width: 48%,
+  [
+    - *Live Status Badges:* Shows the total editable fields (*Fields: 353*), active rendering mode (*Mode: Native PDF*), and whether an *Album override active* file is currently loaded.
+    - *Delete Album Override:* Removes this country's local override file so it falls back to your main `config.toml` defaults.
+    - *Filter Box:* Type any word (such as `margin`, `border`, `watermark`, `footer`, or `date`) to narrow all 353 settings down instantly.
+    - *Startup Quick Settings (`[runtime]`):* Choose between the built-in *Native PDF* engine (`native_pdf`, default—no external software needed) or the optional external *AlbumEasy CLI* (`albumeasy`), and optionally set `albumeasy_cli_path` if using classic AlbumEasy.
+  ],
+)
+
+#config_row(
+  "Page & Borders",
+  "Figure 2.7g: Page geometry, border colours, decorative borders, and crop marks.",
+  "../images/fig2_7g_config_page_borders.png",
+  img_width: 48%,
+  [
+    - *Page (`[page]`, 13 fields):* Paper width and height in millimetres (default US Letter `216.0 × 279.4 mm`; A4 is `210.0 × 297.0 mm`), top/bottom/left/right margins (`10.0 mm`), three page-border line widths (`outer`, `inner1`, `inner2`), border line gap, horizontal/vertical spacing, and `max_page_vspace_mm`.
+    - *Native Pdf / Border Colours (`[native_pdf.border_colours]`, 3 fields):* Color each of the three page border lines (`outer`, `inner1`, `inner2`) independently using named colors or `#rrggbb` hex values.
+    - *Native Pdf / Decorative Border (`[native_pdf.decorative_border]`, 16 fields):* Optional custom PNG corner and edge artwork borders with artwork scale, corner/line/edge padding, connecting line thicknesses, and color.
+    - *Native Pdf / Crop Marks (`[native_pdf.crop_marks]`, 6 fields):* Optional corner trim marks drawn outside the page border for cutting printed sheets to size (line thickness, horizontal/vertical gap, arm length, and color).
+  ],
+)
+
+#config_row(
+  "Title & Header (Left / Center / Right)",
+  "Figure 2.7h: Repeating page titles, issue header toggles, and top-margin bands.",
+  "../images/fig2_7h_config_title_header.png",
+  img_width: 48%,
+  [
+    - *Native Pdf / Title (`[native_pdf.title]`, 4 fields):* Optional repeating title drawn inside the top of every page (e.g. country or album name), plus vertical spacing below and minimum reserved height.
+    - *Header (`[header]`, 13 fields):* Title font (`HN`), size (`10.0 pt`), alignment (`L`/`C`/`R`), spacing before/after each issue heading, and simple on/off toggles for *Designer*, *Engraver*, *Watermark*, *Perforation*, *Catalog Numbers*, *Series*, *Country*, and *Issue Date*.
+    - *Native Pdf / Header (`[native_pdf.header]`, 7 fields):* Custom top-margin header text (default Center `C`), font, size, padding, and minimum band height.
+    - *Native Pdf / Header Number (`[native_pdf.header_number]`, 7 fields):* Optional automatic page numbers in the top margin (default Right `R`, supporting `$PAGES$` for total pages).
+    - *Native Pdf / Header Date (`[native_pdf.header_date]`, 10 fields):* Optional build date (`generation`) or fixed date (`fixed`) in the top margin (default Left `L`, `YMD`/`DMY`/`MDY` with custom separator and prefix/suffix). Because Date (`L`), Header (`C`), and Number (`R`) use distinct slots, all three share one clean line without colliding.
+  ],
+)
+
+#config_row(
+  "Footer (Left / Center / Right)",
+  "Figure 2.7i: Bottom-margin footer text, page numbering, and date controls.",
+  "../images/fig2_7i_config_footer.png",
+  img_width: 48%,
+  [
+    - *Footer (`[footer]`, 7 fields):* Classic/shared page number settings—enable toggle, font (`HN`), size (`8.0 pt`), position (`L`, `C`, `R`, `LR`, or `RL`), starting number (`1`), and prefix/suffix text (`Page ` / ` of $PAGES$`).
+    - *Native Pdf / Footer (`[native_pdf.footer]`, 7 fields):* Custom text printed in the bottom margin (default Center `C`, for example your collection name), with font, size, border padding, and minimum height.
+    - *Native Pdf / Footer Number (`[native_pdf.footer_number]`, 4 fields):* Automatic bottom-margin page numbers (default Right `R`) with `document` (continuous) or `section` (restarts per section) scope.
+    - *Native Pdf / Footer Date (`[native_pdf.footer_date]`, 10 fields):* Optional build date or fixed date in the bottom margin (default Left `L`), sharing color and spacing cleanly with the centered footer text and right-aligned page number.
+  ],
+)
+
+#config_row(
+  "Stamps & Native Layout",
+  "Figure 2.7j: Stamp box sizes, mount clearances, row alignment, wrapping, and colors.",
+  "../images/fig2_7j_config_stamps_layout.png",
+  img_width: 48%,
+  [
+    - *Stamps (`[stamps]`, 35 fields):* Base and target box sizes, `stamp_box_adjust`, global mount clearances (`extra_width_mm` / `extra_height_mm`, default `3.0 mm`), `max_stamps_per_row` & `max_rows_per_page`, detail layout (`separate_rows`, `inline`, or `minimal`), caption toggles (*Denomination*, *Stamps Issued*, *Description*, *Color*, *Mint/Unused*, *Used*), `global_scale`, `default_catalog_code`, and heading font/size.
+    - *Layout (`[layout]`, 15 fields):* Font spacing, page-fit safety buffer, `ROW_START_*` layout markers, and `series_order` (`first_date`, `first_sg`, `first_sg_desc`, `alpha`).
+    - *Native Pdf / Rows (`[native_pdf.rows]`, 1 field):* Horizontal row alignment—`center` (balanced default), `left`, `right`, or `justified`.
+    - *Native Pdf / Stamp Text (`[native_pdf.stamp_text]`, 7 fields):* Caption wrapping policy (`wrap_to_frame` vs `expand_footprint`), width limit (`percent` or `mm`), padding, and `text_gap_mm`.
+    - *Native Pdf / Stamp Image Side Labels (`[native_pdf.stamp_image_side_labels]`, 7 fields):* Default font size (`3.5 pt`), wrap width (`20.0 mm`), and max lines (`4`) for left/right specimen annotations beside stamp boxes.
+    - *Colors (`[colors]`, 9 fields):* Default named colors for page borders, title, header, footer, margin text, stamp frames, headings, text, and backgrounds.
+  ],
+)
+
+#config_row(
+  "Cover, Images & Templates",
+  "Figure 2.7k: Flag cover pages, image DPI sizing, text templates, and Wikipedia style.",
+  "../images/fig2_7k_config_cover_images.png",
+  img_width: 48%,
+  [
+    - *Flag Cover (`[flag_cover]`, 17 fields):* Toggle the optional country title cover page, set flag and coat-of-arms dimensions, choose a cover background tint, reorder elements (`["coat", "flag", "name"]`), and tune title font size and spacing for image-based or text-only covers.
+    - *Images (`[images]`, 3 fields):* `force_dpi` (`96.0`) for pixel-to-millimetre conversion, `sizing_mode` (`fit_box` recommended default vs `real_world` physical DPI size), and `placeholder_always_overwrite`.
+    - *Text Templates (`[text_templates]`, 32 fields):* Fonts, point sizes, vertical spacing, and optional full `PAGE_TEXT*` command templates for general page text, series names, dates, watermarks, and engraving notes.
+    - *Header Formatting (`[header_formatting]`, 2 fields):* Custom issue-date pattern (`{month} {day}, {year}`, `{year}-{month_num}-{day}`, etc.) plus legacy `date_format` fallback.
+    - *Wikipedia (`[wikipedia]`, 16 fields):* Fonts, sizes, justification, left/right padding, and pagination strategy (`balanced` or `conservative`) when optional Wikipedia history pages are enabled.
+  ],
+)
+
+#config_row(
+  "Data Sources & Application (Part 1: Sources & Colnect Fields)",
+  "Figure 2.7l: Wikipedia sources, StampWorld/Colnect options, and per-field Colnect toggles.",
+  "../images/fig2_7l_config_data_sources_1.png",
+  img_width: 48%,
+  [
+    - *Data Sources (`[data_sources]`, 7 fields):* Enable or disable optional Wikipedia fetch/caching, control fallback Wikipedia entry ingest, and choose how grouped stamp ranges are handled (`placeholders`, `expand`, or `keep`).
+    - *Stampworld (`[stampworld]`, 2 fields) & Colnect (`[colnect]`, 4 fields):* Optional account login settings (never share passwords), the master `include_details` switch to show/hide all Colnect captions, and the fallback comma-separated `detail_fields` list.
+    - *Colnect / Fields (`[colnect.fields]`, 39 fields):* Individual on/off checkboxes for every Colnect metadata field printed under each stamp—catalog codes, issue & expiry dates, size, themes, printing, paper, gum, designers, printers, colors, watermark, format, emission, perforation, face value, print run, score, and description. Setting toggles here takes priority over `detail_fields`.
+    - *Colnect / Fields / Layout (2) & Runtime (5):* Compatibility row-height, date-format, and diagnostic switches preserved from earlier config files.
+  ],
+)
+
+#config_row(
+  "Data Sources & Application (Part 2: Review UI, Runtime & Proof)",
+  "Figure 2.7m: Review UI appearance, runtime paths, diagnostics, updates, and proof guides.",
+  "../images/fig2_7m_config_data_sources_2.png",
+  img_width: 48%,
+  [
+    - *Review Ui (`[review_ui]`, 19 fields):* Alternating table row and column colors for the side-by-side comparison workspace, initial `default_sort_mode` (`year_series_date_catalog`, `catalog`, etc.), which metadata checkboxes start ticked on load, and the `catalog_family_options` list powering the catalog dropdowns.
+    - *Runtime (`[runtime]`, 6 fields):* Terminal progress indicator, default `colnect_inbox_path`, optional `bootstrap_albums_root_path` override, AlbumEasy auto-PDF toggle and timeout, and `pdf_dx_logging` for troubleshooting PDF issues.
+    - *Diagnostics (`[diagnostics]`, 4 fields):* Optional verbose page-fit and placeholder trace logs plus a printer DPI `calibration_csv` path (leave off for normal use).
+    - *Updates (`[updates]`, 1 field):* `check_on_startup` controls whether Stamp Album Generator 2 checks GitHub for newer releases on launch.
+    - *Native Pdf / Proof (`[native_pdf.proof]`, 4 fields):* Alignment-guide settings used only for internal layout self-tests (not printed on regular album pages).
+  ],
+)
+
+#config_row(
+  "Additional & Preserved Settings & Save Target Bar",
+  "Figure 2.7n: Preserved legacy keys and the bottom Save target selector.",
+  "../images/fig2_7n_config_preserved.png",
+  img_width: 48%,
+  [
+    - *Additional & Preserved Settings:* Any custom or legacy keys carried forward from earlier versions (such as `Updates / Page (Preserved)`, `Updates / Review Ui (Preserved)`, or `Updates / Stamps (Preserved)`) are kept visible and editable here so your existing files are never silently altered or stripped.
+    - *Save Target Selector (Bottom Left):* Confirms where your edits will be written—*Album Override* (this country only, recommended while working inside a country review session) or *Main Config* (global default for all countries).
+    - *OK / Save & Cancel:* Click *OK / Save* to review and confirm your changes, or *Cancel* to close the editor without changing any files.
+  ],
+)
+
+#config_row(
+  "Confirming & Saving Your Changes",
+  "Figure 2.7o: Save config changes confirmation prompt.",
+  "../images/fig2_7o_config_save_dialog.png",
+  img_width: 38%,
+  [
+    - Clicking *OK / Save* opens a quick confirmation dialog telling you exactly which configuration file will be updated.
+    - Click *Save* to write your settings immediately—your very next *Generate PDF Now* run picks them up automatically.
+    - Click *Keep Editing* to return right back to the Config Editor without saving yet.
+  ],
+)
+
+#pagebreak()
 === Side-by-Side Stamp Matching
 
 #ui_box(
@@ -382,9 +605,7 @@ At the bottom of the Review screen, you have full control over generating your a
 
 == 2.8 Changing Application Settings Right in the Browser
 
-You never need to edit configuration text files by hand unless you want to. The Review UI includes a friendly settings editor (`Edit Config` for global defaults, or *Album Config* inside a country review session for country-specific overrides) with plain-English descriptions for every option—including all `[native_pdf.*]` header, footer, date, border-color, row-alignment, and stamp-text controls. By default, Native PDF headers and footers are configured so left-aligned dates, centered titles/footers, and right-aligned page numbers share a single line cleanly without overlapping.
+You never need to edit configuration text files by hand unless you want to. Both the startup dashboard (*Edit Config* for global defaults applied to all countries) and every country review session (*Session Setup & Data Sources -> Edit Local Config* for country-specific overrides) open the same interactive 353-field Config Editor with plain-English descriptions and instant keyword search.
 
-#ui_box(
-  "Figure 2.13: In-Browser Settings Editor",
-  "Figure 2.13: Simple, friendly settings editor with plain-English descriptions for every option.",
-)
+- *Global vs. Country Override Lookup Order:* Stamp Album Generator 2 always loads your main `config.toml` first and then applies any extra values saved in the active country's override `.toml` file on top.
+- *Full Illustrated Walkthrough:* See *Section 2.3 -> Session Setup & Data Sources -> Configuration* (Figures 2.7e through 2.7o) for a section-by-section visual tour of every setting group, including *Startup Quick Settings*, *Page & Borders*, *Title & Header*, *Footer*, *Stamps & Native Layout*, *Cover, Images & Templates*, *Data Sources & Application*, *Additional & Preserved Settings*, and saving or resetting album overrides.

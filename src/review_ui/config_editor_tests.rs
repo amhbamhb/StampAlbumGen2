@@ -80,12 +80,11 @@ fn native_row_alignment_help_reaches_editor_and_matches_example() {
     assert_eq!(a.comments, b.comments);
     assert_eq!(a.template_value, b.template_value);
     for required in [
-        "NEW NATIVE DEFAULT",
-        "including the last row",
-        "minimum",
-        "singleton",
-        "TXT EXPORT CONTRACT",
-        "not implemented",
+        "recommended default",
+        "center",
+        "left",
+        "justified",
+        "Single-stamp rows are always centered",
     ] {
         assert!(
             a.comments.iter().any(|c| c.contains(required)),
@@ -102,14 +101,14 @@ fn native_stamp_text_template_help_reaches_each_editor_field() {
         .find(|section| section.id == "native_pdf.stamp_text")
         .expect("native stamp text section");
     for (key, required) in [
-        ("enabled", "production album generator"),
+        ("enabled", "stamp text wrapping"),
+        ("width_policy", "wrap_to_frame"),
         ("width_policy", "expand_footprint"),
-        ("width_policy", "TXT EXPORT CONTRACT"),
-        ("expanded_width_limit", "No fixed line-count limit"),
-        ("expanded_width_value", "33.6 mm text cap"),
-        ("horizontal_padding_mm", "PER SIDE"),
-        ("vertical_padding_mm", "PER EDGE"),
-        ("text_gap_mm", "absent text adds no gap"),
+        ("expanded_width_limit", "percentage"),
+        ("expanded_width_value", "physical stamp box"),
+        ("horizontal_padding_mm", "horizontal breathing room"),
+        ("vertical_padding_mm", "vertical breathing room"),
+        ("text_gap_mm", "stamp box edge"),
     ] {
         let field = section
             .fields
