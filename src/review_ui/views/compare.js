@@ -3259,7 +3259,7 @@ function confirmDestructiveActionCompare(message, title = 'Permanent deletion wa
             "<div class='destructiveConfirmHead'></div>" +
             "<div class='destructiveConfirmBody'></div>" +
             "<div class='destructiveConfirmActions'>" +
-            "<button type='button' class='btn-subtle'>Cancel</button>" +
+            "<button type='button' class='btn-subtle destructiveConfirmCancel'>Cancel</button>" +
             "<button type='button' class='danger destructiveConfirmDelete'></button>" +
             "</div>";
         dlg.querySelector('.destructiveConfirmHead').textContent = String(title || '');
@@ -3273,8 +3273,8 @@ function confirmDestructiveActionCompare(message, title = 'Permanent deletion wa
             dlg.remove();
             resolve(confirmed);
         };
-        dlg.querySelector('.neutral').addEventListener('click', () => finish(false));
-        dlg.querySelector('.destructiveConfirmDelete').addEventListener('click', () => finish(true));
+        dlg.querySelector('.destructiveConfirmCancel')?.addEventListener('click', () => finish(false));
+        dlg.querySelector('.destructiveConfirmDelete')?.addEventListener('click', () => finish(true));
         dlg.addEventListener('cancel', event => {
             event.preventDefault();
             finish(false);
@@ -3295,8 +3295,8 @@ async function deleteCurrentLeft() {
     }
 
     const warning = currentLeft.colnect_id
-        ? `Deleting this row will also return linked Colnect candidate ${currentLeft.colnect_id} to the right side.\n\nContinue?`
-        : 'Delete this left-side base/reference row? This can not be recovered and is permanent!';
+        ? `Deleting this left-side base stamp is permanent and cannot be recovered.\n\nLinked Colnect candidate ${currentLeft.colnect_id} will be returned to the right side.\n\nContinue?`
+        : 'Delete this left-side base/reference row? This cannot be recovered and is permanent!';
     if (!await confirmDestructiveActionCompare(warning)) return;
 
     const response = await fetch('/delete-left-stamp', {
@@ -3329,7 +3329,11 @@ async function clearCurrentLeftColnectLink() {
         document.getElementById('status').innerText = 'Current left stamp has no linked Colnect data';
         return;
     }
-    if (!confirm(`Clear linked Colnect data from rowid=${currentLeft.rowid} and return ${currentLeft.colnect_id} to the candidate list?`)) return;
+    if (!await confirmDestructiveActionCompare(
+        `Clear linked Colnect data from rowid=${currentLeft.rowid} and return ${currentLeft.colnect_id} to the candidate list?`,
+        'Clear Colnect link warning',
+        'Clear Colnect link'
+    )) return;
 
     const response = await fetch('/clear-left-colnect-link', {
         method: 'POST',

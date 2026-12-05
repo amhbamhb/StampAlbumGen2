@@ -266,3 +266,24 @@ fn compare_html_embeds_manual_db_backups_card_and_restore_modal() {
     assert!(html.contains("/api/db-restore-backup"));
     assert!(html.contains("db_backups/"));
 }
+
+#[test]
+fn compare_html_destructive_deletes_use_red_warning_modal() {
+    let html = render_html(&minimal_payload());
+    // Regression: Cancel button must bind to .destructiveConfirmCancel (not stale .neutral)
+    assert!(html.contains("class='btn-subtle destructiveConfirmCancel'"));
+    assert!(html.contains("dlg.querySelector('.destructiveConfirmCancel')"));
+    assert!(!html.contains("dlg.querySelector('.neutral')"));
+    // Both left delete, right candidate delete, and clear Colnect link must use the red warning modal
+    assert!(html.contains("async function deleteCurrentLeft()"));
+    assert!(html.contains("if (!await confirmDestructiveActionCompare(warning)) return;"));
+    assert!(html.contains(
+        "if (!await confirmDestructiveActionCompare(warning, 'Delete candidate warning', 'Delete candidate')) return;"
+    ));
+    assert!(html.contains("'Clear Colnect link warning'"));
+    // Config editor Delete Album Override must also use the red destructive warning modal
+    assert!(html.contains("function confirmDestructiveConfigAction("));
+    assert!(html.contains("Delete album override warning"));
+    assert!(html.contains(r#"class="cfgDangerBtn cfgHidden""#));
+    assert!(html.contains(".cfgDestructiveDialog"));
+}

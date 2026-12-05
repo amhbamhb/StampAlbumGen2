@@ -548,3 +548,55 @@
     letter-spacing: 0;
     color: #3b5f70;
 }
+
+.cfgDestructiveDialog {
+    width: min(560px, 92vw);
+    border: 3px solid #b42318;
+    border-radius: 12px;
+    box-shadow: 0 22px 52px rgba(127, 29, 29, 0.42);
+    padding: 0;
+}
+
+.cfgDestructiveDialog::backdrop {
+    background: rgba(69, 10, 10, 0.68);
+}
+
+.cfgDestructiveHead {
+    background: #b42318;
+    color: #ffffff;
+    padding: 12px 16px;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.cfgDestructiveBody {
+    padding: 16px;
+    color: #4a1712;
+    background: #fff7f5;
+    white-space: pre-line;
+    line-height: 1.5;
+    font-size: 14px;
+}
+
+.cfgDestructiveActions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    padding: 12px 16px 16px;
+    background: #fff7f5;
+}
+
+.cfgDestructiveConfirm {
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid #8f1d14;
+    background: #b42318;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cfgDestructiveConfirm:hover {
+    background: #8f1d14;
+}

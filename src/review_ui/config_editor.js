@@ -1110,11 +1110,69 @@ async function saveConfigEditorChanges(skipConfirm = false) {
     configEditorState.saving = false;
   }
 }
+function confirmDestructiveConfigAction(
+  message,
+  title = "Permanent deletion warning",
+  confirmLabel = "Delete permanently",
+) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "cfgDestructiveDialog";
+    dlg.innerHTML =
+      "<div class='cfgDestructiveHead'></div>" +
+      "<div class='cfgDestructiveBody'></div>" +
+      "<div class='cfgDestructiveActions'>" +
+      "<button type='button' class='cfgSecondaryBtn cfgDestructiveCancel'>Cancel</button>" +
+      "<button type='button' class='cfgDestructiveConfirm'></button>" +
+      "</div>";
+    dlg.querySelector(".cfgDestructiveHead").textContent = String(title || "");
+    dlg.querySelector(".cfgDestructiveBody").textContent = String(
+      message || "",
+    );
+    dlg.querySelector(".cfgDestructiveConfirm").textContent = String(
+      confirmLabel || "",
+    );
+    let settled = false;
+    const finish = (confirmed) => {
+      if (settled) return;
+      settled = true;
+      dlg.close();
+      dlg.remove();
+      resolve(confirmed);
+    };
+    dlg
+      .querySelector(".cfgDestructiveCancel")
+      ?.addEventListener("click", () => finish(false));
+    dlg
+      .querySelector(".cfgDestructiveConfirm")
+      ?.addEventListener("click", () => finish(true));
+    dlg.addEventListener(
+      "cancel",
+      (event) => {
+        event.preventDefault();
+        finish(false);
+      },
+      { once: true },
+    );
+    dlg.addEventListener(
+      "close",
+      () => {
+        if (document.body.contains(dlg)) finish(false);
+      },
+      { once: true },
+    );
+    document.body.appendChild(dlg);
+    dlg.showModal();
+  });
+}
+
 async function deleteAlbumConfigOverride() {
   if (configEditorState.saving || configEditorState.loading) return;
   if (!configEditorState.albumName) return;
-  const ok = confirm(
-    `Delete album override config for ${configEditorState.albumName}?\n\nThis removes Albums/${configEditorState.albumName}/config.toml and falls back to global config.toml.`,
+  const ok = await confirmDestructiveConfigAction(
+    `Delete album override config for ${configEditorState.albumName}?\n\nThis permanently removes Albums/${configEditorState.albumName}/config.toml and falls back to global config.toml.`,
+    "Delete album override warning",
+    "Delete Album Override",
   );
   if (!ok) return;
   configEditorState.saving = true;
