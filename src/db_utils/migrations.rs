@@ -1178,6 +1178,36 @@ pub struct BulkBackupSummary {
     pub failed: Vec<(PathBuf, String)>,
 }
 
+pub(crate) fn collect_dir_paths_recording_errors<I>(
+    iter: I,
+    dir_path: &Path,
+    label: &str,
+    summary: &mut BulkBackupSummary,
+) -> Vec<PathBuf>
+where
+    I: IntoIterator<Item = std::io::Result<PathBuf>>,
+{
+    let mut paths = Vec::new();
+    for item in iter {
+        match item {
+            Ok(path) => paths.push(path),
+            Err(err) => {
+                warn!(
+                    "Pre-update DB backup encountered iteration error in {} {}: {}",
+                    label,
+                    dir_path.display(),
+                    err
+                );
+                summary.failed.push((
+                    dir_path.to_path_buf(),
+                    format!("Could not iterate {label}: {err}"),
+                ));
+            }
+        }
+    }
+    paths
+}
+
 /// Scans `albums_root` for country SQLite databases (`<albums_root>/<Country>/*.db`) and creates
 /// a verified timestamped backup for each one inside `<albums_root>/<Country>/db_backups/`.
 pub fn backup_all_country_databases_for_update(
@@ -1210,8 +1240,13 @@ pub fn backup_all_country_databases_for_update(
             return summary;
         }
     };
-    for entry in country_dirs.flatten() {
-        let dir_path = entry.path();
+    let country_paths = collect_dir_paths_recording_errors(
+        country_dirs.map(|res| res.map(|e| e.path())),
+        albums_root,
+        "albums directory",
+        &mut summary,
+    );
+    for dir_path in country_paths {
         if !dir_path.is_dir() {
             continue;
         }
@@ -1230,8 +1265,13 @@ pub fn backup_all_country_databases_for_update(
                 continue;
             }
         };
-        for file_entry in files.flatten() {
-            let file_path = file_entry.path();
+        let file_paths = collect_dir_paths_recording_errors(
+            files.map(|res| res.map(|e| e.path())),
+            &dir_path,
+            "country directory",
+            &mut summary,
+        );
+        for file_path in file_paths {
             if !file_path.is_file() {
                 continue;
             }

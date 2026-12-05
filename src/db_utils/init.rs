@@ -44,6 +44,59 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
         ),
         Err(_) => debug!("Database file does not exist yet: {}", canonical.display()),
     }
+
+    // Check required migrations and capture a verified safety backup BEFORE executing
+    // any CREATE TABLE / CREATE INDEX statements so a failed backup never leaves an
+    // existing database partially modified.
+    let needs_required_migration =
+        existed_non_empty && crate::db_utils::migrations::has_pending_required_migrations(&conn);
+    let safety_backup = if needs_required_migration {
+        match crate::db_utils::migrations::create_timestamped_db_backup(
+            &conn,
+            std::path::Path::new(db_path),
+        ) {
+            Ok(bp) => Some(bp),
+            Err(e) => {
+                let msg = format!(
+                    "Aborting database initialization: could not create required pre-migration safety backup for {}: {}",
+                    db_path, e
+                );
+                error!("{}", msg);
+                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+                    std::io::Error::other(msg),
+                )));
+            }
+        }
+    } else {
+        None
+    };
+
+    if let Err(init_err) = apply_schema_and_migrations(&conn) {
+        error!(
+            "Database schema/migration failed for {}: {}",
+            db_path, init_err
+        );
+        if let Some(ref bp) = safety_backup {
+            drop(conn);
+            if let Err(restore_err) = crate::db_utils::migrations::restore_db_from_backup(
+                std::path::Path::new(db_path),
+                bp,
+            ) {
+                error!(
+                    "Auto-restore from backup {} failed: {}",
+                    bp.display(),
+                    restore_err
+                );
+            }
+        }
+        return Err(init_err);
+    }
+    debug!("Database schema ensured via numbered migrations.");
+
+    Ok(conn)
+}
+
+fn apply_schema_and_migrations(conn: &Connection) -> Result<()> {
     // Always create the table first
     conn.execute(
         "CREATE TABLE IF NOT EXISTS stamps (
@@ -258,48 +311,7 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
         [],
     )?;
 
-    let needs_required_migration =
-        existed_non_empty && crate::db_utils::migrations::has_pending_required_migrations(&conn);
-    let safety_backup = if needs_required_migration {
-        match crate::db_utils::migrations::create_timestamped_db_backup(
-            &conn,
-            std::path::Path::new(db_path),
-        ) {
-            Ok(bp) => Some(bp),
-            Err(e) => {
-                let msg = format!(
-                    "Aborting database initialization: could not create required pre-migration safety backup for {}: {}",
-                    db_path, e
-                );
-                error!("{}", msg);
-                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                    std::io::Error::other(msg),
-                )));
-            }
-        }
-    } else {
-        None
-    };
-
-    crate::db_utils::migrations::ensure_schema_migrations_table(&conn)?;
-    if let Err(mig_err) = crate::db_utils::migrations::run_pending_schema_migrations(&conn) {
-        error!("Database migration failed for {}: {}", db_path, mig_err);
-        if let Some(ref bp) = safety_backup {
-            drop(conn);
-            if let Err(restore_err) = crate::db_utils::migrations::restore_db_from_backup(
-                std::path::Path::new(db_path),
-                bp,
-            ) {
-                error!(
-                    "Auto-restore from backup {} failed: {}",
-                    bp.display(),
-                    restore_err
-                );
-            }
-        }
-        return Err(mig_err);
-    }
-    debug!("Database schema ensured via numbered migrations.");
-
-    Ok(conn)
+    crate::db_utils::migrations::ensure_schema_migrations_table(conn)?;
+    crate::db_utils::migrations::run_pending_schema_migrations(conn)?;
+    Ok(())
 }

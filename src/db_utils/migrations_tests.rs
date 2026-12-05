@@ -406,6 +406,18 @@ fn bulk_pre_update_backup_backs_up_all_country_databases() {
     }
 }
 
+fn snapshot_sqlite_master(conn: &Connection) -> Vec<(String, String, String, Option<String>)> {
+    let mut stmt = conn
+        .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name")
+        .expect("prepare sqlite_master snapshot");
+    stmt.query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })
+    .expect("query sqlite_master")
+    .collect::<Result<Vec<_>, _>>()
+    .expect("collect sqlite_master")
+}
+
 #[test]
 fn init_db_aborts_without_modifying_legacy_db_when_safety_backup_fails() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -420,6 +432,11 @@ fn init_db_aborts_without_modifying_legacy_db_when_safety_backup_fails() {
         .expect("seed legacy db");
     }
 
+    let before_schema = {
+        let snap_conn = Connection::open(&db_path).expect("snapshot before");
+        snapshot_sqlite_master(&snap_conn)
+    };
+
     // Block db_backups/ creation by placing a regular file where the folder must be created.
     std::fs::write(dir.path().join(super::DB_BACKUPS_DIR_NAME), b"blocker")
         .expect("create db_backups file blocker");
@@ -430,17 +447,35 @@ fn init_db_aborts_without_modifying_legacy_db_when_safety_backup_fails() {
         "init_db must abort when a required pre-migration backup cannot be created"
     );
 
-    // Verify migrations did NOT run on the unprotected database.
+    // Verify the ENTIRE sqlite_master schema is completely unchanged (no CREATE TABLE/INDEX ran).
     let verify_conn = Connection::open(&db_path).expect("reopen legacy db");
-    let has_migrations_table: i64 = verify_conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
-            [],
-            |r| r.get(0),
-        )
-        .expect("check schema_migrations");
+    let after_schema = snapshot_sqlite_master(&verify_conn);
     assert_eq!(
-        has_migrations_table, 0,
-        "schema_migrations should not be created after aborting on failed safety backup"
+        after_schema, before_schema,
+        "legacy database schema must remain completely unmodified after aborting on failed safety backup"
+    );
+}
+
+#[test]
+fn collect_dir_paths_records_iterator_errors_for_parent_directory() {
+    let mut summary = super::BulkBackupSummary::default();
+    let parent = std::path::Path::new("Albums/Switzerland");
+    let items: Vec<std::io::Result<std::path::PathBuf>> = vec![
+        Ok(parent.join("Switzerland.db")),
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "simulated directory iteration failure",
+        )),
+    ];
+
+    let ok_paths =
+        super::collect_dir_paths_recording_errors(items, parent, "country directory", &mut summary);
+    assert_eq!(ok_paths, vec![parent.join("Switzerland.db")]);
+    assert_eq!(summary.failed.len(), 1);
+    assert_eq!(summary.failed[0].0, parent);
+    assert!(
+        summary.failed[0]
+            .1
+            .contains("simulated directory iteration failure")
     );
 }
