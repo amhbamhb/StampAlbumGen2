@@ -604,6 +604,39 @@ Need richer stamp metadata—such as cross-catalog numbers (Scott, Michel, Stanl
 )
 #v(6pt)
 
+==== 2.3.2.3 Stamp Page Import (PDF/HTML — Work in Progress)
+
+The *Stamp Page Import* card lets you import saved stamp catalog web pages (`.html`) or PDF-created stamp pages (`.pdf`) directly into the active country's database.
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#FFFBEB"),
+  stroke: (left: 3pt + rgb("#D97706"), rest: 0.5pt + rgb("#FDE68A")),
+  radius: 4pt,
+  inset: 8pt,
+  [
+    #text(size: 9.1pt, weight: "bold", fill: rgb("#92400E"))[Work in Progress — Partial Site & PDF Support]
+    #v(2pt)
+    #set text(size: 8.7pt, fill: rgb("#1F2A37"))
+    #set par(justify: false, leading: 0.55em)
+    *Stamp Page Import (PDF/HTML)* is actively being developed and is currently *partially working*. It can already import PDF-created stamp pages and saved pages from a couple of stamp catalog websites (primarily StampWorld-formatted HTML and PDF exports), but it does not yet recognize every stamp website or custom PDF layout. Ongoing improvements are tracked in GitHub Issue `#174`.
+  ],
+)
+#v(4pt)
+
+#config_row(
+  "Stamp Page Import Card",
+  "Figure 2.7t: The Stamp Page Import card confirming the active country and launching the PDF/HTML importer.",
+  "../images/fig2_7t_stamp_page_import_card.png",
+  img_width: 46%,
+  [
+    - *Current Country Display:* Confirms which country database will receive the imported stamps (for example *Netherlands*) so you never import a page into the wrong country by mistake.
+    - *Stamp Page Import (PDF/HTML)…:* Opens a file picker where you select a saved `.pdf` or `.html` stamp page. Stamp Album Generator 2 copies the file into the country's `stampworld/` folder, parses the stamps it recognizes, and adds new entries directly into this country's SQLite database while automatically skipping duplicates.
+    - *Live Status Line:* Reports progress and displays a summary once complete (total stamps found, imported, and skipped). If a particular website or PDF format is not yet supported, you can always use *Import Colnect - User Created Files* (Section 2.3.2.2) or a simple CSV spreadsheet instead.
+  ],
+)
+
 #pagebreak()
 == 2.4 Side-by-Side Stamp Matching
 
