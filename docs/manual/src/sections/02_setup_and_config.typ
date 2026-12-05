@@ -399,7 +399,7 @@ The side-by-side visual guide below walks through the *Configuration* card and e
     - *Live Status Badges:* Shows the total editable fields (*Fields: 353*), active rendering mode (*Mode: Native PDF*), and whether an *Album override active* file is currently loaded.
     - *Delete Album Override:* Removes this country's local override file so it falls back to your main `config.toml` defaults.
     - *Filter Box:* Type any word (such as `margin`, `border`, `watermark`, `footer`, or `date`) to narrow all 353 settings down instantly.
-    - *Startup Quick Settings (`[runtime]`):* Choose between the built-in *Native PDF* engine (`native_pdf`, default—no external software needed) or the optional external *AlbumEasy CLI* (`albumeasy`), and optionally set `albumeasy_cli_path` if using classic AlbumEasy.
+    - *Startup Quick Settings (`[runtime]`):* Choose between the built-in *Native PDF* engine (`native_pdf`, default—no external software needed) or the optional external *AlbumEasy CLI* (`albumeasy`), and optionally set `albumeasy_cli_path` if using classic AlbumEasy. Every section group below uses its own distinct color scheme for effortless scanning, with *Colnect & Stamp Fields* placed right below *Startup Quick Settings* for fast access.
   ],
 )
 
