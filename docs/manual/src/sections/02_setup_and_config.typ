@@ -706,6 +706,48 @@ Your stamp collection database represents hours of careful matching, custom capt
 )
 
 #pagebreak()
+=== 2.3.3 Album & PDF Generation
+
+The *Album & PDF Generation* panel is where your matched stamps turn into crisp, print-ready album pages. From here you control page ordering, year ranges, Emission and Format filters, classic AlbumEasy conversion, live logs, and one-click PDF preview.
+
+#ui_box(
+  "Figure 2.7x: Album & PDF Generation Panel",
+  "Figure 2.7x: The Album & PDF Generation bar showing Generate PDF Now, Preview Last PDF, Convert to .stampalbum, Action Log, sort order, year range, Emission/Format filters, auto-open checkbox, and live status bar.",
+  image_path: "../images/fig2_7x_album_pdf_generation.png",
+)
+
+- *Generate PDF Now & Preview Last PDF:* Click *Generate PDF Now* to build your album files and render your PDF. Until you generate at least one PDF for this country, the *Preview Last PDF* button stays *greyed out and unclickable*; as soon as generation completes, it lights up so you can open your latest pages anytime.
+- *Automatic Background Backup:* Every time you generate a new version of your album, Stamp Album Generator 2 automatically saves a backup copy of your previous album files in the background before writing the new files—so your earlier work is always protected.
+- *Convert to `.stampalbum` & AlbumEasy Compatibility:* Click *Convert to `.stampalbum`* to upgrade an existing classic AlbumEasy `.txt` layout into the modern `.stampalbum` format while keeping your original file untouched. Whenever you generate a new `.stampalbum` album, Stamp Album Generator 2 also writes a compatible classic AlbumEasy `.txt` file alongside it (omitting only the newer Native PDF–only features, and recording clear notes inside the `.txt` file showing which items were not carried over).
+- *Action Log:* Click *Action Log* (for example `Action Log (78)`) to view step-by-step details of this panel—including image checks, layout counts, renderer timings, and any helpful messages or warnings.
+- *Always Open PDF After Generation:* Tick this checkbox if you prefer every freshly generated PDF to open automatically in a separate browser tab as soon as it finishes.
+- *Bottom Progress & Completion Bar:* Tracks live generation progress and turns green with a clear message (`Album text and PDF generation completed. Use Preview Last PDF to open it.`) the moment your updated PDF is ready to view.
+
+#config_row(
+  "Stamp Sort Order & Year Range",
+  "Figure 2.7y: Choosing how stamps are ordered across your printed album pages.",
+  "../images/fig2_7y_pdf_sort_order.png",
+  img_width: 46%,
+  [
+    - *Flexible Page Sorting:* Sort your album pages by *Year then issue date in series then catalog number* (default), *Catalog number*, *Year then catalog number*, *Series then catalog number*, *Series then issue date then catalog number*, *DB row id*, or *Colnect ID*.
+    - *Collector Tip:* Keep these sort options in mind when entering or editing stamp dates, series names, and catalog numbers so your collection always prints in the exact order you want.
+    - *Smart Year Range & Automatic Memory:* New countries default to a 2-year spread from the current year (or leave both blank to print all years), and Stamp Album Generator 2 automatically remembers the last year range you used. Picking the *same start and end year* (e.g. `1970`–`1970`) prints a clean single year (`1970`) at the top of the page by default, while a span (e.g. `1960`–`1965`) prints the year group (`1960–1965`)—both customizable in Section 2.3.2.1 (*Configuration*).
+  ],
+)
+
+#config_row(
+  "Country Filters: Emission & Format",
+  "Figure 2.7z: Dynamic Emission and Format multi-select filters populated directly from your country database.",
+  "../images/fig2_7z_emission_format_filters.png",
+  img_width: 46%,
+  [
+    - *Built Dynamically From Your Database:* Every choice listed under *Emission* (such as *Commemorative*, *Definitive*, *Semi-Postal*) and *Format* (such as *Booklet*, *Se-tenant*, *Souvenir Sheet*, *Stamp*) comes straight from the values present in this country's SQLite database.
+    - *Colnect + Your Own Custom Categories:* Most values arrive automatically when you link Colnect records (see Section 2.4), but you are never limited to imported values—add any custom Emission or Format label to a stamp's details, click *Refresh filter choices*, and your new category appears right here.
+    - *Select One, Several, or All:* Tick any combination you want—for example, checking only *Definitive* prints an album containing strictly definitive stamps, or checking *Booklet* + *Souvenir Sheet* prints a dedicated specialty album. (Emission/Format filters apply to *Generate PDF Now*; *Generate & Close* uses the year range without these filters.)
+  ],
+)
+
+#pagebreak()
 == 2.4 Side-by-Side Stamp Matching
 
 #ui_box(
@@ -772,18 +814,9 @@ If you find the item in the candidate list on the right, simply click the *Add C
 
 == 2.8 Generating Your PDF Album Pages ("Generate PDF Now")
 
-At the bottom of the Review screen, you have full control over generating your album:
+Your complete *Album & PDF Generation* controls—including *Generate PDF Now*, *Preview Last PDF*, *Convert to `.stampalbum`*, *Action Log*, *Stamp Sort Order*, *Year Range*, *Emission & Format* multi-select filters, automatic background backups, and *Always open PDF after generation*—are walked through in full visual detail in *Section 2.3.3 (Album & PDF Generation)* (Figures 2.7x through 2.7z).
 
-#ui_box(
-  "Figure 2.12: Generating Your Custom PDF Album Pages",
-  "Figure 2.12: Filter options (Commemoratives, Definitives) and the one-click 'Generate PDF Now' button.",
-)
-
-- *Filter by Issue Type:* Want to make an album page containing *only Commemoratives* or *only Air Mails*? Just pick from the *Emission* dropdown.
-- *Filter by Format:* Want a separate page for *Souvenir Sheets* or *Blocks of Four*? Use the *Format* filter.
-- *Click \"Generate PDF Now\":* Your vector PDF is rendered directly by the built-in *Native PDF* engine in milliseconds—producing both `.stampalbum` and `.pdf` files—and opens automatically on your screen, ready to admire or print!
-- *Convert to `.stampalbum` (One-Click Upgrade):* Have an existing AlbumEasy `.txt` layout? Click *Convert to .stampalbum* to upgrade it to `STAMPALBUM 1` format with lossless `# [LEGACY_INFO]` comment preservation and instant dry-run validation.
-- *Import External `.txt` or `.stampalbum` Albums:* From the startup dashboard, the *Import & edit external albums* panel accepts both legacy AlbumEasy `.txt` files and modern `.stampalbum` files, allowing you to inspect, edit individual pages, and render fresh PDFs without altering your original folder.
+- *Import External `.txt` or `.stampalbum` Albums:* From the startup dashboard, the *Import & edit external albums* panel also accepts both legacy AlbumEasy `.txt` files and modern `.stampalbum` files, allowing you to inspect, edit individual pages, and render fresh PDFs without altering your original folder.
 
 == 2.9 Changing Application Settings Right in the Browser
 
