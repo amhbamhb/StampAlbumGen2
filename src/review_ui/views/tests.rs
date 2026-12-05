@@ -287,3 +287,33 @@ fn compare_html_destructive_deletes_use_red_warning_modal() {
     assert!(html.contains(r#"class="cfgDangerBtn cfgHidden""#));
     assert!(html.contains(".cfgDestructiveDialog"));
 }
+
+#[test]
+fn config_editor_groups_colnect_fields_high_with_distinct_colors() {
+    let html = render_html(&minimal_payload());
+    let colnect_pos = html
+        .find("id: \"colnect_fields\"")
+        .expect("colnect_fields group present");
+    let page_borders_pos = html
+        .find("id: \"page_borders\"")
+        .expect("page_borders group present");
+    assert!(
+        colnect_pos < page_borders_pos,
+        "Colnect & Stamp Fields group should appear near the top before Page & Borders"
+    );
+    for group_id in [
+        "colnect_fields",
+        "page_borders",
+        "title_header",
+        "footer",
+        "stamps_layout",
+        "cover_templates",
+        "sources_app",
+        "additional",
+    ] {
+        assert!(
+            html.contains(&format!("data-group-id=\"{}\"", group_id)),
+            "expected distinct color CSS for config editor group {group_id}"
+        );
+    }
+}

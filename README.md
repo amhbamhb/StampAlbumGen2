@@ -8,12 +8,13 @@
 This application generates ready-to-print vector PDF stamp album pages (`.stampalbum` and AlbumEasy-compatible `.txt` files) from stamp data sources and maintains a local SQLite database for each country or theme.
 
 > [!IMPORTANT]
-> ### 🎉 Major Release — v1.16.0: Built-In Native PDF Engine Is Now Default!
+> ### 🎉 Major Release — v1.16.0: Built-In Native PDF Engine Is Now Active & Default!
 > **Stamp Album Generator 2** now generates publication-grade vector PDF stamp albums directly out of the box—**no separate AlbumEasy installation is required!**
-> - **Built-In Native PDF (Default):** Click **Generate PDF Now** in the Review UI (or run from the CLI) and your crisp, millimeter-accurate vector PDF is rendered directly by the built-in Rust engine using the modern **`.stampalbum`** format (while continuing to save `.txt` backups for full backwards compatibility).
-> - **Per-Stamp Visual Styling & Live Mini-Preview:** Customize individual stamps—or an entire series—with custom frame colors, border styles (solid, dashed, dotted, corner accents), inner borders, background tints, image padding, grayscale, and top/bottom/side labels directly from the Review UI's **Stamp Style…** modal, safely persisted in SQLite with automatic timestamped backups and opt-in database upgrades.
-> - **One-Click `.stampalbum` Conversion & Validation:** Upgrade existing `.txt` album files to `STAMPALBUM 1` format with lossless comment tagging and dry-run validation.
-> - **Streamlined Review Workspace:** Collapsible session panels (remembered across sessions), 1-to-1 aligned Left/Right stamp comparison tables with full metadata (including Themes, Issued On, and catalog codes), optional synchronized scrolling, and support for importing both external `.txt` and `.stampalbum` albums.
+> - **Built-In Native PDF (Default):** Click **Generate PDF Now** in the Review UI (or run from the CLI) and your crisp, millimeter-accurate vector PDF is rendered directly by the built-in Rust engine using the modern **`.stampalbum`** format (while continuing to save compatible `.txt` backups automatically).
+> - **Per-Stamp Visual Styling & Live Mini-Preview (`Stamp Style…`):** Customize individual stamps—or an entire series in one click—with custom frame colors, border styles (solid, dashed, dotted, dot-dash, corner accents, or borderless), inner borders, background tints, image padding, grayscale, auto-wrapping top/bottom/side labels, and smart **Dedicated Showcase Rows**, safely persisted in SQLite.
+> - **One-Click Database Backups & Restore:** Create verified SQLite snapshots in `db_backups/`, browse them anytime, or restore with an automatic pre-restore safety backup—plus automatic backup and auto-restore protection before any database upgrade.
+> - **Upgraded Review Workspace & Color-Coded Config Editor:** Collapsible session panels, row-aligned Left/Right comparison tables with optional **Sync Scroll**, dynamic **Emission & Format** PDF filters, distinct color schemes per Config Editor group with **Colnect & Stamp Fields** right near the top, clear red warning dialogs on all delete actions, and a freshly illustrated **59-page Help Manual PDF**.
+> - **One-Click `.stampalbum` Conversion & External Album Support:** Upgrade existing `.txt` albums to `STAMPALBUM 1` with lossless comment preservation, or import and edit both `.txt` and `.stampalbum` external albums.
 > - **Optional Legacy AlbumEasy CLI:** Collectors who prefer the classic AlbumEasy renderer can switch `runtime.pdf_renderer = "albumeasy"` anytime in **Edit Config**.
 
 > [!TIP]

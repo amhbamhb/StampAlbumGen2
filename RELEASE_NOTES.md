@@ -1,31 +1,30 @@
-## Unreleased
+# Stamp Album Generator v1.16.0 Release Notes
 
 ## 🌟 What's New for Stamp Collectors
 
-### Built-In Native PDF Engine Is Now the Default Renderer (`.stampalbum`)
+### 🎉 Built-In Native PDF Engine Is Now Active & Default (`.stampalbum`)
 
-Stamp Album Generator 2 now renders ready-to-print vector PDF album pages directly out of the box—**no external AlbumEasy installation is required**:
+**Stamp Album Generator 2 v1.16.0** is a milestone release: our built-in vector **Native PDF** engine is now active by default right out of the box—**no separate AlbumEasy installation is required!**
 
-- **Zero-Setup PDF Generation:** Native PDF (`runtime.pdf_renderer = "native_pdf"`) is now the default renderer for new and existing collections. Every album generation produces both a modern `.stampalbum` (`STAMPALBUM 1`) layout file and a crisp vector PDF, while continuing to back up your `.txt` files.
-- **Per-Stamp Styling with Live Mini-Preview (`Stamp Style…`):** Customize any individual stamp—or apply your styling to an entire series in one click—directly from the Review UI. Adjust outer and inner frame styles (solid, dashed, dotted, dot-dash, corner accents, or borderless), hex or named colors, background tints, image fit/grayscale/padding, and top/bottom/left/right specimen labels with an instant live preview.
-- **Safe, Opt-In Database Upgrades with Automatic Backup:** Per-stamp styles are stored safely inside your country's SQLite database (`native_style_json`). Before adding the column to an existing database, the app explains the optional change in plain English, creates a timestamped backup automatically, and rolls back safely if anything goes wrong.
-- **One-Click `.stampalbum` Converter & Validator:** Convert existing `.txt` albums to `.stampalbum` directly from the Review UI with lossless comment preservation (`# [LEGACY_INFO]`), per-album `config.toml` awareness, and dry-run validation.
-- **Header & Footer Coexistence on One Line:** Default Native PDF header and footer positions (`L` date, `C` title/text, `R` page number) work cleanly together on a single line without overlapping.
-- **Cleaner, Faster Review Workspace:**
-  - Collapsible top panels (**Session Setup & Data Sources**, **Album & PDF Generation**, and **Current Review Session Options**) remember your open/closed state across sessions.
-  - Renamed *StampWorld Pull* to **Stamp Page Import** and cleaned up redundant URL clutter.
-  - Rebuilt the Left (Base Stamp) and Right (Colnect Candidate) panels with matching heights, 1-to-1 aligned detail tables (now including **Themes**, **Issued On**, **Ord Current Catalog**, **Country**, **Stamp Type**, **Denomination**, **StampWorld Color**, **Stamps Issued**, and **Currency**), and an optional **Sync scroll** toggle so scrolling stays right where you put it.
-  - Fixed a `UNIQUE constraint failed: stamps.uniq_key` error when linking Colnect candidates to base rows by using collision-free UUID keys.
-- **External Album Importer Supports `.stampalbum`:** Import, inspect, edit, reflow, and export both legacy AlbumEasy `.txt` and modern Native `.stampalbum` external albums, now including support for `STAMP_ADD_BLANK`, `STAMP_ADD_BLANK_IMG`, `ALBUM_PAGES_NUMBER`, `ALBUM_STAMP_IMG_SETTING`, and automatic wrapping of long `PAGE_TEXT*` lines.
-- **Legacy AlbumEasy CLI Still Supported:** If you ever want to render with an external AlbumEasy binary, simply set `runtime.pdf_renderer = "albumeasy"` in **Edit Config**.
+- **Ready-to-Print Vector PDFs Out of the Box:** Click **Generate PDF Now** in the Review UI (or run from the CLI) and Stamp Album Generator 2 creates both a modern `.stampalbum` (`STAMPALBUM 1`) layout file and a crisp, millimeter-accurate vector PDF directly—while still saving compatible `.txt` backups automatically.
+- **Per-Stamp Visual Styling with Live Mini-Preview (`Stamp Style…`):** Make special issues, die varieties, or key high-value stamps stand out—or apply your custom design to an **entire series** in one click! Customize outer/inner borders (solid, dashed, dotted, dot-dash, corner accents, or borderless), pastel or custom colors with a visual color picker, box size adjustments, grayscale mode, image padding (with live safety guards), and Above/Below/Left/Right specimen labels with automatic wrapping and smart **Dedicated Showcase Rows** so longer notes never overflow page margins.
+- **One-Click Database Backups, Verification & Restore:** Protect hours of stamp matching with the new **Database Backups** card in the Review UI. Take verified one-click snapshots into `db_backups/`, open the folder anytime, or restore an earlier snapshot (with an automatic pre-restore safety backup). Whenever a new release adds optional database features, an automatic backup and auto-restore safety net protects your data before anything changes.
+- **Upgraded Side-by-Side Review Workspace:**
+  - Collapsible top panels (**Session Setup & Data Sources**, **Album & PDF Generation**, and **Current Review Session Options**) remember your open/closed state between sessions.
+  - Matching Left (Base Stamp) and Right (Colnect Candidate) panels with row-by-row aligned metadata, optional **Sync Scroll** / **Scroll Top**, dynamic **Emission & Format** PDF filters, and unmistakable crimson-red warning dialogs on all delete actions.
+  - Renamed *StampWorld Pull* to **Stamp Page Import** (PDF/HTML work-in-progress) and added a cleaner **Country Review** header.
+- **Color-Coded Config Editor & Easier Colnect Fields:** Every Config Editor section group now has its own distinct color scheme for effortless scanning, **Colnect & Stamp Fields** has been moved right near the top below *Startup Quick Settings*, and all 350+ settings feature warm, collector-friendly plain-English help.
+- **One-Click `.stampalbum` Converter & External Album Importer:** Convert existing AlbumEasy `.txt` albums to `.stampalbum` with lossless comments, or import, inspect, edit, and render external `.txt` and `.stampalbum` files right from the dashboard.
+- **59-Page Illustrated User Help Manual (Auto-Updated):** Your local `StampAlbumGenerator2HelpManual.pdf` now includes complete, screenshot-by-screenshot walkthroughs of the entire Review UI, Config Editor, Database Backups, PDF Generation, Side-by-Side Matching, and `Stamp Style…`—and updates automatically when you upgrade!
+- **Classic AlbumEasy Still Supported:** Prefer the external AlbumEasy binary? You can switch `runtime.pdf_renderer = "albumeasy"` anytime in **Edit Config**.
 
-### Technical Highlights
+### Technical Details
 
-- Promoted `PdfRenderer::NativePdf` to the default renderer across CLI, Review UI, External Album importer, and config templates (`config_template.toml` / `config_full_example.toml`) with collector-friendly inline comments for every `[native_pdf.*]` setting.
-- Added full `.stampalbum` (`STAMPALBUM 1` + `NATIVE_*`) parsing, validation, reflow, per-album `config.toml` override, and round-trip export in `external_album`.
-- Added Native PDF parity for `STAMP_ADD_BLANK`, `STAMP_ADD_BLANK_IMG`, `ALBUM_PAGES_NUMBER` (including `TL`/`TR`/`TC` header routing and `BL`/`BR`/`BC` footer routing), `ALBUM_STAMP_IMG_SETTING`, and automatic multi-line wrapping for long `PAGE_TEXT` / `PAGE_TEXT_CENTRE` / `PAGE_TEXT_RIGHT` lines.
-- Hardened `.stampalbum` conversion fallback so a failed conversion logs clearly and renders the fresh `.txt` instead of any stale `.stampalbum` on disk.
-
+- Promoted `PdfRenderer::NativePdf` to the default renderer across CLI, Review UI, External Album importer, and config templates (`config_template.toml` / `config_full_example.toml`).
+- Added per-stamp `stamps.native_style_json` SQLite storage with opt-in DB schema upgrade, live preview endpoint, auto-assembled single-stamp showcase rows, and label auto-wrapping/clamping.
+- Added manual SQLite backup (`VACUUM INTO` / integrity check), restore with pre-restore safety backup, and `db_backups/` management APIs.
+- Added `.stampalbum` (`STAMPALBUM 1` + `NATIVE_*`) parsing, validation, reflow, per-album `config.toml` awareness, and legacy command parity (`STAMP_ADD_BLANK`, `STAMP_ADD_BLANK_IMG`, `ALBUM_PAGES_NUMBER`, `ALBUM_STAMP_IMG_SETTING`, auto-wrapped `PAGE_TEXT*`).
+- Hardened `uniq_key` collision safety with UUID suffixes, repaired `confirmDestructiveActionCompare` cancel wiring, and standardized crimson-red warning dialogs across all destructive Review UI delete/clear actions.
 ---
 
 # Stamp Album Generator v1.15.13 Release Notes

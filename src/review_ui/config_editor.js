@@ -80,6 +80,18 @@ function configEditorDeleteAlbumBtn() {
 
 const NATIVE_PDF_SECTION_GROUPS = [
   {
+    id: "colnect_fields",
+    title: "Colnect & Stamp Fields",
+    subtitle:
+      "Choose which Colnect details print beneath stamps, caption formatting, and matching options",
+    sections: [
+      "colnect.fields",
+      "colnect.fields.layout",
+      "colnect.fields.runtime",
+      "colnect",
+    ],
+  },
+  {
     id: "page_borders",
     title: "Page & Borders",
     subtitle:
@@ -146,14 +158,10 @@ const NATIVE_PDF_SECTION_GROUPS = [
     id: "sources_app",
     title: "Data Sources & Application",
     subtitle:
-      "Colnect, StampWorld, Review UI, runtime, diagnostics, and updates",
+      "StampWorld, data sources, Review UI, runtime, diagnostics, and updates",
     sections: [
       "data_sources",
       "stampworld",
-      "colnect",
-      "colnect.fields",
-      "colnect.fields.layout",
-      "colnect.fields.runtime",
       "review_ui",
       "runtime",
       "diagnostics",
