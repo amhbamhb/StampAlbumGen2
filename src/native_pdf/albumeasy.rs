@@ -998,6 +998,7 @@ fn supported(name: &str) -> bool {
             | "STAMP_FOOTER_TXT_PAD"
             | "NATIVE_STAMP_FOOTER_TEXT_PAD"
             | "NATIVE_STAMP_IMAGE_POLICY"
+            | "NATIVE_STAMP_IMAGE_ROTATE"
             | "NATIVE_STAMP_IMAGE_LABEL"
             | "NATIVE_STAMP_IMAGE_SIDE_LABEL"
             | "TEXT_LINE_LEADING"
@@ -2089,11 +2090,22 @@ fn flush_with_gap(
             } else {
                 (0.0, 0.0)
             };
+            let mut img_options = item.options;
+            if img_options.rotation_fill_rgb.is_none() {
+                img_options.rotation_fill_rgb = item.background.map(|c| {
+                    let [r, g, b] = c.rgb();
+                    [
+                        (r * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (g * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (b * 255.0).round().clamp(0.0, 255.0) as u8,
+                    ]
+                });
+            }
             page.images.push(StampImageSettings {
                 image_path,
                 box_bounds: image_bounds,
                 image_scale_pt_per_pixel: 1.0,
-                options: item.options,
+                options: img_options,
                 image_padding_horizontal_mm: extra_pad_h,
                 image_padding_vertical_mm: extra_pad_v,
                 text_gap_mm: 0.0,
@@ -2723,6 +2735,8 @@ fn build_pages_with_config(
         aspect_ratio: ImageAspectRatio::Fit,
         grayscale: false,
         visible: true,
+        rotation_deg: 0.0,
+        rotation_fill_rgb: None,
     };
     let mut frame = true;
     let mut background = None;
@@ -3446,7 +3460,18 @@ fn build_pages_with_config(
                         aspect_ratio,
                         grayscale,
                         visible,
+                        rotation_deg: options.rotation_deg,
+                        rotation_fill_rgb: options.rotation_fill_rgb,
                     };
+                }
+                "NATIVE_STAMP_IMAGE_ROTATE" => {
+                    count(c, 1, 1)?;
+                    let deg = n(c, 0)?;
+                    if !deg.is_finite() {
+                        return Err("NATIVE_STAMP_IMAGE_ROTATE angle must be finite".into());
+                    }
+                    options.rotation_deg =
+                        super::stamp_style::normalize_rotation_deg(deg).unwrap_or(0.0);
                 }
                 "NATIVE_STAMP_IMAGE_LABEL" => {
                     count(c, 5, 5)?;

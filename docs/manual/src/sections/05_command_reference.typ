@@ -113,6 +113,7 @@ The following table summarizes the most commonly used commands across the layout
   [`NATIVE_STAMP_FRAME`], [`(width colour radius)`], [Customizes stamp border stroke width, color, and rounded corners.],
   [`NATIVE_STAMP_INNER_FRAME`], [`(width colour gap)`], [Adds a recessed secondary inner accent line inside the stamp box.],
   [`NATIVE_STAMP_IMAGE_POLICY`], [`(unit pad_x pad_y fit aspect col show)`], [Controls specimen stamp image scaling, padding, and grayscale conversion.],
+  [`NATIVE_STAMP_IMAGE_ROTATE`], [`(degrees)`], [Rotates a stamp specimen image non-destructively clockwise (exact lossless `90°`/`180°`/`270°` or smooth `45°`/custom angles) without modifying the source image file.],
   [`IMAGE_SCALE`], [`(factor)`], [Scales ornament graphics (e.g. `0.12` or `0.24` for 300/600 DPI scans at 72 DPI layout).],
   [`IMAGE_CORNER`], [`("filename.png")`], [Corner ornament PNG placed at the top-left; automatically rotated and mirrored for all 4 corners.],
   [`IMAGE_CORNER_PAD`], [`(dx dy)`], [Horizontal and vertical offsets in mm from corner margin intersections.],

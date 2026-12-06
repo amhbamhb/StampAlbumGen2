@@ -933,3 +933,72 @@ fn overflow_page_before_subsequent_native_page_start_succeeds_and_updates_page_t
     assert!(pdf_out.exists());
     Ok(())
 }
+
+#[test]
+fn native_stamp_image_rotate_applies_per_stamp_survives_image_policy_and_restores_cleanly()
+-> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let images_dir = temp.path().join("images");
+    std::fs::create_dir_all(&images_dir).map_err(|e| e.to_string())?;
+    image::RgbImage::from_pixel(120, 40, image::Rgb([30, 90, 160]))
+        .save(images_dir.join("sheet.png"))
+        .map_err(|e| e.to_string())?;
+
+    let source = concat!(
+        "STAMPALBUM 1\n",
+        "NATIVE_PAGE_SIZE (215.9 279.4)\n",
+        "NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)\n",
+        "NATIVE_PAGE_BORDER (0.5 0.1 0.0 1.0)\n",
+        "NATIVE_PAGE_SPACING (4.0 4.0)\n",
+        "NATIVE_PAGE_START\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_BACKGROUND (black)\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (90)\n",
+        "NATIVE_STAMP_IMAGE_POLICY (INHERIT INHERIT INHERIT INHERIT INHERIT GRAYSCALE INHERIT)\n",
+        "STAMP_ADD_IMG (20.0 50.0 \"images/sheet.png\" \"10c\" \"Rotated 90\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_BACKGROUND (ivory)\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (45)\n",
+        "STAMP_ADD_IMG (50.0 50.0 \"images/sheet.png\" \"20c\" \"Rotated 45\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        "STAMP_ADD_IMG (50.0 20.0 \"images/sheet.png\" \"30c\" \"Restored 0\" \"\")\n",
+    );
+
+    let (_settings, pages) = build_pages_with_config(source, temp.path(), None)?;
+    assert_eq!(pages.len(), 1);
+    let page = &pages[0];
+    assert_eq!(page.images.len(), 3);
+
+    // Stamp 1: 90° rotation survived NATIVE_STAMP_IMAGE_POLICY and picked up black background fill
+    assert!((page.images[0].options.rotation_deg - 90.0).abs() < 1e-6);
+    assert!(page.images[0].options.grayscale);
+    assert_eq!(page.images[0].options.rotation_fill_rgb, Some([0, 0, 0]));
+    let prep0 = page.images[0].prepare(&page.layout)?;
+    let img0 = prep0.image.as_ref().ok_or("expected rotated 90 image")?;
+    assert_eq!((img0.width(), img0.height()), (40, 120));
+
+    // Stamp 2: 45° rotation with ivory background fill
+    assert!((page.images[1].options.rotation_deg - 45.0).abs() < 1e-6);
+    assert!(!page.images[1].options.grayscale);
+    assert_eq!(
+        page.images[1].options.rotation_fill_rgb,
+        Some([255, 255, 240])
+    );
+    let prep1 = page.images[1].prepare(&page.layout)?;
+    let img1 = prep1.image.as_ref().ok_or("expected rotated 45 image")?;
+    assert_eq!(img1.width(), img1.height());
+
+    // Stamp 3: restored cleanly to 0° landscape
+    assert!((page.images[2].options.rotation_deg - 0.0).abs() < 1e-6);
+    let prep2 = page.images[2].prepare(&page.layout)?;
+    let img2 = prep2.image.as_ref().ok_or("expected restored 0 image")?;
+    assert_eq!((img2.width(), img2.height()), (120, 40));
+
+    let pdf_out = temp.path().join("rotated_stamps.pdf");
+    let count = render(source, temp.path(), &pdf_out)?;
+    assert_eq!(count, 1);
+    assert!(pdf_out.exists());
+    Ok(())
+}

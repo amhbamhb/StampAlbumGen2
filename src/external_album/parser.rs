@@ -96,6 +96,7 @@ pub(super) fn validate(command: &LayoutCommand) -> Result<()> {
             | "NATIVE_STAMP_INNER_BORDER_STYLE"
             | "NATIVE_STAMP_BACKGROUND"
             | "NATIVE_STAMP_IMAGE_POLICY"
+            | "NATIVE_STAMP_IMAGE_ROTATE"
             | "NATIVE_STAMP_IMAGE_LABEL"
             | "NATIVE_STAMP_IMAGE_SIDE_LABEL"
             | "NATIVE_PAGES_BORDER_COLOUR"

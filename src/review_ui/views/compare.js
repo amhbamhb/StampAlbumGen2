@@ -4608,7 +4608,53 @@ function defaultStampNativeStyle() {
         heading_padding_mm: null,
         footer_text_align: '',
         footer_text_pad_mm: null,
+        image_rotation_deg: null,
+        rotation_adjust_dimensions: true,
     };
+}
+
+function normalizeStampRotationDeg(deg) {
+    if (deg === null || deg === undefined || deg === '') return null;
+    const n = Number(deg);
+    if (!Number.isFinite(n)) return null;
+    let d = ((n % 360) + 360) % 360;
+    if (d < 0.01 || Math.abs(360 - d) < 0.01) return null;
+    if (Math.abs(d - 90) < 0.01) return 90;
+    if (Math.abs(d - 180) < 0.01) return 180;
+    if (Math.abs(d - 270) < 0.01) return 270;
+    return Math.round(d * 100) / 100;
+}
+
+function formatStampRotationDeg(deg) {
+    const d = normalizeStampRotationDeg(deg);
+    if (d === null) return '0°';
+    const text = Math.abs(d - Math.round(d)) < 1e-6 ? String(Math.round(d)) : String(d);
+    return `${text}°`;
+}
+
+function rotatedStampDimsMm(w, h, deg, adjustDims) {
+    const d = normalizeStampRotationDeg(deg);
+    if (d === null || !adjustDims) return { w, h, changed: false };
+    if (Math.abs(d - 180) < 1e-6) return { w, h, changed: false };
+    if (Math.abs(d - 90) < 1e-6 || Math.abs(d - 270) < 1e-6) {
+        return { w: h, h: w, changed: Math.abs(w - h) > 0.05 };
+    }
+    const rad = d * Math.PI / 180;
+    const c = Math.abs(Math.cos(rad));
+    const s = Math.abs(Math.sin(rad));
+    return { w: w * c + h * s, h: w * s + h * c, changed: true };
+}
+
+function setStampStyleRotation(deg) {
+    const input = document.getElementById('ssImageRotationDeg');
+    const norm = normalizeStampRotationDeg(deg);
+    if (input) input.value = norm === null ? '' : String(norm);
+    onStampStyleFieldInput();
+}
+
+function rotateStampStyleBy(deltaDeg) {
+    const cur = normalizeStampRotationDeg(parseOptNumInput('ssImageRotationDeg')) || 0;
+    setStampStyleRotation(cur + deltaDeg);
 }
 
 function parseStampNativeStyle(raw) {
@@ -4679,6 +4725,11 @@ function summarizeStampStylePills(style) {
     if (String(s.footer_text_align || '').trim()) pills.push({ text: `Caption: ${s.footer_text_align}` });
     if (s.footer_text_pad_mm !== null && s.footer_text_pad_mm !== undefined && s.footer_text_pad_mm !== '') {
         pills.push({ text: `Caption Pad: ${s.footer_text_pad_mm}mm` });
+    }
+    const rotDeg = normalizeStampRotationDeg(s.image_rotation_deg);
+    if (rotDeg !== null) {
+        const keepNote = s.rotation_adjust_dimensions === false ? ' (keep size)' : '';
+        pills.push({ text: `Rotate: ${formatStampRotationDeg(rotDeg)}${keepNote}` });
     }
     return pills;
 }
@@ -4810,6 +4861,8 @@ function readStampStyleForm() {
         heading_padding_mm: parseOptNumInput('ssHeadingPadding'),
         footer_text_align: val('ssFooterTextAlign'),
         footer_text_pad_mm: parseOptNumInput('ssFooterTextPad'),
+        image_rotation_deg: normalizeStampRotationDeg(parseOptNumInput('ssImageRotationDeg')),
+        rotation_adjust_dimensions: checked('ssRotationAdjustDims'),
     };
 }
 
@@ -4873,6 +4926,9 @@ function populateStampStyleForm(style) {
     setVal('ssHeadingPadding', s.heading_padding_mm);
     setVal('ssFooterTextAlign', normFooterAlign(s.footer_text_align));
     setVal('ssFooterTextPad', s.footer_text_pad_mm);
+    const normRot = normalizeStampRotationDeg(s.image_rotation_deg);
+    setVal('ssImageRotationDeg', normRot === null ? '' : normRot);
+    setChk('ssRotationAdjustDims', s.rotation_adjust_dimensions !== false);
 
     syncColorPickerFromText('ssBackgroundColor', 'ssBackgroundColorPicker');
     syncColorPickerFromText('ssBorderColor', 'ssBorderColorPicker');
@@ -4944,8 +5000,21 @@ function updateStampStylePreview() {
         }
         const adj = Number(s.box_size_adjust_mm || 0);
         box.classList.toggle('is-auto-expanded', !!s.feature_box_auto_expand);
-        const boxW = Math.max(92, Math.min(184, 132 + adj * 4));
-        const boxH = Math.max(104, Math.min(196, 148 + adj * 4));
+        const pv = stampStylePreviewData;
+        const rawEstW = pv ? Number(pv.est_width_mm || 36) : 36;
+        const rawEstH = pv ? Number(pv.est_height_mm || 40) : 40;
+        const rotEst = rotatedStampDimsMm(rawEstW, rawEstH, s.image_rotation_deg, s.rotation_adjust_dimensions !== false);
+        const aspect = (rotEst.w > 0 && rotEst.h > 0) ? (rotEst.w / rotEst.h) : (132 / 148);
+        const maxSide = Math.max(110, Math.min(196, 152 + adj * 2));
+        let boxW;
+        let boxH;
+        if (aspect >= 1) {
+            boxW = Math.max(96, Math.min(204, maxSide * 1.15));
+            boxH = Math.max(66, Math.min(188, boxW / aspect));
+        } else {
+            boxH = Math.max(104, Math.min(204, maxSide * 1.12));
+            boxW = Math.max(66, Math.min(188, boxH * aspect));
+        }
         box.style.width = `${boxW.toFixed(0)}px`;
         box.style.height = `${boxH.toFixed(0)}px`;
         const padH = s.padding_h != null ? Number(s.padding_h) : 2.0;
@@ -4976,15 +5045,77 @@ function updateStampStylePreview() {
         }
     }
 
+    const rotDeg = normalizeStampRotationDeg(s.image_rotation_deg) || 0;
+    const quickBadge = document.getElementById('ssQuickRotateReadout');
+    if (quickBadge) quickBadge.textContent = formatStampRotationDeg(rotDeg);
+    const rotReadout = document.getElementById('ssRotationDimsReadout');
+    if (rotReadout) {
+        const pv = stampStylePreviewData;
+        const baseEstW = pv ? Number(pv.est_width_mm || 36) : 36;
+        const baseEstH = pv ? Number(pv.est_height_mm || 25) : 25;
+        if (rotDeg === 0) {
+            rotReadout.textContent = `Current unrotated stamp size: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm.`;
+        } else {
+            const rd = rotatedStampDimsMm(baseEstW, baseEstH, rotDeg, s.rotation_adjust_dimensions !== false);
+            if (s.rotation_adjust_dimensions === false) {
+                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — keeping original ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm box dimensions.`;
+            } else if (Math.abs(rotDeg - 90) < 1e-6 || Math.abs(rotDeg - 270) < 1e-6) {
+                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — box dimensions swapped: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm → ${rd.w.toFixed(1)} × ${rd.h.toFixed(1)} mm.`;
+            } else if (Math.abs(rotDeg - 180) < 1e-6) {
+                rotReadout.textContent = `Rotated 180° — box dimensions remain ${rd.w.toFixed(1)} × ${rd.h.toFixed(1)} mm.`;
+            } else {
+                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — bounding box updated: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm → ${rd.w.toFixed(1)} × ${rd.h.toFixed(1)} mm.`;
+            }
+        }
+    }
+
+    const imgWrap = document.getElementById('stampStylePrevImgWrap');
     const showImage = !s.hide_image && b(stampStyleCurrentImageSrc);
     if (img && noImg) {
         if (showImage) {
-            img.src = stampStyleCurrentImageSrc;
+            if (img.getAttribute('data-src') !== stampStyleCurrentImageSrc) {
+                img.setAttribute('data-src', stampStyleCurrentImageSrc);
+                img.src = stampStyleCurrentImageSrc;
+            }
+            if (imgWrap) imgWrap.style.display = 'flex';
             img.style.display = 'block';
             img.style.filter = s.grayscale === true ? 'grayscale(100%)' : 'none';
             img.style.objectFit = s.aspect_ratio === 'FIT' ? 'fill' : 'contain';
+            if (rotDeg === 0) {
+                img.style.transform = '';
+                img.style.width = '';
+                img.style.height = '';
+                img.style.maxWidth = '';
+                img.style.maxHeight = '';
+                if (imgWrap) imgWrap.style.minHeight = '';
+            } else {
+                const nw = (img.naturalWidth > 0) ? img.naturalWidth : (stampStylePreviewData?.est_width_mm || 100);
+                const nh = (img.naturalHeight > 0) ? img.naturalHeight : (stampStylePreviewData?.est_height_mm || 100);
+                const isAutoExp = !!s.feature_box_auto_expand;
+                const availW = isAutoExp
+                    ? 112
+                    : Math.max(36, (imgWrap && imgWrap.clientWidth > 16) ? imgWrap.clientWidth - 4 : (box ? box.clientWidth - 16 : 110));
+                const availH = isAutoExp
+                    ? 84
+                    : Math.max(36, (imgWrap && imgWrap.clientHeight > 16) ? imgWrap.clientHeight - 4 : (box ? box.clientHeight - 16 : 110));
+                const rad = rotDeg * Math.PI / 180;
+                const c = Math.abs(Math.cos(rad));
+                const sn = Math.abs(Math.sin(rad));
+                const rw = nw * c + nh * sn;
+                const rh = nw * sn + nh * c;
+                const scale = (rw > 0 && rh > 0) ? Math.min(availW / rw, availH / rh) : 1;
+                img.style.maxWidth = 'none';
+                img.style.maxHeight = 'none';
+                img.style.width = `${Math.max(12, nw * scale).toFixed(1)}px`;
+                img.style.height = `${Math.max(12, nh * scale).toFixed(1)}px`;
+                img.style.transform = `rotate(${rotDeg}deg)`;
+                if (imgWrap) {
+                    imgWrap.style.minHeight = isAutoExp ? `${Math.max(24, Math.ceil(rh * scale) + 6)}px` : '';
+                }
+            }
             noImg.style.display = 'none';
         } else {
+            if (imgWrap) imgWrap.style.display = 'none';
             img.style.display = 'none';
             noImg.style.display = 'block';
             noImg.textContent = s.hide_image ? 'Hidden (Blank Mount Box)' : 'No Image Available';
@@ -5123,10 +5254,17 @@ function updateStampStyleFitIndicator(s) {
     if (!el) return;
     const pv = stampStylePreviewData;
     const adj = Number(s.box_size_adjust_mm || 0);
-    const baseW = pv ? Number(pv.base_box_width_mm || 38) : 38;
-    const baseH = pv ? Number(pv.base_box_height_mm || 28) : 28;
-    const estW = pv ? Number(pv.est_width_mm || 36) : 36;
-    const estH = pv ? Number(pv.est_height_mm || 25) : 25;
+    const rawBaseW = pv ? Number(pv.base_box_width_mm || 38) : 38;
+    const rawBaseH = pv ? Number(pv.base_box_height_mm || 28) : 28;
+    const rawEstW = pv ? Number(pv.est_width_mm || 36) : 36;
+    const rawEstH = pv ? Number(pv.est_height_mm || 25) : 25;
+    const extraW = rawBaseW - rawEstW;
+    const extraH = rawBaseH - rawEstH;
+    const rotEst = rotatedStampDimsMm(rawEstW, rawEstH, s.image_rotation_deg, s.rotation_adjust_dimensions !== false);
+    const estW = rotEst.w;
+    const estH = rotEst.h;
+    const baseW = estW + extraW;
+    const baseH = estH + extraH;
     const pageW = pv ? Number(pv.usable_page_width_mm || 185.9) : 185.9;
     const pageH = pv ? Number(pv.usable_page_height_mm || 249.4) : 249.4;
     const boxW = Math.max(10, baseW + adj);

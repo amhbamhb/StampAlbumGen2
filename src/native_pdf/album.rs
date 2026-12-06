@@ -787,7 +787,22 @@ impl NativeAlbum {
                         aspect_ratio,
                         grayscale,
                         visible,
+                        rotation_deg: image_options.rotation_deg,
+                        rotation_fill_rgb: image_options.rotation_fill_rgb,
                     };
+                }
+                "NATIVE_STAMP_IMAGE_ROTATE" => {
+                    if args.len() != 1 {
+                        return Err(fail(format!(
+                            "{name} requires one numeric rotation angle in degrees"
+                        )));
+                    }
+                    let deg = number(&args[0], &name, 1).map_err(&fail)?;
+                    if !deg.is_finite() {
+                        return Err(fail(format!("{name} angle must be finite")));
+                    }
+                    image_options.rotation_deg =
+                        super::stamp_style::normalize_rotation_deg(deg).unwrap_or(0.0);
                 }
                 "NATIVE_PAGE_BACKGROUND_IMAGE" => {
                     if args.len() != 5 {

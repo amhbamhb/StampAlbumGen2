@@ -1747,6 +1747,15 @@ where
                 }
             }
 
+            if let (Some(w), Some(h)) = (s.est_width_mm, s.est_height_mm)
+                && let Some(style_json) = s.attrs.get("native_style_json")
+            {
+                let (rw, rh) =
+                    crate::native_pdf::stamp_style::rotated_dimensions_from_json(style_json, w, h);
+                s.est_width_mm = Some(rw);
+                s.est_height_mm = Some(rh);
+            }
+
             // Emit a compact per-stamp diagnostic so we can trace where the
             // estimated mm sizes came from and what placeholder pixel sizes
             // (if any) were created. This helps debug mismatches between
@@ -3334,13 +3343,24 @@ pub fn preview_stamp_text_for_rowid_with_config(
 
     let base_box_width_mm = est_width_mm + extra_width_mm + stamp_box_adjust_mm;
     let base_box_height_mm = est_height_mm + extra_height_mm + stamp_box_adjust_mm;
+    let (rot_est_w, rot_est_h) = stamp
+        .attrs
+        .get("native_style_json")
+        .map(|j| {
+            crate::native_pdf::stamp_style::rotated_dimensions_from_json(
+                j,
+                est_width_mm,
+                est_height_mm,
+            )
+        })
+        .unwrap_or((est_width_mm, est_height_mm));
     let style_delta = stamp
         .attrs
         .get("native_style_json")
         .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j))
         .unwrap_or(0.0);
-    let emit_w = (base_box_width_mm + style_delta).max(10.0);
-    let emit_h = (base_box_height_mm + style_delta).max(10.0);
+    let emit_w = (rot_est_w + extra_width_mm + stamp_box_adjust_mm + style_delta).max(10.0);
+    let emit_h = (rot_est_h + extra_height_mm + stamp_box_adjust_mm + style_delta).max(10.0);
 
     let text = build_stamp_text(&stamp, config, emit_w, emit_h);
 

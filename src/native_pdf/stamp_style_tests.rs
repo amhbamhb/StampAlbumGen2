@@ -274,7 +274,7 @@ fn exhaustive_stamp_style_options_render_end_to_end_in_native_pdf() {
         });
     }
 
-    // 4. Image policies (MM/PERCENT, grayscale, hidden, stretch, fit) + NO_FRAME
+    // 4. Image policies (MM/PERCENT, grayscale, hidden, stretch, fit) + NO_FRAME + rotation
     styles.push(StampNativeStyle {
         no_frame: true,
         grayscale: Some(true),
@@ -283,6 +283,12 @@ fn exhaustive_stamp_style_options_render_end_to_end_in_native_pdf() {
         padding_v: Some(6.0),
         stretch_small: Some(true),
         aspect_ratio: "FIT".to_string(),
+        image_rotation_deg: Some(90.0),
+        ..Default::default()
+    });
+    styles.push(StampNativeStyle {
+        image_rotation_deg: Some(45.0),
+        background_color: "black".to_string(),
         ..Default::default()
     });
     styles.push(StampNativeStyle {
@@ -360,4 +366,91 @@ fn feature_box_auto_expand_roundtrips_and_emits_save_restore_command() {
         post.last().map(String::as_str),
         Some("NATIVE_STAMP_SETTINGS_RESTORE")
     );
+}
+
+#[test]
+fn rotation_normalization_and_dimensions_math_cover_cardinal_and_arbitrary_angles() {
+    // Normalization snaps 0/360 and wraps negative angles into [0, 360)
+    assert_eq!(normalize_rotation_deg(0.0), None);
+    assert_eq!(normalize_rotation_deg(360.0), None);
+    assert_eq!(normalize_rotation_deg(-360.0), None);
+    assert_eq!(normalize_rotation_deg(0.004), None);
+    assert_eq!(normalize_rotation_deg(-90.0), Some(270.0));
+    assert_eq!(normalize_rotation_deg(90.001), Some(90.0));
+    assert_eq!(normalize_rotation_deg(180.0), Some(180.0));
+    assert_eq!(normalize_rotation_deg(45.0), Some(45.0));
+    assert_eq!(normalize_rotation_deg(-45.0), Some(315.0));
+
+    // 0° and 180° keep exact w × h
+    assert_eq!(rotated_dimensions_mm(160.0, 40.0, 0.0), (160.0, 40.0));
+    assert_eq!(rotated_dimensions_mm(160.0, 40.0, 180.0), (160.0, 40.0));
+
+    // 90° and 270° (-90°) swap w ↔ h exactly
+    assert_eq!(rotated_dimensions_mm(160.0, 40.0, 90.0), (40.0, 160.0));
+    assert_eq!(rotated_dimensions_mm(160.0, 40.0, 270.0), (40.0, 160.0));
+    assert_eq!(rotated_dimensions_mm(160.0, 40.0, -90.0), (40.0, 160.0));
+
+    // 45° expands both dimensions by (w + h) * cos(45°)
+    let (rw, rh) = rotated_dimensions_mm(160.0, 40.0, 45.0);
+    let expected = (160.0 + 40.0) * std::f64::consts::FRAC_1_SQRT_2;
+    assert!((rw - expected).abs() < 1e-6);
+    assert!((rh - expected).abs() < 1e-6);
+}
+
+#[test]
+fn rotation_style_roundtrips_json_emits_command_and_respects_adjust_dimensions_flag() {
+    // 0° or 360° with default adjust flag counts as empty style
+    let zero = StampNativeStyle {
+        image_rotation_deg: Some(360.0),
+        ..Default::default()
+    }
+    .normalized();
+    assert!(zero.is_empty());
+    assert_eq!(zero.to_json_string(), "");
+
+    // 90° clockwise swaps dimensions when rotation_adjust_dimensions is true (default)
+    let rot90 = StampNativeStyle {
+        image_rotation_deg: Some(90.0),
+        ..Default::default()
+    };
+    assert!(rot90.rotation_adjust_dimensions);
+    assert!(!rot90.is_empty());
+    let json90 = rot90.to_json_string();
+    let parsed90 = StampNativeStyle::from_json_str(&json90).expect("parse rot90");
+    assert_eq!(parsed90.image_rotation_deg, Some(90.0));
+    assert!(parsed90.rotation_adjust_dimensions);
+    let pre90 = parsed90.emit_pre_commands();
+    assert!(pre90.iter().any(|l| l == "NATIVE_STAMP_IMAGE_ROTATE (90)"));
+    assert_eq!(
+        rotated_dimensions_from_json(&json90, 50.0, 30.0),
+        (30.0, 50.0)
+    );
+
+    // 45° with rotation_adjust_dimensions = false preserves original dimensions
+    let rot45_keep = StampNativeStyle {
+        image_rotation_deg: Some(45.5),
+        rotation_adjust_dimensions: false,
+        ..Default::default()
+    };
+    let json45 = rot45_keep.to_json_string();
+    let parsed45 = StampNativeStyle::from_json_str(&json45).expect("parse rot45");
+    assert_eq!(parsed45.image_rotation_deg, Some(45.5));
+    assert!(!parsed45.rotation_adjust_dimensions);
+    let pre45 = parsed45.emit_pre_commands();
+    assert!(
+        pre45
+            .iter()
+            .any(|l| l == "NATIVE_STAMP_IMAGE_ROTATE (45.5)")
+    );
+    assert_eq!(
+        rotated_dimensions_from_json(&json45, 50.0, 30.0),
+        (50.0, 30.0)
+    );
+
+    // Non-finite rotation fails validation
+    let bad_rot = StampNativeStyle {
+        image_rotation_deg: Some(f64::NAN),
+        ..Default::default()
+    };
+    assert!(bad_rot.validate().is_err());
 }
