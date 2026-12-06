@@ -180,7 +180,9 @@ pub fn write_stamp_items_geometry_proof(
                 image_path: item.image_path.clone(),
                 box_bounds: geometry.frame_bounds(),
                 image_scale_pt_per_pixel: item.image_scale_pt_per_pixel,
-                options: item.options,
+                options: item.options.with_default_rotation_fill(
+                    item.frame_style.and_then(|style| style.background),
+                ),
                 image_padding_horizontal_mm: 0.0,
                 image_padding_vertical_mm: 0.0,
                 text_gap_mm: 0.0,
@@ -408,7 +410,9 @@ fn write_stamp_pages(
                         image_path: item.image_path.clone(),
                         box_bounds: geometry.frame_bounds(),
                         image_scale_pt_per_pixel: item.image_scale_pt_per_pixel,
-                        options: item.options,
+                        options: item.options.with_default_rotation_fill(
+                            item.frame_style.and_then(|style| style.background),
+                        ),
                         image_padding_horizontal_mm: 0.0,
                         image_padding_vertical_mm: 0.0,
                         text_gap_mm: 0.0,

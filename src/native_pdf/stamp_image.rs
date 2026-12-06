@@ -93,6 +93,24 @@ impl Default for StampImageOptions {
     }
 }
 
+impl StampImageOptions {
+    /// Populate `rotation_fill_rgb` from the stamp frame background colour when not
+    /// explicitly set so arbitrary-angle rotated corners match the stamp mount.
+    pub fn with_default_rotation_fill(mut self, background: Option<NamedColour>) -> Self {
+        if self.rotation_fill_rgb.is_none() {
+            self.rotation_fill_rgb = background.map(|colour| {
+                let [r, g, b] = colour.rgb();
+                [
+                    (r * 255.0).round().clamp(0.0, 255.0) as u8,
+                    (g * 255.0).round().clamp(0.0, 255.0) as u8,
+                    (b * 255.0).round().clamp(0.0, 255.0) as u8,
+                ]
+            });
+        }
+        self
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StampTextSettings {
     pub text: String,
@@ -281,17 +299,19 @@ impl StampImageSettings {
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
         let image = if self.options.grayscale || rotation_deg.is_some() || is_png {
-            let mut decoded = image::open(&self.image_path).map_err(|error| {
+            let decoded = image::open(&self.image_path).map_err(|error| {
                 format!(
                     "Cannot load native stamp image {}: {error}",
                     self.image_path.display()
                 )
             })?;
-            if let Some(deg) = rotation_deg {
-                let [r, g, b] = self.options.rotation_fill_rgb.unwrap_or([255, 255, 255]);
-                decoded = rotate_dynamic_image(decoded, deg, [r, g, b, 255]);
-            }
-            if self.options.grayscale {
+            let decoded = apply_grayscale_and_rotation(
+                decoded,
+                self.options.grayscale,
+                rotation_deg,
+                self.options.rotation_fill_rgb,
+            );
+            if self.options.grayscale && rotation_deg.is_none() {
                 let grayscale = decoded.to_luma8();
                 Image::from_gray_data(grayscale.into_raw(), decoded.width(), decoded.height())
                     .map_err(|error| {
@@ -980,6 +1000,22 @@ pub(crate) fn prepare_box_labels(
         )?);
     }
     Ok(out)
+}
+
+pub(crate) fn apply_grayscale_and_rotation(
+    mut decoded: image::DynamicImage,
+    grayscale: bool,
+    rotation_deg: Option<f64>,
+    rotation_fill_rgb: Option<[u8; 3]>,
+) -> image::DynamicImage {
+    if grayscale {
+        decoded = image::DynamicImage::ImageLuma8(decoded.to_luma8());
+    }
+    if let Some(deg) = rotation_deg {
+        let [r, g, b] = rotation_fill_rgb.unwrap_or([255, 255, 255]);
+        decoded = rotate_dynamic_image(decoded, deg, [r, g, b, 255]);
+    }
+    decoded
 }
 
 pub(crate) fn rotate_dynamic_image(

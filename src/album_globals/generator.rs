@@ -1747,15 +1747,6 @@ where
                 }
             }
 
-            if let (Some(w), Some(h)) = (s.est_width_mm, s.est_height_mm)
-                && let Some(style_json) = s.attrs.get("native_style_json")
-            {
-                let (rw, rh) =
-                    crate::native_pdf::stamp_style::rotated_dimensions_from_json(style_json, w, h);
-                s.est_width_mm = Some(rw);
-                s.est_height_mm = Some(rh);
-            }
-
             // Emit a compact per-stamp diagnostic so we can trace where the
             // estimated mm sizes came from and what placeholder pixel sizes
             // (if any) were created. This helps debug mismatches between

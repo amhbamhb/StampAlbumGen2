@@ -1311,6 +1311,8 @@ impl NativeAlbum {
                     frame_style,
                     labels,
                 )| {
+                    let options = options
+                        .with_default_rotation_fill(frame_style.and_then(|style| style.background));
                     StampImageRowItem {
                         stamp: StampTextItem {
                             geometry,

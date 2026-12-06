@@ -1076,3 +1076,161 @@ fn tall_rotated_stamp_with_large_box_adjust_and_long_caption_auto_fits_page_heig
     assert!(pdf_out.exists());
     Ok(())
 }
+
+#[test]
+fn convert_txt_to_stampalbum_rotates_native_dimensions_while_txt_stays_unrotated() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let images_dir = temp.path().join("images");
+    std::fs::create_dir_all(&images_dir).map_err(|e| e.to_string())?;
+    image::RgbImage::from_pixel(160, 40, image::Rgb([40, 90, 150]))
+        .save(images_dir.join("sheet.png"))
+        .map_err(|e| e.to_string())?;
+
+    // Classic AlbumEasy .txt keeps unrotated (160.0 x 40.0) dimensions on every stamp,
+    // while # NATIVE_STAMP_STYLE carries rotation metadata for .stampalbum conversion.
+    let txt_source = concat!(
+        "ALBUM_PAGES_SIZE (215.9 279.4)\n",
+        "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n",
+        "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n",
+        "ALBUM_PAGES_SPACING (4.0 4.0)\n",
+        "PAGE_START\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "# NATIVE_STAMP_STYLE {\"image_rotation_deg\":90.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (160.0 40.0 \"images/sheet.png\" \"10c\" \"Swap 90\" \"\")\n",
+        "# NATIVE_STAMP_STYLE {\"image_rotation_deg\":45.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (40.0 30.0 \"images/sheet.png\" \"20c\" \"Diag 45\" \"\")\n",
+        "# NATIVE_STAMP_STYLE {\"image_rotation_deg\":90.0,\"rotation_adjust_dimensions\":false}\n",
+        "STAMP_ADD_IMG (60.0 30.0 \"images/sheet.png\" \"30c\" \"Keep Box\" \"\")\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "STAMP_ADD_IMG (30.0 120.0 \"images/sheet.png\" \"A\" \"\" \"\")\n",
+        "# NATIVE_STAMP_STYLE {\"image_rotation_deg\":90.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (30.0 120.0 \"images/sheet.png\" \"B\" \"\" \"\")\n",
+        "STAMP_ADD_IMG (30.0 120.0 \"images/sheet.png\" \"C\" \"\" \"\")\n",
+        "STAMP_ADD_IMG (30.0 120.0 \"images/sheet.png\" \"D\" \"\" \"\")\n",
+    );
+    let txt_path = temp.path().join("classic.txt");
+    let stampalbum_path = temp.path().join("native.stampalbum");
+    std::fs::write(&txt_path, txt_source).map_err(|e| e.to_string())?;
+
+    let _report = convert_txt_to_stampalbum(&txt_path, &stampalbum_path)?;
+    let converted = std::fs::read_to_string(&stampalbum_path).map_err(|e| e.to_string())?;
+
+    // Classic .txt was never mutated.
+    assert!(txt_source.contains("STAMP_ADD_IMG (160.0 40.0 \"images/sheet.png\""));
+    // .stampalbum rotated 90° swapped 160.0 40.0 -> 40.0 160.0
+    assert!(
+        converted.contains("STAMP_ADD_IMG (40.0 160.0 \"images/sheet.png\" \"10c\" \"Swap 90\""),
+        "expected 90-degree rotated box in .stampalbum:\n{converted}"
+    );
+    // .stampalbum rotated 45° expanded 40.0 30.0 -> 49.5 49.5
+    assert!(
+        converted.contains("STAMP_ADD_IMG (49.5 49.5 \"images/sheet.png\" \"20c\" \"Diag 45\""),
+        "expected 45-degree rotated bounding box in .stampalbum:\n{converted}"
+    );
+    // rotation_adjust_dimensions = false left 60.0 30.0 untouched
+    assert!(
+        converted.contains("STAMP_ADD_IMG (60.0 30.0 \"images/sheet.png\" \"30c\" \"Keep Box\""),
+        "expected unadjusted box when rotation_adjust_dimensions=false:\n{converted}"
+    );
+    // Multi-stamp row that widened past page width after rotating stamp B must split and render cleanly.
+    let pdf_out = temp.path().join("converted_rotated.pdf");
+    let count = render(&converted, temp.path(), &pdf_out)?;
+    assert!(count >= 1);
+    assert!(pdf_out.exists());
+    Ok(())
+}
+
+#[test]
+fn width_only_overflow_scales_frame_width_and_height_proportionally() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let images_dir = temp.path().join("images");
+    std::fs::create_dir_all(&images_dir).map_err(|e| e.to_string())?;
+    image::RgbImage::from_pixel(300, 40, image::Rgb([50, 110, 170]))
+        .save(images_dir.join("wide_strip.png"))
+        .map_err(|e| e.to_string())?;
+
+    // Rotated 300x40 mm frame (aspect ratio 7.5:1) overflows usable US Letter width (~185.9 mm)
+    // while easily fitting page height. Both width and height must scale proportionally.
+    let source = concat!(
+        "STAMPALBUM 1\n",
+        "NATIVE_PAGE_SIZE (215.9 279.4)\n",
+        "NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)\n",
+        "NATIVE_PAGE_BORDER (0.5 0.1 0.0 1.0)\n",
+        "NATIVE_PAGE_SPACING (4.0 4.0)\n",
+        "ALBUM_STAMP_IMG_ASPECT_RATIO (FALSE)\n",
+        "NATIVE_PAGE_START\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (180)\n",
+        "STAMP_ADD_IMG (300.0 40.0 \"images/wide_strip.png\" \"\" \"\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+    );
+
+    let (_settings, pages) = build_pages_with_config(source, temp.path(), None)?;
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0].frames.len(), 1);
+    let frame = pages[0].frames[0].0;
+    let w = frame.right - frame.left;
+    let h = frame.top - frame.bottom;
+    let usable_w = pages[0].layout.content_bounds.right - pages[0].layout.content_bounds.left;
+    assert!(
+        w <= usable_w + 1e-4,
+        "frame width {w} must fit usable width {usable_w}"
+    );
+    let expected_ratio = 300.0 / 40.0;
+    let actual_ratio = w / h;
+    assert!(
+        (actual_ratio - expected_ratio).abs() < 0.05,
+        "expected proportional scaling preserving {expected_ratio:.2}:1 aspect ratio, got {w:.2}x{h:.2} ({actual_ratio:.2}:1)"
+    );
+    Ok(())
+}
+
+#[test]
+fn rotated_row_preflight_accounts_for_shared_va_heading_height() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let images_dir = temp.path().join("images");
+    std::fs::create_dir_all(&images_dir).map_err(|e| e.to_string())?;
+    image::RgbImage::from_pixel(60, 150, image::Rgb([70, 120, 90]))
+        .save(images_dir.join("tall.png"))
+        .map_err(|e| e.to_string())?;
+
+    // Page usable height on US Letter (279.4 - 30 margins - ~3.2 border - ~8 spacing) ≈ 238 mm.
+    // First row consumes ~80 mm so ~158 mm remains.
+    // Second row has a 150 mm rotated frame with NO heading beside a 30 mm frame with a tall
+    // multi-line STAMP_HEADING_VA (~20 mm). Because STAMP_HEADING_VA reserves shared max_above
+    // for all frames in the row, total vertical span is ~170 mm > 158 mm remaining, so preflight
+    // must advance to page 2 rather than failing inside stamp_heading::layout_row.
+    let source = concat!(
+        "STAMPALBUM 1\n",
+        "NATIVE_PAGE_SIZE (215.9 279.4)\n",
+        "NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)\n",
+        "NATIVE_PAGE_BORDER (0.5 0.1 0.0 1.0)\n",
+        "NATIVE_PAGE_SPACING (4.0 4.0)\n",
+        "NATIVE_PAGE_START\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "STAMP_ADD (40.0 78.0 \"\" \"\" \"\" \"\")\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (180)\n",
+        "STAMP_ADD_IMG (60.0 150.0 \"images/tall.png\" \"\" \"\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        "STAMP_ADD (30.0 30.0 \"\" \"\" \"\" \"\")\n",
+        "STAMP_HEADING_VA (HN 10 \"Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5\")\n",
+    );
+
+    let (_settings, pages) = build_pages_with_config(source, temp.path(), None)?;
+    assert_eq!(
+        pages.len(),
+        2,
+        "mixed STAMP_HEADING_VA rotated row (150mm + ~20mm shared heading > ~158mm remaining) should advance cleanly to page 2"
+    );
+    assert_eq!(pages[0].frames.len(), 1);
+    assert_eq!(pages[1].frames.len(), 2);
+
+    let pdf_out = temp.path().join("va_heading_preflight.pdf");
+    let count = render(source, temp.path(), &pdf_out)?;
+    assert_eq!(count, 2);
+    assert!(pdf_out.exists());
+    Ok(())
+}
