@@ -4,8 +4,8 @@
             <div class="cfgTitleBlock">
                 <h3 id="cfgEditorTitle">Edit config.toml</h3>
                 <p>
-                    Template defaults and collector help are on the left.
-                    Editable current values are on the right.
+                    Switch categories with the tabs below, toggle On/Off
+                    switches with one click, or search across every tab.
                 </p>
             </div>
             <div class="cfgActionRow">
@@ -46,10 +46,16 @@
             <input
                 id="cfgSearchInput"
                 type="text"
-                placeholder="Filter by section, key, or comment"
+                placeholder="Search across all tabs (section, key, or help)..."
                 oninput="filterConfigEditorFields()"
             />
         </div>
+        <div
+            id="cfgTabsBar"
+            class="cfgTabsBar cfgHidden"
+            role="tablist"
+            aria-label="Configuration categories"
+        ></div>
         <div id="cfgEditorBody" class="cfgBody">
             <div
                 id="cfgConflictBanner"
@@ -58,6 +64,12 @@
             ></div>
             <div id="cfgEditorLoadState" class="cfgLoadState">
                 Load config details to start editing.
+            </div>
+            <div
+                id="cfgEmptySearchNotice"
+                class="cfgEmptySearchNotice cfgHidden"
+            >
+                No settings match your current search or override filter.
             </div>
             <div id="cfgEditorSections"></div>
         </div>

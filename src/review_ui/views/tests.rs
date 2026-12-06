@@ -363,3 +363,17 @@ fn compare_html_renders_tabbed_edit_stamp_modal_with_live_preview_and_print_togg
     assert!(html.contains("/api/stamp-live-preview"));
     assert!(html.contains("/save-stamp-field-visibility"));
 }
+
+#[test]
+fn config_editor_uses_horizontal_tabs_and_clickable_boolean_switches() {
+    let html = render_html(&minimal_payload());
+    assert!(html.contains("id=\"cfgTabsBar\""));
+    assert!(html.contains("function switchConfigEditorTab("));
+    assert!(html.contains("class='cfgTabPane'"));
+    assert!(html.contains("class='cfgBoolSwitch"));
+    assert!(html.contains("role='switch'"));
+    assert!(html.contains("function onConfigBoolToggleChanged("));
+    assert!(html.contains("function readConfigInputElementValue("));
+    assert!(html.contains("is-empty-match"));
+    assert!(html.contains("id=\"cfgEmptySearchNotice\""));
+}

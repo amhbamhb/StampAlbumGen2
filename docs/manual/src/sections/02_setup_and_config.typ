@@ -391,15 +391,15 @@ The side-by-side visual guide below walks through the *Configuration* card and e
 )
 
 #config_row(
-  "Config Editor Top Bar & Startup Quick Settings",
-  "Figure 2.7f: Editor toolbar, live Filter search box, and Startup Quick Settings.",
+  "Tabbed Config Editor Top Bar & Startup Tab",
+  "Figure 2.7f: Horizontal color-coded category tabs, cross-tab live search box, and Startup Quick Settings.",
   "../images/fig2_7f_config_startup.png",
   img_width: 48%,
   [
-    - *Live Status Badges:* Shows the total editable fields (*Fields: 353*), active rendering mode (*Mode: Native PDF*), and whether an *Album override active* file is currently loaded.
-    - *Delete Album Override:* Removes this country's local override file so it falls back to your main `config.toml` defaults.
-    - *Filter Box:* Type any word (such as `margin`, `border`, `watermark`, `footer`, or `date`) to narrow all 353 settings down instantly.
-    - *Startup Quick Settings (`[runtime]`):* Choose between the built-in *Native PDF* engine (`native_pdf`, default—no external software needed) or the optional external *AlbumEasy CLI* (`albumeasy`), and optionally set `albumeasy_cli_path` if using classic AlbumEasy. Every section group below uses its own distinct color scheme for effortless scanning, with *Colnect & Stamp Fields* placed right below *Startup Quick Settings* for fast access.
+    - *Horizontal Color-Coded Category Tabs:* Settings are organized into clean category tabs (*Startup*, *Colnect & Fields*, *Page & Borders*, *Title & Header*, *Footer*, *Stamps & Layout*, *Cover & Templates*, *Sources & App*, and *Additional*), each showing its field count badge and an amber dot whenever that tab contains country-specific overrides.
+    - *One-Click On/Off Toggle Switches:* Every true/false option uses a single-click *On (true)* / *Off (false)* switch instead of a dropdown so you can enable or disable album features in one click.
+    - *Cross-Tab Search Box:* Type any keyword (such as `margin`, `border`, `watermark`, `footer`, or `date`) to filter across every tab at once—tab badges update to show match counts per tab, empty tabs dim automatically, and the editor jumps straight to the first matching tab if needed.
+    - *Status Badges & Startup Tab (`[runtime]`):* Displays total editable fields, active mode (*Mode: Native PDF*), active album override, and *Delete Album Override*. Pick between built-in *Native PDF* (`native_pdf`, default—no external software needed) or optional external *AlbumEasy CLI* (`albumeasy`).
   ],
 )
 
@@ -473,29 +473,27 @@ The side-by-side visual guide below walks through the *Configuration* card and e
 )
 
 #config_row(
-  "Data Sources & Application (Part 1: Sources & Colnect Fields)",
-  "Figure 2.7l: Wikipedia sources, StampWorld/Colnect options, and per-field Colnect toggles.",
+  "Colnect & Fields Tab (Per-Field On/Off Switches)",
+  "Figure 2.7l: Colnect & Fields tab with one-click On/Off switches for every printed Colnect metadata field.",
   "../images/fig2_7l_config_data_sources_1.png",
   img_width: 48%,
   [
-    - *Data Sources (`[data_sources]`, 7 fields):* Enable or disable optional Wikipedia fetch/caching, control fallback Wikipedia entry ingest, and choose how grouped stamp ranges are handled (`placeholders`, `expand`, or `keep`).
-    - *Stampworld (`[stampworld]`, 2 fields) & Colnect (`[colnect]`, 4 fields):* Optional account login settings (never share passwords), the master `include_details` switch to show/hide all Colnect captions, and the fallback comma-separated `detail_fields` list.
-    - *Colnect / Fields (`[colnect.fields]`, 39 fields):* Individual on/off checkboxes for every Colnect metadata field printed under each stamp—catalog codes, issue & expiry dates, size, themes, printing, paper, gum, designers, printers, colors, watermark, format, emission, perforation, face value, print run, score, and description. Setting toggles here takes priority over `detail_fields`.
-    - *Colnect / Fields / Layout (2) & Runtime (5):* Compatibility row-height, date-format, and diagnostic switches preserved from earlier config files.
+    - *Colnect / Fields (`[colnect.fields]`, 39 fields):* Dedicated tab placed right next to *Startup* for fast access. Flip individual one-click *On (true)* / *Off (false)* switches for every Colnect detail printed beneath stamps—catalog codes, issue & expiry dates, size, themes, printing, paper, gum, designers, printers, colors, watermark, format, emission, perforation, face value, print run, score, and description. Toggles here take priority over `detail_fields`.
+    - *Colnect (`[colnect]`, 4 fields):* Master `include_details` switch to show/hide all Colnect captions at once, fallback comma-separated `detail_fields` list, and Colnect matching options.
+    - *Per-Stamp Override Tip:* Need to hide or show a specific field for just one stamp or series without changing the whole album? Open *Edit Stamp* on that stamp and use its per-field *Print* checkboxes.
   ],
 )
 
 #config_row(
-  "Data Sources & Application (Part 2: Review UI, Runtime & Proof)",
-  "Figure 2.7m: Review UI appearance, runtime paths, diagnostics, updates, and proof guides.",
+  "Sources & App Tab (Data Sources, Review UI, Runtime & Updates)",
+  "Figure 2.7m: Sources & App tab covering Data Sources, StampWorld, Review UI, Runtime, Diagnostics, Updates, and Proof.",
   "../images/fig2_7m_config_data_sources_2.png",
   img_width: 48%,
   [
-    - *Review Ui (`[review_ui]`, 19 fields):* Alternating table row and column colors for the side-by-side comparison workspace, initial `default_sort_mode` (`year_series_date_catalog`, `catalog`, etc.), which metadata checkboxes start ticked on load, and the `catalog_family_options` list powering the catalog dropdowns.
-    - *Runtime (`[runtime]`, 6 fields):* Terminal progress indicator, default `colnect_inbox_path`, optional `bootstrap_albums_root_path` override, AlbumEasy auto-PDF toggle and timeout, and `pdf_dx_logging` for troubleshooting PDF issues.
-    - *Diagnostics (`[diagnostics]`, 4 fields):* Optional verbose page-fit and placeholder trace logs plus a printer DPI `calibration_csv` path (leave off for normal use).
-    - *Updates (`[updates]`, 1 field):* `check_on_startup` controls whether Stamp Album Generator 2 checks GitHub for newer releases on launch.
-    - *Native Pdf / Proof (`[native_pdf.proof]`, 4 fields):* Alignment-guide settings used only for internal layout self-tests (not printed on regular album pages).
+    - *Data Sources (`[data_sources]`, 7 fields) & Stampworld (`[stampworld]`, 2 fields):* Toggle optional Wikipedia fetch/caching, fallback Wikipedia ingest, grouped stamp range handling (`placeholders`, `expand`, or `keep`), and optional account settings (never share passwords).
+    - *Review Ui (`[review_ui]`, 19 fields):* Alternating table row and column colors for the side-by-side comparison workspace, initial `default_sort_mode` (`year_series_date_catalog`, `catalog`, etc.), which metadata checkboxes start ticked on load, and the `catalog_family_options` list powering catalog dropdowns.
+    - *Runtime (`[runtime]`, 6 fields) & Diagnostics (`[diagnostics]`, 4 fields):* Terminal progress indicator, default `colnect_inbox_path`, optional `bootstrap_albums_root_path` override, AlbumEasy auto-PDF toggle and timeout, `pdf_dx_logging`, and optional verbose trace logs or printer DPI `calibration_csv`.
+    - *Updates (`[updates]`, 1 field) & Native Pdf / Proof (`[native_pdf.proof]`, 4 fields):* `check_on_startup` toggles automatic release checks on launch, and proof guides are used only for internal layout self-tests.
   ],
 )
 
