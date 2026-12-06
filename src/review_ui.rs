@@ -303,6 +303,8 @@ struct SaveStampStyleResponse {
     native_style_json: String,
     affected_rowids: Vec<i64>,
     #[serde(default)]
+    updated_styles: Vec<(i64, String)>,
+    #[serde(default)]
     upgrade_required: bool,
 }
 

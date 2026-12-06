@@ -2804,6 +2804,7 @@ pub(super) fn serve_review_requests(
                     updated_count: 0,
                     native_style_json: String::new(),
                     affected_rowids: Vec::new(),
+                    updated_styles: Vec::new(),
                     upgrade_required: false,
                 })
                 .unwrap_or_else(|_| {

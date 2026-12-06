@@ -362,6 +362,10 @@ fn compare_html_renders_tabbed_edit_stamp_modal_with_live_preview_and_print_togg
     assert!(html.contains("Reset Print Toggles to Config"));
     assert!(html.contains("/api/stamp-live-preview"));
     assert!(html.contains("/save-stamp-field-visibility"));
+    assert!(html.contains("data-vis-key='stamp_name'"));
+    assert!(html.contains("data-vis-key='colnect.name'"));
+    assert!(html.contains("function updateLeftEditorApplySeriesBtnState()"));
+    assert!(html.contains("Array.isArray(data.updated_styles)"));
 }
 
 #[test]

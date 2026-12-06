@@ -840,8 +840,9 @@ fn build_stamp_text(
     // Build centre text based on layout mode, keeping stamps_issued at the top.
     let centre_body = match detail_layout {
         "minimal" => {
-            // Minimal: only face value, no clutter
-            String::new()
+            // Minimal: suppress global Colnect defaults (excluded above), but
+            // honor any Colnect fields explicitly toggled on for this stamp.
+            wrapped_colnect.clone()
         }
         _ => {
             // Inline / separate_rows (now merged): detail text goes in the centre
@@ -945,10 +946,10 @@ fn stamp_content_height(
         "perforation",
         config.include_perforation.unwrap_or(true),
     );
-    let heading_name = if vis.get("colnect.name") == Some(&false) {
-        None
-    } else {
+    let heading_name = if resolve_vis(&vis, "stamp_name", true) {
         stamp.attrs.get("colnect_name").map(String::as_str)
+    } else {
+        None
     };
     let label = if show_catalog_numbers {
         crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
@@ -1051,10 +1052,10 @@ fn stamp_content_width(
         .clone()
         .unwrap_or_else(|| "HN".to_string());
     let sh_size = config.stamp_heading_size.unwrap_or(6.0) as f64;
-    let stamp_name = if vis.get("colnect.name") == Some(&false) {
-        None
-    } else {
+    let stamp_name = if resolve_vis(&vis, "stamp_name", true) {
         stamp.attrs.get("colnect_name").map(String::as_str)
+    } else {
+        None
     };
     let heading_perforation = stamp
         .attrs
@@ -2821,7 +2822,7 @@ where
                     "perforation",
                     config.include_perforation.unwrap_or(true),
                 );
-                let hide_heading_colnect_name = stamp_vis.get("colnect.name") == Some(&false);
+                let hide_heading_colnect_name = !resolve_vis(&stamp_vis, "stamp_name", true);
                 let heading_label = if show_stamp_catalog_numbers {
                     crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
                         &config,
@@ -3547,10 +3548,10 @@ pub fn preview_stamp_text_for_rowid_with_config(
         .clone()
         .unwrap_or_else(|| "HN".to_string());
     let sh_size = config.stamp_heading_size.unwrap_or(10.0) as f64;
-    let stamp_name = if vis.get("colnect.name") == Some(&false) {
-        None
-    } else {
+    let stamp_name = if resolve_vis(&vis, "stamp_name", true) {
         stamp.attrs.get("colnect_name").map(|s| s.as_str())
+    } else {
+        None
     };
     let heading_perforation = stamp
         .attrs
@@ -3625,6 +3626,7 @@ pub struct StampDraftPreviewRequest {
     pub context: String,
     pub width: String,
     pub height: String,
+    pub colnect_id: Option<String>,
     pub colnect_page_url: String,
     pub colnect_name: String,
     pub colnect_catalog_codes: String,
@@ -3858,133 +3860,99 @@ pub fn preview_stamp_draft_for_edit(
 
 pub fn preview_stamp_draft_with_config(
     conn: &Connection,
-    _album_name: &str,
+    album_name: &str,
     config: &crate::config::Config,
     req: &StampDraftPreviewRequest,
 ) -> Result<StampLivePreviewResponse, String> {
-    let mut stamp = Stamp {
-        image_path: String::new(),
-        attrs: crate::album_globals::structs::GenericAttrs::new(),
-        image_width_px: None,
-        image_height_px: None,
-        est_width_mm: None,
-        est_height_mm: None,
-    };
+    let default_code =
+        crate::catalog::normalize_catalog_type(&config.effective_default_catalog_code());
 
-    // Seed non-edited DB fields (denomination, color, mint/used, month/day, colnect_description, etc.)
-    if let Some(rowid) = req.rowid
-        && let Ok((series, year, sg_number, image_path)) = conn.query_row(
-            "SELECT COALESCE(series, ''), COALESCE(year, 0), COALESCE(sg_number, ''), COALESCE(image_path, '') FROM stamps WHERE rowid = ?1",
-            [rowid],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i32>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                ))
-            },
+    // Seed non-edited DB columns (denomination, color, mint/used, month/day, image dimensions,
+    // colnect_id, saved native_style_json) using the same loader rules as album generation.
+    let loaded_row = req.rowid.and_then(|rowid| {
+        crate::album_globals::generator_new::helpers::load_stamp_stub_and_meta_by_rowid(conn, rowid)
+            .ok()
+            .flatten()
+    });
+    let orig_identity = loaded_row.as_ref().map(|(stub, _)| {
+        (
+            stub.series.clone(),
+            stub.year,
+            stub.sg_number.clone(),
+            stub.image_path.clone(),
         )
-    {
-        let year_opt = if year > 0 { Some(year) } else { None };
-        if let Ok(fetched) = crate::album_globals::generator_new::helpers::fetch_and_filter_stamps(
-            conn, &series, year_opt, year_opt,
-        ) && let Some(found) = fetched
-            .iter()
-            .find(|s| {
-                s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == sg_number.trim()
-                    && s.image_path.trim() == image_path.trim()
-            })
-            .or_else(|| {
-                fetched.iter().find(|s| {
-                    s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == sg_number.trim()
-                })
-            })
-            .or_else(|| fetched.first())
-        {
-            stamp = found.clone();
-        }
+    });
+    let (mut draft_stub, mut draft_meta) = loaded_row.unwrap_or_else(|| {
+        (
+            crate::album_globals::generator_new::helpers::empty_stamp_stub(),
+            crate::album_globals::generator_new::helpers::StoredColnectMeta::default(),
+        )
+    });
+
+    // Overlay only the editable stamps-table columns using the exact precedence used after Save.
+    draft_stub.series = req.series.trim().to_string();
+    draft_stub.year = req.year;
+    draft_stub.sg_number = req.sg_number.trim().to_string();
+    draft_stub.description = req.description.trim().to_string();
+    draft_stub.watermark = req.watermark.trim().to_string();
+    draft_stub.design = req.design.trim().to_string();
+    draft_stub.engraving = req.engraving.trim().to_string();
+    draft_stub.perforation = req.perforation.trim().to_string();
+
+    if let Some(ref cid) = req.colnect_id {
+        draft_meta.colnect_id = cid.trim().to_string();
     }
-
-    let mut set_or_remove = |k: &str, val: &str| {
-        let trimmed = val.trim();
-        if trimmed.is_empty() {
-            stamp.attrs.remove(k);
-        } else {
-            stamp.attrs.set(k, trimmed);
-        }
-    };
-
-    set_or_remove("sg_number", &req.sg_number);
-    set_or_remove("catalog_code", &req.catalog_code);
-    let year_str = if req.year > 0 {
-        req.year.to_string()
+    draft_meta.catalog_code = crate::catalog::normalize_catalog_type(&req.catalog_code);
+    draft_meta.colnect_name = req.colnect_name.trim().to_string();
+    draft_meta.colnect_catalog_codes = req.colnect_catalog_codes.trim().to_string();
+    draft_meta.colnect_width = if !req.colnect_width.trim().is_empty() {
+        req.colnect_width.trim().to_string()
     } else {
-        String::new()
+        req.width.trim().to_string()
     };
-    set_or_remove("year", &year_str);
-    set_or_remove("description", &req.description);
-    set_or_remove("watermark", &req.watermark);
-    set_or_remove("design", &req.design);
-    set_or_remove("engraving", &req.engraving);
-    set_or_remove("perforation", &req.perforation);
-    set_or_remove("colnect_themes", &req.context);
-    set_or_remove("colnect_page_url", &req.colnect_page_url);
-    set_or_remove("colnect_name", &req.colnect_name);
-    set_or_remove("colnect_catalog_codes", &req.colnect_catalog_codes);
-    set_or_remove("colnect_country", &req.colnect_country);
-    let eff_cw = if !req.colnect_width.trim().is_empty() {
-        req.colnect_width.as_str()
+    draft_meta.colnect_height = if !req.colnect_height.trim().is_empty() {
+        req.colnect_height.trim().to_string()
     } else {
-        req.width.as_str()
+        req.height.trim().to_string()
     };
-    let eff_ch = if !req.colnect_height.trim().is_empty() {
-        req.colnect_height.as_str()
-    } else {
-        req.height.as_str()
-    };
-    set_or_remove("colnect_width_mm", eff_cw);
-    set_or_remove("colnect_height_mm", eff_ch);
-    set_or_remove("colnect_format", &req.colnect_format);
-    set_or_remove("colnect_emission", &req.colnect_emission);
-    set_or_remove("colnect_printing", &req.colnect_printing);
-    set_or_remove("colnect_paper", &req.colnect_paper);
-    set_or_remove("colnect_gum", &req.colnect_gum);
-    set_or_remove("colnect_ord_mi", &req.colnect_ord_mi);
-    set_or_remove("colnect_ord_sn", &req.colnect_ord_sn);
-    set_or_remove("colnect_ord_yt", &req.colnect_ord_yt);
-    set_or_remove("colnect_face_value", &req.colnect_face_value);
-    set_or_remove("colnect_currency", &req.colnect_currency);
-    set_or_remove("colnect_ord_sg", &req.colnect_ord_sg);
-    set_or_remove("colnect_expiry_date", &req.colnect_expiry_date);
-    set_or_remove("colnect_print_run", &req.colnect_print_run);
-    set_or_remove("colnect_colors", &req.colnect_colors);
-    set_or_remove("colnect_parent_item", &req.colnect_parent_item);
-    set_or_remove("colnect_variant", &req.colnect_variant);
-    set_or_remove("colnect_overprint_variant", &req.colnect_overprint_variant);
-    set_or_remove("colnect_score", &req.colnect_score);
-    set_or_remove("colnect_accuracy", &req.colnect_accuracy);
-    set_or_remove("colnect_list", &req.colnect_list);
-    set_or_remove("colnect_quantity", &req.colnect_quantity);
-    set_or_remove("colnect_condition", &req.colnect_condition);
-    set_or_remove("colnect_public_note", &req.colnect_public_note);
-    set_or_remove("colnect_private_note", &req.colnect_private_note);
+    draft_meta.colnect_format = req.colnect_format.trim().to_string();
+    draft_meta.colnect_emission = req.colnect_emission.trim().to_string();
+    draft_meta.colnect_printing = req.colnect_printing.trim().to_string();
+    draft_meta.colnect_paper = req.colnect_paper.trim().to_string();
+    draft_meta.colnect_gum = req.colnect_gum.trim().to_string();
+    draft_meta.colnect_expiry_date = req.colnect_expiry_date.trim().to_string();
+    draft_meta.colnect_print_run = req.colnect_print_run.trim().to_string();
+    draft_meta.colnect_face_value = req.colnect_face_value.trim().to_string();
+    draft_meta.colnect_currency = req.colnect_currency.trim().to_string();
+    draft_meta.colnect_colors = req.colnect_colors.trim().to_string();
+    draft_meta.colnect_parent_item = req.colnect_parent_item.trim().to_string();
+    draft_meta.colnect_variant = req.colnect_variant.trim().to_string();
+    draft_meta.colnect_overprint_variant = req.colnect_overprint_variant.trim().to_string();
+    draft_meta.colnect_score = req.colnect_score.trim().to_string();
+    draft_meta.colnect_accuracy = req.colnect_accuracy.trim().to_string();
+    draft_meta.colnect_list = req.colnect_list.trim().to_string();
+    draft_meta.colnect_quantity = req.colnect_quantity.trim().to_string();
+    draft_meta.colnect_condition = req.colnect_condition.trim().to_string();
+    draft_meta.colnect_public_note = req.colnect_public_note.trim().to_string();
+    draft_meta.colnect_private_note = req.colnect_private_note.trim().to_string();
+    draft_meta.colnect_ord_sg = req.colnect_ord_sg.trim().to_string();
 
     let norm_vis =
         crate::native_pdf::stamp_style::normalize_field_visibility_map(&req.field_visibility);
-    let merged_style_json = crate::native_pdf::stamp_style::merge_field_visibility_into_json(
-        stamp
-            .attrs
-            .get("native_style_json")
-            .map(String::as_str)
-            .unwrap_or(""),
+    draft_meta.native_style_json = crate::native_pdf::stamp_style::merge_field_visibility_into_json(
+        &draft_meta.native_style_json,
         &norm_vis,
     );
-    if merged_style_json.is_empty() {
-        stamp.attrs.remove("native_style_json");
-    } else {
-        stamp.attrs.set("native_style_json", &merged_style_json);
-    }
+
+    let stamp = crate::album_globals::generator_new::helpers::build_stamp_from_stub_and_meta(
+        conn,
+        &draft_stub,
+        Some(&draft_meta),
+        &default_code,
+        true,
+        false,
+    )
+    .map_err(|e| format!("failed to build draft stamp preview: {}", e))?;
 
     let cfg_defaults = crate::config::Config::default();
     let reference_width_mm = config
@@ -3998,38 +3966,122 @@ pub fn preview_stamp_draft_with_config(
     let extra_width_mm = config.extra_width_mm.unwrap_or(0.0) as f64;
     let extra_height_mm = config.extra_height_mm.unwrap_or(0.0) as f64;
     let stamp_box_adjust_mm = config.stamp_box_adjust.unwrap_or(0.0) as f64;
-    let est_w = eff_cw
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .unwrap_or(reference_width_mm);
-    let est_h = eff_ch
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .unwrap_or(reference_height_mm);
-    let emit_w = (est_w + extra_width_mm + stamp_box_adjust_mm).max(10.0);
-    let emit_h = (est_h + extra_height_mm + stamp_box_adjust_mm).max(10.0);
+    let (mm_per_pixel_w, mm_per_pixel_h) = crate::image_utils::calc_mm_per_pixel_embedded(
+        reference_width_mm as f32,
+        reference_height_mm as f32,
+    )
+    .unwrap_or((0.15_f32, 0.15_f32));
+
+    let colnect_w = stamp
+        .attrs
+        .get("colnect_width_mm")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let colnect_h = stamp
+        .attrs
+        .get("colnect_height_mm")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let (est_w, est_h) = if let (Some(cw), Some(ch)) = (colnect_w, colnect_h) {
+        (cw, ch)
+    } else if let (Some(pw), Some(ph)) = (stamp.image_width_px, stamp.image_height_px) {
+        (
+            (pw as f64) * (mm_per_pixel_w as f64),
+            (ph as f64) * (mm_per_pixel_h as f64),
+        )
+    } else if !stamp.image_path.trim().is_empty() {
+        let full_img = crate::file_utils::resolve_album_image_path(album_name, &stamp.image_path);
+        if let Some((w, h)) =
+            estimate_real_dimensions(&full_img.to_string_lossy(), mm_per_pixel_w, mm_per_pixel_h)
+        {
+            (w as f64, h as f64)
+        } else {
+            (reference_width_mm, reference_height_mm)
+        }
+    } else {
+        (reference_width_mm, reference_height_mm)
+    };
+
+    // Match saved-row preview wrapping: apply saved rotation and per-stamp box_size_adjust_mm.
+    let (rot_est_w, rot_est_h) = stamp
+        .attrs
+        .get("native_style_json")
+        .map(|j| crate::native_pdf::stamp_style::rotated_dimensions_from_json(j, est_w, est_h))
+        .unwrap_or((est_w, est_h));
+    let style_delta = stamp
+        .attrs
+        .get("native_style_json")
+        .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j))
+        .unwrap_or(0.0);
+    let emit_w = (rot_est_w + extra_width_mm + stamp_box_adjust_mm + style_delta).max(10.0);
+    let emit_h = (rot_est_h + extra_height_mm + stamp_box_adjust_mm + style_delta).max(10.0);
 
     let text = build_stamp_text(&stamp, config, emit_w, emit_h);
-    let series_header_lines =
-        format_series_header_preview_lines(&req.series, &stamp, config, &norm_vis);
 
-    let sgnum = clean_text(
-        stamp
-            .attrs
-            .get("sg_number")
-            .map(String::as_str)
-            .unwrap_or(""),
-    );
-    let default_code =
-        crate::catalog::normalize_catalog_type(&config.effective_default_catalog_code());
+    // Substitute the draft into its resulting series so series-header preview uses
+    // generation's exact first-stamp metadata and series-wide visibility merge rules.
+    let target_series = req.series.trim();
+    let year_opt = if req.year > 0 { Some(req.year) } else { None };
+    let mut series_stamps: Vec<Stamp> = if !target_series.is_empty() {
+        crate::album_globals::generator_new::helpers::fetch_and_filter_stamps(
+            conn,
+            target_series,
+            year_opt,
+            year_opt,
+        )
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let mut replaced = false;
+    if let Some((ref orig_series, orig_year, ref orig_sg, ref orig_img)) = orig_identity
+        && orig_series.trim() == target_series
+        && (orig_year == req.year || year_opt.is_none())
+        && let Some(pos) = series_stamps
+            .iter()
+            .position(|s| {
+                s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == orig_sg.trim()
+                    && s.image_path.trim() == orig_img.trim()
+            })
+            .or_else(|| {
+                series_stamps.iter().position(|s| {
+                    s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == orig_sg.trim()
+                })
+            })
+    {
+        series_stamps[pos] = stamp.clone();
+        replaced = true;
+    }
+    if !replaced {
+        series_stamps.push(stamp.clone());
+    }
+    let series_vis = series_field_visibility(std::slice::from_ref(&series_stamps));
+    let header_stamp = series_stamps.first().unwrap_or(&stamp);
+    let series_header_lines =
+        format_series_header_preview_lines(&req.series, header_stamp, config, &series_vis);
+
+    let sgnum = if let Some(catalog_number) = stamp.attrs.get("catalog_number") {
+        clean_text(catalog_number)
+    } else if let Some(scott) = stamp.attrs.get("scott_number") {
+        clean_text(scott)
+    } else {
+        clean_text(
+            stamp
+                .attrs
+                .get("sg_number")
+                .map(String::as_str)
+                .unwrap_or(""),
+        )
+    };
     let heading_catalog_code = if !req.catalog_code.trim().is_empty() {
         crate::catalog::normalize_catalog_type(&req.catalog_code)
     } else {
-        default_code
+        stamp
+            .attrs
+            .get("catalog_code")
+            .map(|v| crate::catalog::normalize_catalog_type(v))
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(default_code)
     };
     let include_catalog_numbers = resolve_vis(
         &norm_vis,
@@ -4050,10 +4102,10 @@ pub fn preview_stamp_draft_with_config(
         String::new()
     };
     let sh_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
-    let stamp_name = if norm_vis.get("colnect.name") == Some(&false) {
-        None
-    } else {
+    let stamp_name = if resolve_vis(&norm_vis, "stamp_name", true) {
         stamp.attrs.get("colnect_name").map(String::as_str)
+    } else {
+        None
     };
     let heading_perforation = stamp
         .attrs

@@ -66,6 +66,7 @@ pub const VALID_FIELD_VISIBILITY_KEYS: &[&str] = &[
     "design",
     // Stamp heading & core caption fields
     "catalog_numbers",
+    "stamp_name",
     "denomination",
     "description",
     "color",
@@ -187,6 +188,7 @@ pub fn config_field_visibility_defaults(config: &crate::config::Config) -> BTree
         "catalog_numbers".to_string(),
         config.include_catalog_numbers.unwrap_or(true),
     );
+    map.insert("stamp_name".to_string(), true);
     map.insert(
         "denomination".to_string(),
         config.include_denomination.unwrap_or(true),

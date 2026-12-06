@@ -288,3 +288,143 @@ fn preview_stamp_draft_with_config_applies_per_stamp_field_visibility_overrides(
     );
     assert_eq!(hidden_preview.override_count, 5);
 }
+
+#[test]
+fn minimal_layout_honors_explicitly_enabled_colnect_fields() {
+    let mut cfg = rich_config();
+    cfg.stamp_detail_layout = Some("minimal".to_string());
+    let mut stamp = rich_stamp();
+    // Without per-stamp override, minimal layout keeps centre empty of Colnect details
+    let base = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        !base.centre.contains("Paper:"),
+        "minimal layout without overrides should omit Colnect details: {}",
+        base.centre
+    );
+    // Explicitly enabling colnect.paper via field_visibility MUST print Paper even in minimal layout
+    stamp.attrs.set(
+        "native_style_json",
+        r#"{"field_visibility":{"colnect.paper":true}}"#,
+    );
+    let overridden = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        overridden.centre.contains("Paper: Normal paper"),
+        "explicitly enabled Colnect field must appear in minimal layout, got: {}",
+        overridden.centre
+    );
+    assert!(
+        !overridden.centre.contains("Printing type:"),
+        "non-overridden Colnect fields must remain suppressed in minimal layout"
+    );
+}
+
+#[test]
+fn draft_preview_matches_saved_field_precedence_rotation_series_header_and_stamp_name_toggle() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("draft_parity_test.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    let cfg = rich_config();
+
+    // Seed Colnect reference table row
+    conn.execute(
+        "INSERT INTO colnect_stamps (colnect_id, sg_number, paper, themes, country, colnect_link, is_deleted, is_processed)
+         VALUES ('cid-2', '200', 'Chalky Ref Paper', 'Ref Theme', 'Ref Country', 'https://colnect.example/2', 0, 0)",
+        [],
+    )
+    .expect("insert colnect ref");
+
+    // Stamp 1 (first in series): sets series watermark and hides series title via visibility override
+    conn.execute(
+        r#"INSERT INTO stamps (year, series, sg_number, watermark, description, image_path, native_style_json, uniq_key)
+         VALUES (1960, 'Shared Series', '100', 'First Watermark', 'Stamp 1', 'images/100.jpg', '{"field_visibility":{"series":false}}', 'nl|1960|100')"#,
+        [],
+    )
+    .expect("insert stamp 1");
+
+    // Stamp 2 (second in series): rotated 90 deg (tall narrow 20x60 -> wide 60x20) + box_size_adjust +10mm
+    conn.execute(
+        r#"INSERT INTO stamps (year, series, sg_number, watermark, description, image_path, colnect_id, colnect_name, colnect_paper, colnect_width, colnect_height, native_style_json, uniq_key)
+         VALUES (1960, 'Shared Series', '200', 'Second Watermark', 'Stamp 2', 'images/200.jpg', 'cid-2', 'Long Commemorative Heading Name For Wrapping Check', 'Stored Paper', '20', '60', '{"image_rotation_deg":90,"box_size_adjust_mm":10}', 'nl|1960|200')"#,
+        [],
+    )
+    .expect("insert stamp 2");
+    let row2 = conn.last_insert_rowid();
+
+    // Draft edits stamp 2: clears colnect_paper (should restore from colnect_stamps ref!),
+    // types context="Draft Unread Theme" (loader does not read context as colnect_themes, so Ref Theme wins),
+    // and keeps series title enabled on stamp 2 (but stamp 1 has series=false + First Watermark!).
+    let mut req = StampDraftPreviewRequest {
+        rowid: Some(row2),
+        sg_number: "200".to_string(),
+        catalog_code: "sg".to_string(),
+        year: 1960,
+        series: "Shared Series".to_string(),
+        description: "Stamp 2".to_string(),
+        watermark: "Edited Second Watermark".to_string(),
+        context: "Draft Unread Theme".to_string(),
+        colnect_id: Some("cid-2".to_string()),
+        colnect_name: "Long Commemorative Heading Name For Wrapping Check".to_string(),
+        colnect_paper: String::new(),
+        colnect_width: "20".to_string(),
+        colnect_height: "60".to_string(),
+        ..Default::default()
+    };
+
+    let pv = preview_stamp_draft_with_config(&conn, "Netherlands", &cfg, &req).expect("preview");
+    // 1. Saved-field precedence: blank colnect_paper is restored from colnect_stamps ref table
+    assert!(
+        pv.centre.contains("Paper: Chalky Ref Paper"),
+        "clearing colnect_paper should fall back to Colnect ref table, got: {}",
+        pv.centre
+    );
+    assert!(
+        !pv.centre.contains("Draft Unread Theme"),
+        "draft context should not bypass saved-field loader rules, got: {}",
+        pv.centre
+    );
+    // 2. Series-header rules: uses Stamp 1 watermark and Stamp 1 series=false override
+    assert!(
+        pv.series_header_lines
+            .iter()
+            .any(|l| l.contains("Watermark: First Watermark")),
+        "series header should use first stamp watermark, got: {:?}",
+        pv.series_header_lines
+    );
+    assert!(
+        !pv.series_header_lines
+            .iter()
+            .any(|l| l.contains("Shared Series")),
+        "series header should merge first stamp series=false override, got: {:?}",
+        pv.series_header_lines
+    );
+    // 3. Rotation + box adjust widening (20x60 rotated -> 60w + 10mm = 70mm+ vs 20mm unrotated) produces fewer heading line breaks
+    let rotated_lines = pv.heading.lines().count();
+    conn.execute(
+        "UPDATE stamps SET native_style_json = '' WHERE rowid = ?1",
+        [row2],
+    )
+    .expect("clear style");
+    let unrotated_pv = preview_stamp_draft_with_config(&conn, "Netherlands", &cfg, &req)
+        .expect("unrotated preview");
+    assert!(
+        rotated_lines < unrotated_pv.heading.lines().count(),
+        "rotated+expanded preview ({} lines) should wrap wider than narrow unrotated ({} lines)",
+        rotated_lines,
+        unrotated_pv.heading.lines().count()
+    );
+
+    // 4. Separate stamp_name toggle hides heading name cleanly even when colnect.name defaults to false
+    assert!(
+        unrotated_pv.heading.contains("Commemorative"),
+        "stamp_name defaults true so heading includes colnect_name"
+    );
+    assert_eq!(unrotated_pv.config_defaults.get("stamp_name"), Some(&true));
+    req.field_visibility.insert("stamp_name".to_string(), false);
+    let hidden_name_pv = preview_stamp_draft_with_config(&conn, "Netherlands", &cfg, &req)
+        .expect("hidden name preview");
+    assert!(
+        !hidden_name_pv.heading.contains("Commemorative"),
+        "setting stamp_name=false must hide colnect_name in heading, got: {}",
+        hidden_name_pv.heading
+    );
+}

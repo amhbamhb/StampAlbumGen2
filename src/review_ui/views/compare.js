@@ -2946,6 +2946,7 @@ function applyLeftEditorCatalogSearchChoice() {
     const code = parseCatalogCodeFromSearchValue(searchEl.value);
     if (!code) return;
     rebuildLeftEditorCatalogTypeOptions(code);
+    scheduleLeftEditorLivePreview(40);
 }
 
 function tryApplyLeftEditorCatalogSearchChoice() {
@@ -2955,6 +2956,7 @@ function tryApplyLeftEditorCatalogSearchChoice() {
     const code = parseCatalogCodeFromSearchValue(searchEl.value);
     if (!code) return; // Silently ignore if parsing fails
     rebuildLeftEditorCatalogTypeOptions(code);
+    scheduleLeftEditorLivePreview(40);
 }
 
 function rebuildLeftEditorCatalogTypeOptions(selectedCode) {
@@ -3037,13 +3039,14 @@ const LEFT_EDITOR_VIS_LABELS = {
     engraving: 'Engraving',
     perforation: 'Perforation',
     catalog_numbers: 'Catalog #',
+    stamp_name: 'Stamp Name (Heading)',
     description: 'Description',
     denomination: 'Denomination',
     color: 'Stamp Color',
     stamps_issued: 'Stamps Issued / Print Run',
     mint_unused: 'Mint / Unused',
     used: 'Used',
-    'colnect.name': 'Colnect Name',
+    'colnect.name': 'Colnect Name (Caption)',
     'colnect.description': 'Colnect Description',
     'colnect.country': 'Colnect Country',
     'colnect.catalog_codes': 'Catalog Codes',
@@ -3255,7 +3258,24 @@ function filterLeftEditorColnectFields() {
     });
 }
 
+function updateLeftEditorApplySeriesBtnState() {
+    const seriesVisBtn = document.getElementById('leftEditorApplySeriesVisBtn');
+    if (!seriesVisBtn) return;
+    const currentLeft = leftEditorMode === 'edit' ? (left[leftIdx] || null) : null;
+    const visible = leftEditorMode === 'edit' && Boolean(currentLeft);
+    seriesVisBtn.style.display = visible ? 'inline-flex' : 'none';
+    if (!visible) return;
+    const savedSeries = String(currentLeft?.series || '').trim();
+    const draftSeries = String(document.getElementById('leftEditorSeries')?.value || '').trim();
+    const disabled = !savedSeries || !draftSeries;
+    seriesVisBtn.disabled = disabled;
+    seriesVisBtn.title = disabled
+        ? 'Assign and save a series name before applying print toggles across a series.'
+        : 'Apply the current print visibility toggles to every stamp in this series.';
+}
+
 function updateLeftEditorPreviewIdentity() {
+    updateLeftEditorApplySeriesBtnState();
     const idEl = document.getElementById('leftEditorPreviewIdentity');
     if (!idEl) return;
     const sg = String(document.getElementById('leftEditorSg')?.value || '').trim();
@@ -3285,6 +3305,7 @@ function collectLeftEditorDraftPayload() {
         context: document.getElementById('leftEditorContext')?.value || '',
         width: document.getElementById('leftEditorWidth')?.value || '',
         height: document.getElementById('leftEditorHeight')?.value || '',
+        colnect_id: document.getElementById('leftEditorColnectId')?.value || '',
         colnect_page_url: document.getElementById('leftEditorColnectPageUrl')?.value || '',
         colnect_name: document.getElementById('leftEditorColnectName')?.value || '',
         colnect_catalog_codes: document.getElementById('leftEditorColnectCatalogCodes')?.value || '',
@@ -3537,10 +3558,7 @@ function openLeftEditor(mode) {
     if (colnectPop) colnectPop.checked = false;
     filterLeftEditorColnectFields();
 
-    const seriesVisBtn = document.getElementById('leftEditorApplySeriesVisBtn');
-    if (seriesVisBtn) {
-        seriesVisBtn.style.display = leftEditorMode === 'edit' && currentLeft ? 'inline-flex' : 'none';
-    }
+    updateLeftEditorApplySeriesBtnState();
     const saveBtn = document.getElementById('leftEditorSaveBtn');
     if (saveBtn) {
         saveBtn.textContent = leftEditorMode === 'add' ? 'Add Stamp' : 'Save Stamp';
@@ -3567,6 +3585,10 @@ async function applyLeftEditorFieldVisibilityToSeries() {
     const currentLeft = left[leftIdx];
     if (!currentLeft) {
         setLeftEditorStatus('No current stamp selected.', 'error');
+        return;
+    }
+    if (!String(currentLeft.series || '').trim()) {
+        setLeftEditorStatus('Cannot apply print toggles to series: this stamp has no series name.', 'error');
         return;
     }
     pruneRedundantLeftEditorVisibilityOverrides();
@@ -6016,11 +6038,19 @@ async function saveStampStyle(applyToSeries) {
             setStampStyleStatus(data.message || 'Failed to save stamp style.', 'error');
             return;
         }
+        const styleMap = new Map(
+            Array.isArray(data.updated_styles)
+                ? data.updated_styles.map(pair => [String(pair[0]), String(pair[1] || '')])
+                : []
+        );
         const affected = new Set((data.affected_rowids || [l.rowid]).map(id => String(id)));
-        const nextJson = String(data.native_style_json || '');
+        const fallbackJson = String(data.native_style_json || '');
         for (const item of left) {
-            if (affected.has(String(item.rowid))) {
-                item.native_style_json = nextJson;
+            const key = String(item.rowid);
+            if (styleMap.has(key)) {
+                item.native_style_json = styleMap.get(key);
+            } else if (affected.has(key)) {
+                item.native_style_json = fallbackJson;
             }
         }
         const statusEl = document.getElementById('status');

@@ -510,3 +510,434 @@ fn field_visibility_and_native_style_updates_preserve_each_other_and_apply_to_se
     assert_eq!(parsed_after.border_color, "#1d4ed8");
     assert_eq!(parsed_after.field_visibility, vis);
 }
+
+#[test]
+fn series_updates_reject_empty_series_roll_back_on_error_and_return_per_row_styles() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("series_tx_test.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let conn = crate::db_utils::init_db(&db_str).expect("init db");
+
+    // Two unnamed stamps in the same year must NOT be treated as one series
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, description, image_path, native_style_json, uniq_key)
+         VALUES ('Berlin', '', 1950, 'U1', 'Unnamed 1', 'images/u1.jpg', '', 'be|1950|u1')",
+        [],
+    )
+    .expect("insert unnamed 1");
+    let unnamed1 = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, description, image_path, native_style_json, uniq_key)
+         VALUES ('Berlin', '', 1950, 'U2', 'Unnamed 2', 'images/u2.jpg', '', 'be|1950|u2')",
+        [],
+    )
+    .expect("insert unnamed 2");
+    let unnamed2 = conn.last_insert_rowid();
+
+    let mut vis = std::collections::BTreeMap::new();
+    vis.insert("description".to_string(), false);
+    let rej_vis = save_stamp_field_visibility(
+        &conn,
+        SaveFieldVisibilityRequest {
+            rowid: unnamed1,
+            field_visibility: vis.clone(),
+            apply_to_series: true,
+        },
+    );
+    assert!(!rej_vis.ok, "empty series visibility update must fail");
+    let rej_style = save_stamp_native_style(
+        &conn,
+        SaveStampStyleRequest {
+            rowid: unnamed1,
+            style: crate::native_pdf::stamp_style::StampNativeStyle {
+                border_color: "#112233".to_string(),
+                ..Default::default()
+            },
+            apply_to_series: true,
+        },
+    );
+    assert!(!rej_style.ok, "empty series style update must fail");
+    let u2_json: String = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [unnamed2],
+            |r| r.get(0),
+        )
+        .expect("query unnamed2");
+    assert!(
+        u2_json.is_empty(),
+        "unrelated unnamed stamp must remain untouched"
+    );
+
+    // Two named series stamps with distinct per-stamp field_visibility overrides
+    conn.execute(
+        r#"INSERT INTO stamps (country, series, year, sg_number, description, image_path, native_style_json, uniq_key)
+         VALUES ('Berlin', 'Named Series', 1952, 'N1', 'First', 'images/n1.jpg', '{"field_visibility":{"description":false}}', 'be|1952|n1')"#,
+        [],
+    )
+    .expect("insert n1");
+    let n1 = conn.last_insert_rowid();
+    conn.execute(
+        r#"INSERT INTO stamps (country, series, year, sg_number, description, image_path, native_style_json, uniq_key)
+         VALUES ('Berlin', 'Named Series', 1952, 'N2', 'Second', 'images/n2.jpg', '{"field_visibility":{"colnect.paper":false}}', 'be|1952|n2')"#,
+        [],
+    )
+    .expect("insert n2");
+    let n2 = conn.last_insert_rowid();
+
+    // Series style save must return per-row updated_styles preserving each stamp's own toggles
+    let style_resp = save_stamp_native_style(
+        &conn,
+        SaveStampStyleRequest {
+            rowid: n1,
+            style: crate::native_pdf::stamp_style::StampNativeStyle {
+                border_color: "#0f766e".to_string(),
+                ..Default::default()
+            },
+            apply_to_series: true,
+        },
+    );
+    assert!(
+        style_resp.ok,
+        "series style save failed: {}",
+        style_resp.message
+    );
+    assert_eq!(style_resp.updated_styles.len(), 2);
+    let n1_ret = style_resp
+        .updated_styles
+        .iter()
+        .find(|(id, _)| *id == n1)
+        .map(|(_, j)| j.as_str())
+        .expect("n1 updated_styles");
+    let n2_ret = style_resp
+        .updated_styles
+        .iter()
+        .find(|(id, _)| *id == n2)
+        .map(|(_, j)| j.as_str())
+        .expect("n2 updated_styles");
+    let n1_parsed =
+        crate::native_pdf::stamp_style::StampNativeStyle::from_json_str(n1_ret).expect("parse n1");
+    let n2_parsed =
+        crate::native_pdf::stamp_style::StampNativeStyle::from_json_str(n2_ret).expect("parse n2");
+    assert_eq!(n1_parsed.field_visibility.get("description"), Some(&false));
+    assert_eq!(n1_parsed.field_visibility.get("colnect.paper"), None);
+    assert_eq!(
+        n2_parsed.field_visibility.get("colnect.paper"),
+        Some(&false)
+    );
+    assert_eq!(n2_parsed.field_visibility.get("description"), None);
+
+    // Inject a trigger that fails updates on n2 to prove transactional rollback of n1
+    conn.execute(
+        &format!(
+            "CREATE TRIGGER fail_n2_style BEFORE UPDATE OF native_style_json ON stamps
+             WHEN NEW.rowid = {} BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
+            n2
+        ),
+        [],
+    )
+    .expect("create fail trigger");
+
+    let failed_style = save_stamp_native_style(
+        &conn,
+        SaveStampStyleRequest {
+            rowid: n1,
+            style: crate::native_pdf::stamp_style::StampNativeStyle {
+                border_color: "#ff0000".to_string(),
+                ..Default::default()
+            },
+            apply_to_series: true,
+        },
+    );
+    assert!(!failed_style.ok, "series style must fail when row 2 fails");
+    let n1_after_style_fail: String = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [n1],
+            |r| r.get(0),
+        )
+        .expect("query n1");
+    assert_eq!(
+        n1_after_style_fail, n1_ret,
+        "row 1 must be rolled back when row 2 fails in series style update"
+    );
+
+    let failed_vis = save_stamp_field_visibility(
+        &conn,
+        SaveFieldVisibilityRequest {
+            rowid: n1,
+            field_visibility: vis,
+            apply_to_series: true,
+        },
+    );
+    assert!(
+        !failed_vis.ok,
+        "series visibility must fail when row 2 fails"
+    );
+    let n1_after_vis_fail: String = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [n1],
+            |r| r.get(0),
+        )
+        .expect("query n1");
+    assert_eq!(
+        n1_after_vis_fail, n1_ret,
+        "row 1 must be rolled back when row 2 fails in series visibility update"
+    );
+}
+
+#[test]
+fn add_and_save_left_stamp_roll_back_on_visibility_failure_and_warn_without_column() {
+    // 1. Database without optional native_style_json column warns when adding with visibility overrides
+    let dir_old = tempfile::tempdir().expect("tempdir old");
+    let db_old = dir_old.path().join("legacy_no_style.db");
+    let db_old_str = db_old.to_string_lossy().to_string();
+    let conn_old = Connection::open(&db_old_str).expect("open legacy db");
+    conn_old
+        .execute_batch(
+            "CREATE TABLE stamps (
+                country TEXT, series TEXT, year INTEGER, month TEXT, month_num INTEGER, day TEXT,
+                sg_number TEXT, catalog_code TEXT, uniq_key TEXT, type TEXT, denomination TEXT,
+                color TEXT, description TEXT, stamps_issued TEXT, issue_location TEXT,
+                quantity_printed TEXT, mint_condition TEXT, unused TEXT, used TEXT, letter_fdc TEXT,
+                currency TEXT, image_path TEXT, remote_image_url TEXT, original_image_url TEXT,
+                image_width_px INTEGER, image_height_px INTEGER, watermark TEXT, design TEXT,
+                engraving TEXT, perforation TEXT, context TEXT,
+                colnect_page_url TEXT, colnect_image_url TEXT, colnect_id TEXT, colnect_name TEXT,
+                colnect_catalog_codes TEXT, colnect_country TEXT, colnect_width TEXT, colnect_height TEXT,
+                colnect_format TEXT, colnect_emission TEXT, colnect_printing TEXT, colnect_paper TEXT,
+                colnect_gum TEXT, colnect_ord_mi TEXT, colnect_ord_sn TEXT, colnect_ord_yt TEXT,
+                colnect_face_value TEXT, colnect_currency TEXT, colnect_ord_sg TEXT, colnect_expiry_date TEXT,
+                colnect_print_run TEXT, colnect_colors TEXT, colnect_parent_item TEXT, colnect_variant TEXT,
+                colnect_overprint_variant TEXT, colnect_score TEXT, colnect_accuracy TEXT, colnect_list TEXT,
+                colnect_quantity TEXT, colnect_condition TEXT, colnect_public_note TEXT, colnect_private_note TEXT
+            );",
+        )
+        .expect("create legacy schema");
+    let mut vis = std::collections::BTreeMap::new();
+    vis.insert("description".to_string(), false);
+    let add_legacy = add_left_stamp(
+        &conn_old,
+        &db_old_str,
+        "Legacy",
+        AddLeftStampRequest {
+            source_rowid: None,
+            sg_number: "L1".to_string(),
+            catalog_code: "sg".to_string(),
+            year: 1950,
+            series: "Legacy Series".to_string(),
+            description: "Desc".to_string(),
+            watermark: String::new(),
+            design: String::new(),
+            engraving: String::new(),
+            perforation: String::new(),
+            context: String::new(),
+            width: String::new(),
+            height: String::new(),
+            image_mode: Some("keep".to_string()),
+            upload_filename: None,
+            upload_data_url: None,
+            colnect_page_url: String::new(),
+            colnect_image_url: String::new(),
+            colnect_id: String::new(),
+            colnect_name: String::new(),
+            colnect_catalog_codes: String::new(),
+            colnect_country: String::new(),
+            colnect_width: String::new(),
+            colnect_height: String::new(),
+            colnect_format: String::new(),
+            colnect_emission: String::new(),
+            colnect_printing: String::new(),
+            colnect_paper: String::new(),
+            colnect_gum: String::new(),
+            colnect_ord_mi: String::new(),
+            colnect_ord_sn: String::new(),
+            colnect_ord_yt: String::new(),
+            colnect_face_value: String::new(),
+            colnect_currency: String::new(),
+            colnect_ord_sg: String::new(),
+            colnect_expiry_date: String::new(),
+            colnect_print_run: String::new(),
+            colnect_colors: String::new(),
+            colnect_parent_item: String::new(),
+            colnect_variant: String::new(),
+            colnect_overprint_variant: String::new(),
+            colnect_score: String::new(),
+            colnect_accuracy: String::new(),
+            colnect_list: String::new(),
+            colnect_quantity: String::new(),
+            colnect_condition: String::new(),
+            colnect_public_note: String::new(),
+            colnect_private_note: String::new(),
+            field_visibility: Some(vis.clone()),
+        },
+    );
+    assert!(
+        add_legacy.ok,
+        "legacy add should succeed: {}",
+        add_legacy.message
+    );
+    assert!(
+        add_legacy.message.contains("Optional DB Update"),
+        "expected Optional DB Update warning, got: {}",
+        add_legacy.message
+    );
+
+    // 2. Database with native_style_json column rolls back INSERT/UPDATE if visibility UPDATE fails
+    let dir = tempfile::tempdir().expect("tempdir tx");
+    let db_path = dir.path().join("vis_tx_fail.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let conn = crate::db_utils::init_db(&db_str).expect("init db");
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, description, image_path, uniq_key)
+         VALUES ('Berlin', 'Series A', 1950, '10', 'Orig Desc', '', 'be|1950|10')",
+        [],
+    )
+    .expect("insert existing");
+    let existing_rowid = conn.last_insert_rowid();
+    conn.execute(
+        "CREATE TRIGGER fail_vis_update BEFORE UPDATE OF native_style_json ON stamps
+         BEGIN SELECT RAISE(ABORT, 'vis write failed'); END;",
+        [],
+    )
+    .expect("create fail_vis_update trigger");
+
+    let add_fail = add_left_stamp(
+        &conn,
+        &db_str,
+        "Berlin",
+        AddLeftStampRequest {
+            source_rowid: None,
+            sg_number: "99".to_string(),
+            catalog_code: "sg".to_string(),
+            year: 1950,
+            series: "Series A".to_string(),
+            description: "Should rollback".to_string(),
+            watermark: String::new(),
+            design: String::new(),
+            engraving: String::new(),
+            perforation: String::new(),
+            context: String::new(),
+            width: String::new(),
+            height: String::new(),
+            image_mode: Some("keep".to_string()),
+            upload_filename: None,
+            upload_data_url: None,
+            colnect_page_url: String::new(),
+            colnect_image_url: String::new(),
+            colnect_id: String::new(),
+            colnect_name: String::new(),
+            colnect_catalog_codes: String::new(),
+            colnect_country: String::new(),
+            colnect_width: String::new(),
+            colnect_height: String::new(),
+            colnect_format: String::new(),
+            colnect_emission: String::new(),
+            colnect_printing: String::new(),
+            colnect_paper: String::new(),
+            colnect_gum: String::new(),
+            colnect_ord_mi: String::new(),
+            colnect_ord_sn: String::new(),
+            colnect_ord_yt: String::new(),
+            colnect_face_value: String::new(),
+            colnect_currency: String::new(),
+            colnect_ord_sg: String::new(),
+            colnect_expiry_date: String::new(),
+            colnect_print_run: String::new(),
+            colnect_colors: String::new(),
+            colnect_parent_item: String::new(),
+            colnect_variant: String::new(),
+            colnect_overprint_variant: String::new(),
+            colnect_score: String::new(),
+            colnect_accuracy: String::new(),
+            colnect_list: String::new(),
+            colnect_quantity: String::new(),
+            colnect_condition: String::new(),
+            colnect_public_note: String::new(),
+            colnect_private_note: String::new(),
+            field_visibility: Some(vis.clone()),
+        },
+    );
+    assert!(!add_fail.ok, "add_left_stamp must fail on visibility error");
+    let count_99: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM stamps WHERE sg_number = '99'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("count 99");
+    assert_eq!(count_99, 0, "failed add_left_stamp must roll back INSERT");
+
+    let save_fail = save_left_stamp(
+        &conn,
+        &db_str,
+        "Berlin",
+        SaveLeftStampRequest {
+            rowid: existing_rowid,
+            sg_number: "10".to_string(),
+            catalog_code: "sg".to_string(),
+            year: 1950,
+            series: "Series A".to_string(),
+            description: "Mutated Desc".to_string(),
+            watermark: String::new(),
+            design: String::new(),
+            engraving: String::new(),
+            perforation: String::new(),
+            context: String::new(),
+            width: String::new(),
+            height: String::new(),
+            image_mode: Some("keep".to_string()),
+            upload_filename: None,
+            upload_data_url: None,
+            colnect_page_url: String::new(),
+            colnect_image_url: String::new(),
+            colnect_id: String::new(),
+            colnect_name: String::new(),
+            colnect_catalog_codes: String::new(),
+            colnect_country: String::new(),
+            colnect_width: String::new(),
+            colnect_height: String::new(),
+            colnect_format: String::new(),
+            colnect_emission: String::new(),
+            colnect_printing: String::new(),
+            colnect_paper: String::new(),
+            colnect_gum: String::new(),
+            colnect_ord_mi: String::new(),
+            colnect_ord_sn: String::new(),
+            colnect_ord_yt: String::new(),
+            colnect_face_value: String::new(),
+            colnect_currency: String::new(),
+            colnect_ord_sg: String::new(),
+            colnect_expiry_date: String::new(),
+            colnect_print_run: String::new(),
+            colnect_colors: String::new(),
+            colnect_parent_item: String::new(),
+            colnect_variant: String::new(),
+            colnect_overprint_variant: String::new(),
+            colnect_score: String::new(),
+            colnect_accuracy: String::new(),
+            colnect_list: String::new(),
+            colnect_quantity: String::new(),
+            colnect_condition: String::new(),
+            colnect_public_note: String::new(),
+            colnect_private_note: String::new(),
+            field_visibility: Some(vis),
+        },
+    );
+    assert!(
+        !save_fail.ok,
+        "save_left_stamp must fail on visibility error"
+    );
+    let desc_after: String = conn
+        .query_row(
+            "SELECT description FROM stamps WHERE rowid = ?1",
+            [existing_rowid],
+            |r| r.get(0),
+        )
+        .expect("query desc");
+    assert_eq!(
+        desc_after, "Orig Desc",
+        "failed save_left_stamp must roll back metadata UPDATE"
+    );
+}
