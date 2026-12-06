@@ -5359,11 +5359,14 @@ function updateStampStyleFitIndicator(s) {
     const estMetaH = headingLines * 2.8 + captionLines * 2.5;
     const exceedsHeight = boxH + estMetaH > pageH - 2.0;
     const exceedsWidth = boxW > pageW - 2.0;
+    const widthScale = boxW > pageW ? (pageW / boxW) : 1.0;
+    const heightAfterWidthFit = Math.max(1.0, boxH * widthScale);
+    const exceedsHeightAfterWidthFit = heightAfterWidthFit + estMetaH > pageH - 2.0;
     const isRotated = normalizeStampRotationDeg(s.image_rotation_deg) !== null;
     const canAutoFitHeight = !!s.feature_box_auto_expand || isRotated || (insideTextH > 0 && (insideTextH + minPhotoH) > availInsideH);
     if (exceedsHeight || exceedsWidth) {
         const adjHint = adj > 0 ? ` Reducing Box Size Adjust (+${adj.toFixed(1)} mm) will give it more breathing room.` : '';
-        if (exceedsHeight && !canAutoFitHeight) {
+        if (exceedsHeightAfterWidthFit && !canAutoFitHeight) {
             el.classList.add('is-error');
             el.textContent = `Exceeds usable page height (${boxW.toFixed(1)}×${boxH.toFixed(1)} mm + ~${estMetaH.toFixed(0)} mm heading/caption > ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm usable page area): Native PDF will not auto-fit height without Dedicated Showcase Row — enable Dedicated Showcase Row or reduce dimensions / Box Size Adjust.${adjHint}`;
             return;

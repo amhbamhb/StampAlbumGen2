@@ -2607,15 +2607,17 @@ where
                     .to_string();
                 // Use precomputed estimates from the pre-pass so row packing,
                 // page-fit checks, and emitted dimensions stay in sync.
-                let mut est_width_mm = stamp
+                let physical_width_mm = stamp
                     .est_width_mm
                     .unwrap_or(series_avg_w_mm.unwrap_or(reference_width_mm ));
-                let mut est_height_mm = stamp
+                let physical_height_mm = stamp
                     .est_height_mm
                     .unwrap_or(series_avg_h_mm.unwrap_or(reference_height_mm ));
+                let clearance_width_mm = extra_width_mm + stamp_box_adjust;
+                let clearance_height_mm = extra_height_mm + stamp_box_adjust;
                 // Apply extra_width_mm/extra_height_mm adjustments to width/height (additive)
-                est_width_mm += extra_width_mm;
-                est_height_mm += extra_height_mm;
+                let est_width_mm = physical_width_mm + extra_width_mm;
+                let est_height_mm = physical_height_mm + extra_height_mm;
                 // Debug: emit detailed per-stamp sizing diagnostics when debug logging enabled
                 // debug!("Stamp [{}|{}] DB_px=({:?},{:?}) mm_per_px=({:.6},{:.6}) pre_scale_mm=({:.2},{:.2}) scale={:.4} img_new=(w:{:.2},h:{:.2}) box_adjust={:.2} emit_mm_before_adjust=({:.2},{:.2}) emit_mm_final=({:.2},{:.2})",
                 //         album_name,
@@ -2818,6 +2820,15 @@ where
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
                         if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(
+                                output,
+                                "{}{:.2} {:.2} {:.2} {:.2}",
+                                crate::native_pdf::stamp_style::NATIVE_STAMP_PHYSICAL_DIMS_MARKER,
+                                physical_width_mm,
+                                physical_height_mm,
+                                clearance_width_mm,
+                                clearance_height_mm
+                            );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
@@ -2987,6 +2998,15 @@ where
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
                         if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(
+                                output,
+                                "{}{:.2} {:.2} {:.2} {:.2}",
+                                crate::native_pdf::stamp_style::NATIVE_STAMP_PHYSICAL_DIMS_MARKER,
+                                physical_width_mm,
+                                physical_height_mm,
+                                clearance_width_mm,
+                                clearance_height_mm
+                            );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
@@ -3019,6 +3039,15 @@ where
                             include_perforation: config.include_perforation.unwrap_or(true),
                         };
                         if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
+                            let _ = writeln!(
+                                output,
+                                "{}{:.2} {:.2} {:.2} {:.2}",
+                                crate::native_pdf::stamp_style::NATIVE_STAMP_PHYSICAL_DIMS_MARKER,
+                                physical_width_mm,
+                                physical_height_mm,
+                                clearance_width_mm,
+                                clearance_height_mm
+                            );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
                         let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, false, &ctx);

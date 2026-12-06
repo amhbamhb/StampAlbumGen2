@@ -10,6 +10,37 @@ use serde::{Deserialize, Serialize};
 /// Per-stamp styling is a Native PDF (`.stampalbum`) feature only.
 pub const NATIVE_STAMP_STYLE_MARKER: &str = "# NATIVE_STAMP_STYLE ";
 
+/// Comment marker emitted into `.txt` immediately before a styled stamp carrying its
+/// physical (pre-clearance, pre-adjust) dimensions and per-axis clearance additions:
+/// `# NATIVE_STAMP_PHYSICAL_DIMS <phys_w> <phys_h> <add_w> <add_h>`.
+/// Classic AlbumEasy ignores `#` comments, while `.stampalbum` conversion rotates only
+/// `(phys_w, phys_h)` before reapplying `(add_w, add_h)` so per-axis mounting clearance
+/// is never rotated or enlarged.
+pub const NATIVE_STAMP_PHYSICAL_DIMS_MARKER: &str = "# NATIVE_STAMP_PHYSICAL_DIMS ";
+
+/// Parse the 4 space-separated millimeter values `(phys_w, phys_h, add_w, add_h)` from
+/// the payload after [`NATIVE_STAMP_PHYSICAL_DIMS_MARKER`].
+pub fn parse_physical_dims_marker(raw: &str) -> Option<(f64, f64, f64, f64)> {
+    let mut parts = raw.split_whitespace();
+    let phys_w: f64 = parts.next()?.parse().ok()?;
+    let phys_h: f64 = parts.next()?.parse().ok()?;
+    let add_w: f64 = parts.next()?.parse().ok()?;
+    let add_h: f64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if !phys_w.is_finite()
+        || !phys_h.is_finite()
+        || !add_w.is_finite()
+        || !add_h.is_finite()
+        || phys_w <= 0.0
+        || phys_h <= 0.0
+    {
+        return None;
+    }
+    Some((phys_w, phys_h, add_w, add_h))
+}
+
 /// Valid Native PDF border styles accepted by `InnerBorderStyle::parse`.
 pub const VALID_BORDER_STYLES: &[&str] =
     &["SOLID", "DOTTED", "DASHED", "DOT_DASH", "BLANK", "CORNER"];

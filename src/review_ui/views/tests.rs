@@ -332,9 +332,14 @@ fn config_editor_groups_colnect_fields_high_with_distinct_colors() {
 #[test]
 fn compare_html_fit_indicator_does_not_promise_unavailable_height_autofit() {
     let html = render_html(&minimal_payload());
+    assert!(html.contains("const widthScale = boxW > pageW ? (pageW / boxW) : 1.0;"));
+    assert!(html.contains("const heightAfterWidthFit = Math.max(1.0, boxH * widthScale);"));
+    assert!(html.contains(
+        "const exceedsHeightAfterWidthFit = heightAfterWidthFit + estMetaH > pageH - 2.0;"
+    ));
     assert!(html.contains(
         "const canAutoFitHeight = !!s.feature_box_auto_expand || isRotated || (insideTextH > 0 && (insideTextH + minPhotoH) > availInsideH);"
     ));
-    assert!(html.contains("if (exceedsHeight && !canAutoFitHeight)"));
+    assert!(html.contains("if (exceedsHeightAfterWidthFit && !canAutoFitHeight)"));
     assert!(html.contains("Native PDF will not auto-fit height without Dedicated Showcase Row"));
 }

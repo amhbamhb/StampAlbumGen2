@@ -1338,3 +1338,135 @@ fn rotated_rows_with_page_centering_and_trailing_vspace_paginate_cleanly() -> Re
     assert_eq!(pages2[1].frames.len(), 1);
     Ok(())
 }
+
+#[test]
+fn page_centering_preserved_when_native_overrides_are_inactive_or_zero() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let txt_source = concat!(
+        "ALBUM_PAGES_SIZE (215.9 279.4)\n",
+        "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n",
+        "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n",
+        "ALBUM_PAGES_SPACING (4.0 4.0)\n",
+        "PAGE_START\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (12.5)\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_AUTO_EXPAND (OFF)\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (0)\n",
+        "STAMP_ADD (40.0 30.0 \"\" \"\" \"\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        "PAGE_START\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (18.0)\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (90)\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (0)\n",
+        "STAMP_ADD (40.0 30.0 \"\" \"\" \"\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+    );
+    let txt_path = temp.path().join("inactive_overrides.txt");
+    let out_path = temp.path().join("inactive_overrides.stampalbum");
+    std::fs::write(&txt_path, txt_source).map_err(|e| e.to_string())?;
+
+    let _report = convert_txt_to_stampalbum(&txt_path, &out_path)?;
+    let converted = std::fs::read_to_string(&out_path).map_err(|e| e.to_string())?;
+    assert!(
+        converted.contains("PAGE_VSPACE (12.5)"),
+        "OFF/0 native commands must preserve PAGE_CENTERING spacer:\n{converted}"
+    );
+    assert!(
+        converted.contains("PAGE_VSPACE (18.0)"),
+        "rotation reset to 0 before STAMP_ADD must preserve PAGE_CENTERING spacer:\n{converted}"
+    );
+    Ok(())
+}
+
+#[test]
+fn paragraph_body_preserves_page_centering_vspace_and_native_override_text() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let txt_source = concat!(
+        "ALBUM_PAGES_SIZE (215.9 279.4)\n",
+        "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n",
+        "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n",
+        "ALBUM_PAGES_SPACING (4.0 4.0)\n",
+        "PAGE_START\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (15.0)\n",
+        "PAGE_TEXT_PARAGRAPH_START (HN 8 LEFT 0.0 1.0)\n",
+        "Documentation note mentioning NATIVE_STAMP_IMAGE_ROTATE (90)\n",
+        "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+        "PAGE_TEXT_PARAGRAPH_END\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "STAMP_ADD (40.0 30.0 \"\" \"\" \"\" \"\")\n",
+        "PAGE_START\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (25.0)\n",
+        "PAGE_TEXT_PARAGRAPH_START (HN 8 LEFT 0.0 1.0)\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (10.0)\n",
+        "PAGE_TEXT_PARAGRAPH_END\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "# NATIVE_STAMP_STYLE {\"image_rotation_deg\":90.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD (40.0 30.0 \"\" \"\" \"\" \"\")\n",
+    );
+    let txt_path = temp.path().join("paragraph_directives.txt");
+    let out_path = temp.path().join("paragraph_directives.stampalbum");
+    std::fs::write(&txt_path, txt_source).map_err(|e| e.to_string())?;
+
+    let _report = convert_txt_to_stampalbum(&txt_path, &out_path)?;
+    let converted = std::fs::read_to_string(&out_path).map_err(|e| e.to_string())?;
+    assert!(
+        converted.contains("PAGE_VSPACE (15.0)"),
+        "override text inside paragraph body must not trigger PAGE_CENTERING stripping:\n{converted}"
+    );
+    assert!(
+        !converted.contains("PAGE_VSPACE (25.0)"),
+        "real top-of-page PAGE_CENTERING spacer on rotated page should still be stripped:\n{converted}"
+    );
+    assert!(
+        converted.contains("# PAGE_CENTERING\nPAGE_VSPACE (10.0)\nPAGE_TEXT_PARAGRAPH_END"),
+        "literal # PAGE_CENTERING and PAGE_VSPACE inside paragraph text must be preserved:\n{converted}"
+    );
+    Ok(())
+}
+
+#[test]
+fn physical_dims_marker_rotates_only_physical_stamp_before_reapplying_clearance() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let txt_source = concat!(
+        "ALBUM_PAGES_SIZE (215.9 279.4)\n",
+        "ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n",
+        "ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)\n",
+        "ALBUM_PAGES_SPACING (4.0 4.0)\n",
+        "PAGE_START\n",
+        "ROW_START_ES (HN 6 0.2)\n",
+        "# NATIVE_STAMP_PHYSICAL_DIMS 40.00 30.00 6.00 2.00\n",
+        "# NATIVE_STAMP_STYLE {\"image_rotation_deg\":90.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (46.0 32.0 \"images/s1.png\" \"10c\" \"90 deg\" \"\")\n",
+        "# NATIVE_STAMP_PHYSICAL_DIMS 40.00 30.00 6.00 2.00\n",
+        "# NATIVE_STAMP_STYLE {\"image_rotation_deg\":45.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (46.0 32.0 \"images/s2.png\" \"20c\" \"45 deg\" \"\")\n",
+    );
+    let txt_path = temp.path().join("physical_dims.txt");
+    let out_path = temp.path().join("physical_dims.stampalbum");
+    std::fs::write(&txt_path, txt_source).map_err(|e| e.to_string())?;
+
+    let _report = convert_txt_to_stampalbum(&txt_path, &out_path)?;
+    let converted = std::fs::read_to_string(&out_path).map_err(|e| e.to_string())?;
+    assert!(
+        !converted.contains("# NATIVE_STAMP_PHYSICAL_DIMS"),
+        "internal physical dims marker should be consumed during conversion:\n{converted}"
+    );
+    assert!(
+        converted.contains("STAMP_ADD_IMG (36.0 42.0 \"images/s1.png\""),
+        "90 deg rotation of 40x30 physical stamp with 6/2 clearance must yield 36.0 x 42.0 (not 32.0 x 46.0):\n{converted}"
+    );
+    // 45 deg: 40*cos(45)+30*sin(45) = 49.4975 -> +6.0 = 55.5, +2.0 = 51.5
+    assert!(
+        converted.contains("STAMP_ADD_IMG (55.5 51.5 \"images/s2.png\""),
+        "45 deg rotation of 40x30 physical stamp with 6/2 clearance must yield 55.5 x 51.5:\n{converted}"
+    );
+    Ok(())
+}

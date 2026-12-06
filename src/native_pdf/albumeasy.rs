@@ -36,7 +36,10 @@ use super::{
     },
     stamp_inner_border::{BorderStyleState, InnerBorderStyle, StampInnerBorder},
     stamp_rows::RowAlignment,
-    stamp_style::{NATIVE_STAMP_STYLE_MARKER, StampNativeStyle},
+    stamp_style::{
+        NATIVE_STAMP_PHYSICAL_DIMS_MARKER, NATIVE_STAMP_STYLE_MARKER, StampNativeStyle,
+        parse_physical_dims_marker,
+    },
     stamp_text::{
         FooterTextAlignment, FooterTextSide, PositionedStampText, StampTextPolicy,
         position_footer_caption,
@@ -334,13 +337,20 @@ fn is_auto_page_banner_line(raw: &str) -> bool {
 /// following `PAGE_VSPACE` on such pages while keeping normal pages untouched.
 fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
     let mut page_starts: Vec<usize> = Vec::new();
+    let mut page_has_override: Vec<bool> = Vec::new();
     let mut in_paragraph = false;
+    let mut rotation_deg = 0.0_f64;
+    let mut auto_expand = false;
+    let mut saved_stack: Vec<(f64, bool)> = Vec::new();
     for (idx, line) in lines.iter().enumerate() {
         let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
         if in_paragraph {
             if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
                 in_paragraph = false;
             }
+            continue;
+        }
+        if trimmed.is_empty() {
             continue;
         }
         let cmd = trimmed
@@ -355,6 +365,49 @@ fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
         }
         if is_page_start_statement(line) {
             page_starts.push(idx);
+            page_has_override.push(false);
+            continue;
+        }
+        match cmd.as_str() {
+            "ALBUM_STAMP_SETTINGS_SAVE" | "NATIVE_STAMP_SETTINGS_SAVE" => {
+                saved_stack.push((rotation_deg, auto_expand));
+            }
+            "ALBUM_STAMP_SETTINGS_RESTORE" | "NATIVE_STAMP_SETTINGS_RESTORE" => {
+                if let Some((saved_rot, saved_expand)) = saved_stack.pop() {
+                    rotation_deg = saved_rot;
+                    auto_expand = saved_expand;
+                }
+            }
+            "NATIVE_STAMP_IMAGE_ROTATE" => {
+                if let Ok(c) = command(trimmed, idx + 1)
+                    && c.args.len() == 1
+                    && !c.args[0].quoted
+                    && let Ok(deg) = c.args[0].value.parse::<f64>()
+                {
+                    rotation_deg = super::stamp_style::normalize_rotation_deg(deg).unwrap_or(0.0);
+                }
+            }
+            "NATIVE_STAMP_AUTO_EXPAND" => {
+                if let Ok(c) = command(trimmed, idx + 1)
+                    && c.args.len() == 1
+                    && !c.args[0].quoted
+                {
+                    match c.args[0].value.to_ascii_uppercase().as_str() {
+                        "ON" | "TRUE" | "YES" | "1" => auto_expand = true,
+                        "OFF" | "FALSE" | "NO" | "0" => auto_expand = false,
+                        _ => {}
+                    }
+                }
+            }
+            "STAMP_ADD" | "STAMP_ADD_IMG" => {
+                if let Some(flag) = page_has_override.last_mut()
+                    && (super::stamp_style::normalize_rotation_deg(rotation_deg).is_some()
+                        || auto_expand)
+                {
+                    *flag = true;
+                }
+            }
+            _ => {}
         }
     }
     if page_starts.is_empty() {
@@ -363,17 +416,35 @@ fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
 
     let mut drop_line = vec![false; lines.len()];
     for (p_idx, &start_idx) in page_starts.iter().enumerate() {
-        let end_idx = page_starts.get(p_idx + 1).copied().unwrap_or(lines.len());
-        let has_native_flow_override = lines[start_idx..end_idx].iter().any(|l| {
-            let trimmed = strip_comment(l).trim().to_ascii_uppercase();
-            trimmed.starts_with("NATIVE_STAMP_IMAGE_ROTATE")
-                || trimmed.starts_with("NATIVE_STAMP_AUTO_EXPAND")
-        });
-        if !has_native_flow_override {
+        if !page_has_override[p_idx] {
             continue;
         }
+        let end_idx = page_starts.get(p_idx + 1).copied().unwrap_or(lines.len());
         let mut idx = start_idx;
+        let mut in_para = false;
         while idx < end_idx {
+            let trimmed = strip_comment(&lines[idx])
+                .trim()
+                .trim_end_matches(';')
+                .trim();
+            if in_para {
+                if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
+                    in_para = false;
+                }
+                idx += 1;
+                continue;
+            }
+            let cmd = trimmed
+                .split('(')
+                .next()
+                .unwrap_or(trimmed)
+                .trim()
+                .to_ascii_uppercase();
+            if cmd == "PAGE_TEXT_PARAGRAPH_START" {
+                in_para = true;
+                idx += 1;
+                continue;
+            }
             if lines[idx].trim().eq_ignore_ascii_case("# PAGE_CENTERING") {
                 drop_line[idx] = true;
                 if idx + 1 < end_idx {
@@ -724,6 +795,7 @@ pub fn convert_txt_to_stampalbum(
     let mut first_statement_seen = false;
     let mut legacy_block: Vec<(usize, String)> = Vec::new();
     let mut pending_stamp_style: Option<StampNativeStyle> = None;
+    let mut pending_physical_dims: Option<(f64, f64, f64, f64)> = None;
     let mut post_stamp_style: Option<StampNativeStyle> = None;
 
     fn flush_post_stamp_style(
@@ -751,7 +823,11 @@ pub fn convert_txt_to_stampalbum(
         }
     }
 
-    fn rewrite_stamp_dimensions_for_rotation(cmd_line: &str, style: &StampNativeStyle) -> String {
+    fn rewrite_stamp_dimensions_for_rotation(
+        cmd_line: &str,
+        style: &StampNativeStyle,
+        physical_dims: Option<(f64, f64, f64, f64)>,
+    ) -> String {
         if !style.rotation_adjust_dimensions {
             return cmd_line.to_string();
         }
@@ -811,7 +887,12 @@ pub fn convert_txt_to_stampalbum(
         if !orig_w.is_finite() || !orig_h.is_finite() || orig_w <= 0.0 || orig_h <= 0.0 {
             return cmd_line.to_string();
         }
-        let (rot_w, rot_h) = super::stamp_style::rotated_dimensions_mm(orig_w, orig_h, deg);
+        let (rot_w, rot_h) = if let Some((phys_w, phys_h, add_w, add_h)) = physical_dims {
+            let (rw, rh) = super::stamp_style::rotated_dimensions_mm(phys_w, phys_h, deg);
+            ((rw + add_w).max(0.1), (rh + add_h).max(0.1))
+        } else {
+            super::stamp_style::rotated_dimensions_mm(orig_w, orig_h, deg)
+        };
         if (rot_w - orig_w).abs() < 1e-4 && (rot_h - orig_h).abs() < 1e-4 {
             return cmd_line.to_string();
         }
@@ -833,6 +914,12 @@ pub fn convert_txt_to_stampalbum(
         }
         if trimmed_upper.is_empty() {
             let trimmed_raw = raw.trim();
+            if let Some(dims_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_PHYSICAL_DIMS_MARKER) {
+                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                pending_physical_dims = parse_physical_dims_marker(dims_part);
+                continue;
+            }
             if let Some(json_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_STYLE_MARKER) {
                 flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
                 flush_post_stamp_style(&mut post_stamp_style, &mut lines);
@@ -880,6 +967,7 @@ pub fn convert_txt_to_stampalbum(
             .trim()
             .to_ascii_uppercase();
         if cmd_name == "PAGE_TEXT_PARAGRAPH_START" {
+            pending_physical_dims = None;
             in_paragraph = true;
             supported_commands += 1;
             lines.push(raw.trim_end().to_string());
@@ -894,6 +982,12 @@ pub fn convert_txt_to_stampalbum(
             let active_style = if is_stamp_cmd {
                 pending_stamp_style.take()
             } else {
+                None
+            };
+            let active_physical_dims = if is_stamp_cmd {
+                pending_physical_dims.take()
+            } else {
+                pending_physical_dims = None;
                 None
             };
             if let Some(ref style) = active_style {
@@ -915,7 +1009,7 @@ pub fn convert_txt_to_stampalbum(
                 upgrade_command_to_native(&cmd_name, trimmed_upper, raw)
             {
                 let mut final_upgraded = if let Some(ref style) = active_style {
-                    rewrite_stamp_dimensions_for_rotation(&upgraded, style)
+                    rewrite_stamp_dimensions_for_rotation(&upgraded, style, active_physical_dims)
                 } else {
                     upgraded
                 };
@@ -937,7 +1031,11 @@ pub fn convert_txt_to_stampalbum(
             } else {
                 let mut emitted = raw.trim_end().to_string();
                 if let Some(ref style) = active_style {
-                    emitted = rewrite_stamp_dimensions_for_rotation(&emitted, style);
+                    emitted = rewrite_stamp_dimensions_for_rotation(
+                        &emitted,
+                        style,
+                        active_physical_dims,
+                    );
                     if style.wants_no_frame() {
                         emitted = append_no_frame_if_needed(&emitted);
                     }
@@ -950,6 +1048,7 @@ pub fn convert_txt_to_stampalbum(
                 flush_post_stamp_style(&mut post_stamp_style, &mut lines);
             }
         } else {
+            pending_physical_dims = None;
             let line_no = index + 1;
             let commented = format!("# NATIVE-TODO: {raw}");
             unsupported_names.push(format!("Line {line_no}: {cmd_name}"));
