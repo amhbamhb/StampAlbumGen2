@@ -1003,6 +1003,7 @@ fn draw_text_lines(
 pub(crate) type PdfRuleSegment = ((f64, f64), (f64, f64), f64, NamedColour);
 
 pub(crate) struct ImportedPdfPage {
+    pub settings: PageSettings,
     pub layout: PageLayout,
     pub images: Vec<StampImageSettings>,
     pub text: Vec<super::stamp_text::PositionedStampText>,
