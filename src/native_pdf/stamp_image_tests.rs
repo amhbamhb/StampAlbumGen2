@@ -982,3 +982,69 @@ fn prepare_stamp_image_applies_90_and_45_degree_rotation_without_modifying_sourc
     assert_eq!(original_bytes, after_bytes);
     Ok(())
 }
+
+#[test]
+fn grayscale_rotated_stamp_preserves_colored_mount_fill() -> Result<()> {
+    let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = temporary.path().join("colorful_stamp.png");
+    // Bright saturated red/orange stamp image so grayscale differs sharply from original RGB.
+    image::RgbImage::from_pixel(80, 60, image::Rgb([220, 40, 20]))
+        .save(&path)
+        .map_err(|error| error.to_string())?;
+
+    let ivory = [255u8, 255, 240];
+    let decoded = image::open(&path).map_err(|e| e.to_string())?;
+    let transformed = apply_grayscale_and_rotation(decoded, true, Some(45.0), Some(ivory));
+    let rgba = transformed.to_rgba8();
+
+    // Rotated corner pixels must retain the exact ivory mount RGB (not desaturated gray).
+    assert_eq!(rgba.get_pixel(0, 0).0, [255, 255, 240, 255]);
+    assert_eq!(
+        rgba.get_pixel(rgba.width() - 1, rgba.height() - 1).0,
+        [255, 255, 240, 255]
+    );
+    // Center pixel inside the stamp must be grayscale (R == G == B) and darker than ivory.
+    let center = rgba.get_pixel(rgba.width() / 2, rgba.height() / 2).0;
+    assert_eq!(center[0], center[1]);
+    assert_eq!(center[1], center[2]);
+    assert!(
+        center[0] < 160,
+        "expected grayscale stamp interior luma < 160, got {center:?}"
+    );
+
+    // End-to-end prepare() must succeed with RGBA output carrying the ivory mount color
+    // (whereas unrotated grayscale stays single-channel grayscale).
+    let settings = StampImageSettings {
+        image_path: path,
+        box_bounds: Bounds {
+            left: 40.0,
+            bottom: 40.0,
+            right: 120.0,
+            top: 120.0,
+        },
+        image_scale_pt_per_pixel: 1.0,
+        options: StampImageOptions {
+            grayscale: true,
+            rotation_deg: 45.0,
+            rotation_fill_rgb: Some(ivory),
+            stretch_small: true,
+            ..StampImageOptions::default()
+        },
+        image_padding_horizontal_mm: 0.0,
+        image_padding_vertical_mm: 0.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: None,
+    };
+    let prepared = settings.prepare(&page_layout()?)?;
+    let img = prepared.image.as_ref().ok_or("expected prepared image")?;
+    assert_eq!(img.width(), transformed.width());
+    assert_eq!(img.height(), transformed.height());
+    let pdf_obj = format!("{:?}", img.to_pdf_object());
+    assert!(
+        pdf_obj.contains("DeviceRGB"),
+        "rotated grayscale stamp must encode as DeviceRGB so mount corners stay colored; got {pdf_obj}"
+    );
+    Ok(())
+}
