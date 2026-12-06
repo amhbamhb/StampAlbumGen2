@@ -856,3 +856,80 @@ fn oversized_labels_auto_assemble_without_explicit_flag_and_split_row_cleanly() 
     );
     Ok(())
 }
+
+#[test]
+fn overflow_page_before_subsequent_native_page_start_succeeds_and_updates_page_totals() -> Result<()>
+{
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let images_dir = temp.path().join("images");
+    std::fs::create_dir_all(&images_dir).map_err(|e| e.to_string())?;
+    image::RgbImage::from_pixel(160, 40, image::Rgb([70, 110, 180]))
+        .save(images_dir.join("pane.png"))
+        .map_err(|e| e.to_string())?;
+
+    let source = concat!(
+        "STAMPALBUM 1\n",
+        "NATIVE_PAGE_SIZE (216.0 279.4)\n",
+        "NATIVE_PAGE_MARGINS (10.0 10.0 10.0 10.0)\n",
+        "NATIVE_PAGE_BORDER (0.10 0.50 0.10 1.00)\n",
+        "NATIVE_PAGE_SPACING (3.0 3.0)\n",
+        "ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 \"Page \" \" of $PAGES$\")\n",
+        "NATIVE_PAGE_START\n",
+        "PAGE_TEXT_CENTRE (HN 8 \"Berlin buildings\" 1.0)\n",
+        "PAGE_VSPACE (120.0)\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (40.00)\n",
+        "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+        "STAMP_ADD_IMG (163.0 43.0 \"images/pane.png\" \"10 DM\" \"First pane\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (40.00)\n",
+        "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+        "STAMP_ADD_IMG (163.0 43.0 \"images/pane.png\" \"10 DM\" \"Second pane overflows\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        "NATIVE_PAGE_START\n",
+        "NATIVE_PAGE_SIZE (216.0 279.4)\n",
+        "PAGE_TEXT_CENTRE (HN 8 \"Berlin buildings (continued)\" 1.0)\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (40.00)\n",
+        "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+        "STAMP_ADD_IMG (163.0 43.0 \"images/pane.png\" \"10 DM\" \"Third pane\" \"\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+    );
+
+    let (_settings, pages) = build_pages_with_config(source, temp.path(), None)?;
+    assert_eq!(
+        pages.len(),
+        3,
+        "2 explicit NATIVE_PAGE_START pages plus 1 auto-expanded overflow page must yield 3 pages"
+    );
+    for (idx, page) in pages.iter().enumerate() {
+        let footer = page
+            .layout
+            .footer_number
+            .as_ref()
+            .ok_or("expected footer_number on every page")?;
+        let expected = format!("Page {} of 3", idx + 1);
+        let actual: String = footer
+            .lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(
+            actual,
+            expected,
+            "page {} footer must reflect final post-overflow total page count",
+            idx + 1
+        );
+    }
+
+    let pdf_out = temp.path().join("overflow_total.pdf");
+    let count = render(source, temp.path(), &pdf_out)?;
+    assert_eq!(count, 3);
+    assert!(pdf_out.exists());
+    Ok(())
+}

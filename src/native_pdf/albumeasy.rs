@@ -1842,6 +1842,7 @@ fn flush_onto_pages(
                 )?;
                 *top = layout.content_bounds.top;
                 pages.push(ImportedPdfPage {
+                    settings: page_settings.clone(),
                     layout,
                     images: Vec::new(),
                     text: Vec::new(),
@@ -2773,13 +2774,15 @@ fn build_pages_with_config(
                         page_settings
                             .set_page_spacing(Some(Spacing::parse(&[n(c, 0)?, n(c, 1)?])?));
                     }
+                    let new_page_num = pages.len() + 1;
                     let layout = page_settings.resolve_with_context(
-                        pages.len() + 1,
-                        total,
+                        new_page_num,
+                        total.max(new_page_num),
                         generation_date,
                     )?;
                     top = layout.content_bounds.top;
                     pages.push(ImportedPdfPage {
+                        settings: page_settings.clone(),
                         layout,
                         images: Vec::new(),
                         text: Vec::new(),
@@ -2948,9 +2951,13 @@ fn build_pages_with_config(
                     page_settings.set_size(parsed);
                     let page_num = pages.len();
                     if let Some(page) = pages.last_mut() {
-                        let new_layout =
-                            page_settings.resolve_with_context(page_num, total, generation_date)?;
+                        let new_layout = page_settings.resolve_with_context(
+                            page_num,
+                            total.max(page_num),
+                            generation_date,
+                        )?;
                         top = new_layout.content_bounds.top;
+                        page.settings = page_settings.clone();
                         page.layout = new_layout;
                     }
                 }
@@ -3801,6 +3808,16 @@ fn build_pages_with_config(
         total,
         generation_date,
     )?;
+    let final_total = pages.len();
+    if final_total > total {
+        for (index, page) in pages.iter_mut().enumerate() {
+            let refreshed =
+                page.settings
+                    .resolve_with_context(index + 1, final_total, generation_date)?;
+            page.layout.header_number = refreshed.header_number;
+            page.layout.footer_number = refreshed.footer_number;
+        }
+    }
     Ok((settings, pages))
 }
 
