@@ -1234,3 +1234,107 @@ fn rotated_row_preflight_accounts_for_shared_va_heading_height() -> Result<()> {
     assert!(pdf_out.exists());
     Ok(())
 }
+
+#[test]
+fn rotated_rows_with_page_centering_and_trailing_vspace_paginate_cleanly() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let images_dir = temp.path().join("images");
+    std::fs::create_dir_all(&images_dir).map_err(|e| e.to_string())?;
+    image::RgbImage::from_pixel(160, 40, image::Rgb([60, 90, 150]))
+        .save(images_dir.join("pane.png"))
+        .map_err(|e| e.to_string())?;
+
+    // Reproduces Berlin-1950-2026.txt: classic .txt packed two unrotated 163x43 panes
+    // onto Page 1 with # PAGE_CENTERING / PAGE_VSPACE (8.7) between them, and a third
+    // pane on Page 2 with # PAGE_CENTERING / PAGE_VSPACE (60).
+    let txt_source = concat!(
+        "ALBUM_PAGES_SIZE (216.0 279.4)\n",
+        "ALBUM_PAGES_MARGINS (10.0 10.0 10.0 10.0)\n",
+        "ALBUM_PAGES_BORDER (0.10 0.50 0.10 1.00)\n",
+        "ALBUM_PAGES_SPACING (3.0 3.0)\n",
+        "PAGE_START\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (8.7)\n",
+        "PAGE_TEXT_CENTRE (HN 8 \"Berlin buildings\" 1.0)\n",
+        "PAGE_VSPACE (2)\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "# NATIVE_STAMP_STYLE {\"box_size_adjust_mm\":40.0,\"feature_box_auto_expand\":true,\"image_rotation_deg\":270.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (163.0 43.0 \"images/pane.png\" \"10 DM\" \"Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5\\nLine 6\\nLine 7\\nLine 8\" \"\")\n",
+        "STAMP_HEADING_VA (HN 6 \"Michel : DE-BE MHB1B.3\")\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (8.7)\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "# NATIVE_STAMP_STYLE {\"box_size_adjust_mm\":40.0,\"feature_box_auto_expand\":true,\"image_rotation_deg\":270.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (163.0 43.0 \"images/pane.png\" \"10 DM\" \"Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5\\nLine 6\\nLine 7\\nLine 8\" \"\")\n",
+        "STAMP_HEADING_VA (HN 6 \"Michel : DE-BE MHB1B.4\")\n",
+        "PAGE_START\n",
+        "# PAGE_CENTERING\n",
+        "PAGE_VSPACE (60)\n",
+        "PAGE_TEXT_CENTRE (HN 8 \"Berlin buildings\" 1.0)\n",
+        "PAGE_VSPACE (2)\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "# NATIVE_STAMP_STYLE {\"box_size_adjust_mm\":40.0,\"feature_box_auto_expand\":true,\"image_rotation_deg\":270.0,\"rotation_adjust_dimensions\":true}\n",
+        "STAMP_ADD_IMG (163.0 43.0 \"images/pane.png\" \"10 DM\" \"Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5\\nLine 6\\nLine 7\\nLine 8\" \"\")\n",
+        "STAMP_HEADING_VA (HN 6 \"Michel : DE-BE MHB1B.5\")\n",
+    );
+    let txt_path = temp.path().join("berlin.txt");
+    let stampalbum_path = temp.path().join("berlin.stampalbum");
+    std::fs::write(&txt_path, txt_source).map_err(|e| e.to_string())?;
+
+    let _report = convert_txt_to_stampalbum(&txt_path, &stampalbum_path)?;
+    let converted = std::fs::read_to_string(&stampalbum_path).map_err(|e| e.to_string())?;
+    assert!(
+        !converted.contains("PAGE_VSPACE (60)"),
+        "stale PAGE_CENTERING spacer should be stripped from rotated page:\n{converted}"
+    );
+    assert!(
+        !converted.contains("PAGE_VSPACE (8.7)"),
+        "stale PAGE_CENTERING spacer should be stripped from rotated page:\n{converted}"
+    );
+
+    let (_settings, pages) = build_pages_with_config(&converted, temp.path(), None)?;
+    assert_eq!(
+        pages.len(),
+        3,
+        "each tall rotated pane should get its own page with no blank pages"
+    );
+    for (idx, page) in pages.iter().enumerate() {
+        assert_eq!(
+            page.frames.len(),
+            1,
+            "page {} should contain 1 rotated frame",
+            idx + 1
+        );
+    }
+
+    // Even if an existing .stampalbum retains explicit PAGE_VSPACE (8.7) and a following
+    // PAGE_TEXT_CENTRE / unrotated row right after a full-page rotated stamp, rendering
+    // must clamp the trailing spacer and paginate cleanly instead of failing.
+    let direct_source = concat!(
+        "STAMPALBUM 1\n",
+        "NATIVE_PAGE_SIZE (216.0 279.4)\n",
+        "NATIVE_PAGE_MARGINS (10.0 10.0 10.0 10.0)\n",
+        "NATIVE_PAGE_BORDER (0.10 0.50 0.10 1.00)\n",
+        "NATIVE_PAGE_SPACING (3.0 3.0)\n",
+        "NATIVE_PAGE_START\n",
+        "PAGE_TEXT_CENTRE (HN 8 \"Berlin buildings\" 1.0)\n",
+        "PAGE_VSPACE (2)\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "NATIVE_STAMP_SETTINGS_SAVE\n",
+        "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (40.00)\n",
+        "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+        "NATIVE_STAMP_IMAGE_ROTATE (270)\n",
+        "STAMP_ADD_IMG (43.0 163.0 \"images/pane.png\" \"10 DM\" \"Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5\\nLine 6\\nLine 7\\nLine 8\\nLine 9\\nLine 10\" \"\")\n",
+        "STAMP_HEADING_VA (HN 6 \"Michel : DE-BE MHB1B.3\")\n",
+        "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        "PAGE_VSPACE (8.7)\n",
+        "PAGE_TEXT_CENTRE (HN 8 \"Next Series\" 1.0)\n",
+        "ROW_START_ES (HN 6 0.1)\n",
+        "STAMP_ADD (30.0 30.0 \"\" \"\" \"\" \"\")\n",
+    );
+    let (_settings2, pages2) = build_pages_with_config(direct_source, temp.path(), None)?;
+    assert_eq!(pages2.len(), 2);
+    assert_eq!(pages2[0].frames.len(), 1);
+    assert_eq!(pages2[1].frames.len(), 1);
+    Ok(())
+}

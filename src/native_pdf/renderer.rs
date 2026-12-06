@@ -1015,6 +1015,7 @@ pub(crate) struct ImportedPdfPage {
     pub backgrounds: Vec<(super::document::Bounds, NamedColour)>,
     pub inner_borders: Vec<super::stamp_inner_border::InnerBorderPaths>,
     pub rules: Vec<PdfRuleSegment>,
+    pub had_native_flow_override: bool,
 }
 
 pub(crate) fn write_imported_album_pdf(

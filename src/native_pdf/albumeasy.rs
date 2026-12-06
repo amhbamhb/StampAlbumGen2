@@ -327,6 +327,83 @@ fn is_auto_page_banner_line(raw: &str) -> bool {
     is_hash_rule_line(t) || (t.starts_with("### ") && t.ends_with(" ###"))
 }
 
+/// Classic AlbumEasy `.txt` files compute `# PAGE_CENTERING` `PAGE_VSPACE` values from
+/// unrotated stamp heights. On `.stampalbum` pages containing rotated or auto-expanded
+/// stamps, those precomputed gaps are stale and can waste top space or push a subsequent
+/// row's spacer past the page bottom. Strip `# PAGE_CENTERING` and its immediately
+/// following `PAGE_VSPACE` on such pages while keeping normal pages untouched.
+fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
+    let mut page_starts: Vec<usize> = Vec::new();
+    let mut in_paragraph = false;
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
+        if in_paragraph {
+            if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
+                in_paragraph = false;
+            }
+            continue;
+        }
+        let cmd = trimmed
+            .split('(')
+            .next()
+            .unwrap_or(trimmed)
+            .trim()
+            .to_ascii_uppercase();
+        if cmd == "PAGE_TEXT_PARAGRAPH_START" {
+            in_paragraph = true;
+            continue;
+        }
+        if is_page_start_statement(line) {
+            page_starts.push(idx);
+        }
+    }
+    if page_starts.is_empty() {
+        return;
+    }
+
+    let mut drop_line = vec![false; lines.len()];
+    for (p_idx, &start_idx) in page_starts.iter().enumerate() {
+        let end_idx = page_starts.get(p_idx + 1).copied().unwrap_or(lines.len());
+        let has_native_flow_override = lines[start_idx..end_idx].iter().any(|l| {
+            let trimmed = strip_comment(l).trim().to_ascii_uppercase();
+            trimmed.starts_with("NATIVE_STAMP_IMAGE_ROTATE")
+                || trimmed.starts_with("NATIVE_STAMP_AUTO_EXPAND")
+        });
+        if !has_native_flow_override {
+            continue;
+        }
+        let mut idx = start_idx;
+        while idx < end_idx {
+            if lines[idx].trim().eq_ignore_ascii_case("# PAGE_CENTERING") {
+                drop_line[idx] = true;
+                if idx + 1 < end_idx {
+                    let next_cmd = strip_comment(&lines[idx + 1])
+                        .trim()
+                        .split('(')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_uppercase();
+                    if next_cmd == "PAGE_VSPACE" {
+                        drop_line[idx + 1] = true;
+                        idx += 1;
+                    }
+                }
+            }
+            idx += 1;
+        }
+    }
+
+    if drop_line.iter().any(|&d| d) {
+        let mut idx = 0usize;
+        lines.retain(|_| {
+            let keep = !drop_line[idx];
+            idx += 1;
+            keep
+        });
+    }
+}
+
 /// Remove any old auto-generated page banners directly preceding each page start
 /// and emit fresh, uniform `####` + `### Page N - <Series> ###` banners for every page.
 fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
@@ -897,6 +974,7 @@ pub fn convert_txt_to_stampalbum(
     }
     flush_post_stamp_style(&mut post_stamp_style, &mut lines);
     flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+    strip_stale_page_centering_for_native_flow_pages(&mut lines);
     regenerate_stampalbum_page_banners(&mut lines);
     let content = format!("{}\n", lines.join("\n"));
     fs::write(output, content).map_err(|e| format!("Cannot write {}: {e}", output.display()))?;
@@ -2054,8 +2132,9 @@ fn flush_onto_pages(
             .items
             .iter()
             .any(|i| super::stamp_style::normalize_rotation_deg(i.options.rotation_deg).is_some());
-        if (is_assembled || was_split || any_rotated)
-            && let Some(current_page) = pages.last()
+        let row_has_native_override = is_assembled || was_split || any_rotated;
+        if let Some(current_page) = pages.last()
+            && (row_has_native_override || current_page.had_native_flow_override)
         {
             let needed_h = estimate_row_vertical_span(&sub_row);
             let remaining_h = *top - current_page.layout.content_bounds.bottom;
@@ -2077,12 +2156,16 @@ fn flush_onto_pages(
                     backgrounds: Vec::new(),
                     inner_borders: Vec::new(),
                     rules: Vec::new(),
+                    had_native_flow_override: false,
                 });
             }
         }
         let Some(page) = pages.last_mut() else {
             return Err("Row requires PAGE_START".into());
         };
+        if row_has_native_override {
+            page.had_native_flow_override = true;
+        }
         let mut wrapped = Some(sub_row);
         flush(
             &mut wrapped,
@@ -3020,6 +3103,7 @@ fn build_pages_with_config(
                         backgrounds: Vec::new(),
                         inner_borders: Vec::new(),
                         rules: Vec::new(),
+                        had_native_flow_override: false,
                     });
                 }
                 "ROW_ALIGN_TOP" | "ROW_ALIGN_MIDDLE" | "ROW_ALIGN_BOTTOM" => {
@@ -3964,14 +4048,76 @@ fn build_pages_with_config(
                         total,
                         generation_date,
                     )?;
-                    let page = pages.last_mut().ok_or("Page content requires PAGE_START")?;
                     if c.name.to_uppercase() == "PAGE_VSPACE" {
                         count(c, 1, 1)?;
-                        top -= n(c, 0)?;
+                        let vspace = n(c, 0)?;
+                        let page = pages.last_mut().ok_or("Page content requires PAGE_START")?;
+                        if vspace >= 0.0
+                            && top - vspace < page.layout.content_bounds.bottom
+                            && page.had_native_flow_override
+                        {
+                            // A rotated or auto-expanded row on this page consumed more height
+                            // than the classic `.txt` layout predicted; clamp the trailing spacer
+                            // so the following row or header cleanly paginates onto the next page.
+                            top = page.layout.content_bounds.bottom;
+                        } else {
+                            top -= vspace;
+                        }
                     } else {
                         count(c, 3, 4)?;
+                        let vspace = if c.args.len() == 4 { n(c, 3)? } else { 0.0 };
                         let raw_measured =
                             MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
+                        let align = match c.name.to_uppercase().as_str() {
+                            "PAGE_TEXT" => 0,
+                            "PAGE_TEXT_RIGHT" => 2,
+                            _ => 1,
+                        };
+                        let needs_new_page = {
+                            let page = pages.last().ok_or("Page content requires PAGE_START")?;
+                            let width =
+                                page.layout.content_bounds.right - page.layout.content_bounds.left;
+                            let measured =
+                                if raw_measured.lines.iter().any(|line| line.width_mm > width) {
+                                    raw_measured.wrapped_to_width(width)?
+                                } else {
+                                    raw_measured.clone()
+                                };
+                            let preview = positioned(
+                                measured,
+                                page.layout.content_bounds.left,
+                                top,
+                                width,
+                                align,
+                                text_colour,
+                            );
+                            let at_page_top = top >= page.layout.content_bounds.top - 1.0;
+                            page.had_native_flow_override
+                                && !at_page_top
+                                && (preview.bounds.bottom - vspace)
+                                    < page.layout.content_bounds.bottom
+                        };
+                        if needs_new_page {
+                            let new_page_num = pages.len() + 1;
+                            let layout = page_settings.resolve_with_context(
+                                new_page_num,
+                                total.max(new_page_num),
+                                generation_date,
+                            )?;
+                            top = layout.content_bounds.top;
+                            pages.push(ImportedPdfPage {
+                                settings: page_settings.clone(),
+                                layout,
+                                images: Vec::new(),
+                                text: Vec::new(),
+                                frames: Vec::new(),
+                                backgrounds: Vec::new(),
+                                inner_borders: Vec::new(),
+                                rules: Vec::new(),
+                                had_native_flow_override: false,
+                            });
+                        }
+                        let page = pages.last_mut().ok_or("Page content requires PAGE_START")?;
                         let width =
                             page.layout.content_bounds.right - page.layout.content_bounds.left;
                         let measured =
@@ -3980,11 +4126,6 @@ fn build_pages_with_config(
                             } else {
                                 raw_measured
                             };
-                        let align = match c.name.to_uppercase().as_str() {
-                            "PAGE_TEXT" => 0,
-                            "PAGE_TEXT_RIGHT" => 2,
-                            _ => 1,
-                        };
                         let block = positioned(
                             measured,
                             page.layout.content_bounds.left,
@@ -3993,9 +4134,10 @@ fn build_pages_with_config(
                             align,
                             text_colour,
                         );
-                        top = block.bounds.bottom - if c.args.len() == 4 { n(c, 3)? } else { 0.0 };
+                        top = block.bounds.bottom - vspace;
                         page.text.push(block);
                     }
+                    let page = pages.last().ok_or("Page content requires PAGE_START")?;
                     if !top.is_finite()
                         || top < page.layout.content_bounds.bottom
                         || top > page.layout.content_bounds.top
