@@ -454,3 +454,60 @@ fn rotation_style_roundtrips_json_emits_command_and_respects_adjust_dimensions_f
     };
     assert!(bad_rot.validate().is_err());
 }
+
+#[test]
+fn field_visibility_normalizes_preserves_visual_style_and_emits_no_empty_save_restore() {
+    let mut raw_vis = std::collections::BTreeMap::new();
+    raw_vis.insert("  description ".to_string(), false);
+    raw_vis.insert("colnect.paper".to_string(), false);
+    raw_vis.insert("not_a_real_key".to_string(), true);
+
+    let norm = normalize_field_visibility_map(&raw_vis);
+    assert_eq!(norm.len(), 2);
+    assert_eq!(norm.get("description"), Some(&false));
+    assert_eq!(norm.get("colnect.paper"), Some(&false));
+    assert!(!norm.contains_key("not_a_real_key"));
+
+    // Visibility-only style does not emit Native PDF visual save/restore commands
+    let vis_only = StampNativeStyle {
+        field_visibility: norm.clone(),
+        ..Default::default()
+    };
+    assert!(!vis_only.is_empty());
+    assert!(vis_only.emit_pre_commands().is_empty());
+    assert!(vis_only.emit_post_commands().is_empty());
+
+    // Merging visibility into an existing visual style preserves all visual attributes
+    let visual = StampNativeStyle {
+        background_color: "#f5efe6".to_string(),
+        image_rotation_deg: Some(90.0),
+        ..Default::default()
+    }
+    .to_json_string();
+    let merged = merge_field_visibility_into_json(&visual, &norm);
+    let parsed = StampNativeStyle::from_json_str(&merged).expect("parse merged");
+    assert_eq!(parsed.background_color, "#f5efe6");
+    assert_eq!(parsed.image_rotation_deg, Some(90.0));
+    assert_eq!(parsed.field_visibility, norm);
+    assert_eq!(field_visibility_from_json(&merged), norm);
+
+    // Clearing visibility leaves visual style intact
+    let cleared = merge_field_visibility_into_json(&merged, &std::collections::BTreeMap::new());
+    let parsed_cleared = StampNativeStyle::from_json_str(&cleared).expect("parse cleared");
+    assert_eq!(parsed_cleared.background_color, "#f5efe6");
+    assert!(parsed_cleared.field_visibility.is_empty());
+
+    // Clearing visibility when no visual style exists returns empty string
+    let empty_again = merge_field_visibility_into_json(
+        &vis_only.to_json_string(),
+        &std::collections::BTreeMap::new(),
+    );
+    assert!(empty_again.is_empty());
+
+    // Config defaults map includes core, series header, and Colnect keys
+    let defaults = config_field_visibility_defaults(&crate::config::Config::default());
+    assert!(defaults.contains_key("series"));
+    assert!(defaults.contains_key("catalog_numbers"));
+    assert!(defaults.contains_key("description"));
+    assert!(defaults.contains_key("colnect.paper"));
+}

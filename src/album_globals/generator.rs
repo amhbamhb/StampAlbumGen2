@@ -291,18 +291,68 @@ struct StampText {
     raw_color: String,
 }
 
+fn field_visibility_for_stamp(stamp: &Stamp) -> std::collections::BTreeMap<String, bool> {
+    stamp
+        .attrs
+        .get("native_style_json")
+        .map(|raw| crate::native_pdf::stamp_style::field_visibility_from_json(raw))
+        .unwrap_or_default()
+}
+
+fn series_field_visibility(stamp_rows: &[Vec<Stamp>]) -> std::collections::BTreeMap<String, bool> {
+    let mut merged = std::collections::BTreeMap::new();
+    for row in stamp_rows {
+        for stamp in row {
+            let vis = field_visibility_for_stamp(stamp);
+            for &key in crate::native_pdf::stamp_style::SERIES_HEADER_VISIBILITY_KEYS {
+                if !merged.contains_key(key)
+                    && let Some(&val) = vis.get(key)
+                {
+                    merged.insert(key.to_string(), val);
+                }
+            }
+        }
+    }
+    merged
+}
+
+fn resolve_vis(
+    overrides: &std::collections::BTreeMap<String, bool>,
+    key: &str,
+    config_default: bool,
+) -> bool {
+    crate::native_pdf::stamp_style::resolve_field_visibility(overrides, key, config_default)
+}
+
 fn build_stamp_text(
     stamp: &Stamp,
     config: &crate::config::Config,
     emit_width: f64,
     emit_height: f64,
 ) -> StampText {
-    let include_denomination = config.include_denomination.unwrap_or(true);
-    let include_stamps_issued = config.include_stamps_issued.unwrap_or(true);
-    let include_description = config.include_description.unwrap_or(true);
-    let include_color = config.include_color.unwrap_or(true);
-    let include_mint_unused = config.include_mint_unused.unwrap_or(true);
-    let include_used = config.include_used.unwrap_or(true);
+    let vis = field_visibility_for_stamp(stamp);
+    let include_denomination = resolve_vis(
+        &vis,
+        "denomination",
+        config.include_denomination.unwrap_or(true),
+    );
+    let include_stamps_issued = resolve_vis(
+        &vis,
+        "stamps_issued",
+        config.include_stamps_issued.unwrap_or(true),
+    );
+    let include_description = resolve_vis(
+        &vis,
+        "description",
+        config.include_description.unwrap_or(true),
+    );
+    let include_color = resolve_vis(&vis, "color", config.include_color.unwrap_or(true));
+    let include_mint_unused = resolve_vis(
+        &vis,
+        "mint_unused",
+        config.include_mint_unused.unwrap_or(true),
+    );
+    let include_used = resolve_vis(&vis, "used", config.include_used.unwrap_or(true));
     // Left: denomination (may include surcharge like "20+10 (C)").
     // Wrap/split the denomination so a surcharge does not force the
     // centre/right columns to be overwritten. Prefer splitting at
@@ -540,17 +590,32 @@ fn build_stamp_text(
     // Get layout mode from config
     let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
 
-    // Build Colnect data based on layout mode and config
+    // Build Colnect data based on layout mode and config (plus per-stamp field_visibility overrides)
     let mut colnect_parts: Vec<ColnectPart> = Vec::new();
-    let colnect_enabled = config.colnect_details_enabled();
-    let enabled_fields = if colnect_enabled {
+    let base_colnect_enabled = config.colnect_details_enabled() && detail_layout != "minimal";
+    let mut enabled_fields = if base_colnect_enabled {
         config.effective_colnect_detail_field_set()
     } else {
         std::collections::HashSet::new()
     };
+    let mut any_colnect_override_on = false;
+    for (k, &show) in &vis {
+        if let Some(cf) = k.strip_prefix("colnect.") {
+            if show {
+                enabled_fields.insert(cf.to_string());
+                any_colnect_override_on = true;
+            } else {
+                enabled_fields.remove(cf);
+                if cf == "printing" {
+                    enabled_fields.remove("printing_type");
+                }
+            }
+        }
+    }
+    let colnect_enabled = base_colnect_enabled || any_colnect_override_on;
 
-    // Only collect Colnect data if not in minimal mode
-    if detail_layout != "minimal" && colnect_enabled {
+    // Collect Colnect data when globally enabled (non-minimal) or explicitly toggled on for this stamp
+    if colnect_enabled {
         if enabled_fields.contains("name")
             && let Some(v) = stamp.attrs.get("colnect_name")
         {
@@ -869,7 +934,23 @@ fn stamp_content_height(
         .map(|text| count_albumeasy_text_lines(text))
         .max()
         .unwrap_or(0);
-    let label = if config.include_catalog_numbers.unwrap_or(true) {
+    let vis = field_visibility_for_stamp(stamp);
+    let show_catalog_numbers = resolve_vis(
+        &vis,
+        "catalog_numbers",
+        config.include_catalog_numbers.unwrap_or(true),
+    );
+    let show_perforation = resolve_vis(
+        &vis,
+        "perforation",
+        config.include_perforation.unwrap_or(true),
+    );
+    let heading_name = if vis.get("colnect.name") == Some(&false) {
+        None
+    } else {
+        stamp.attrs.get("colnect_name").map(String::as_str)
+    };
+    let label = if show_catalog_numbers {
         crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
             config,
             stamp.attrs.get("catalog_code").map(String::as_str),
@@ -889,13 +970,13 @@ fn stamp_content_height(
         crate::album_globals::generator_new::emit::estimate_stamp_heading_line_count(
             &label,
             number,
-            stamp.attrs.get("colnect_name").map(String::as_str),
+            heading_name,
             stamp
                 .attrs
                 .get("colnect_perforation")
                 .or_else(|| stamp.attrs.get("perforation"))
                 .map(String::as_str),
-            config.include_perforation.unwrap_or(true),
+            show_perforation,
             emit_width,
             heading_size,
         );
@@ -939,7 +1020,18 @@ fn stamp_content_width(
 
     let mut max_w = emit_width;
 
-    let label = if config.include_catalog_numbers.unwrap_or(true) {
+    let vis = field_visibility_for_stamp(stamp);
+    let show_catalog_numbers = resolve_vis(
+        &vis,
+        "catalog_numbers",
+        config.include_catalog_numbers.unwrap_or(true),
+    );
+    let show_perforation = resolve_vis(
+        &vis,
+        "perforation",
+        config.include_perforation.unwrap_or(true),
+    );
+    let label = if show_catalog_numbers {
         crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
             config,
             stamp.attrs.get("catalog_code").map(String::as_str),
@@ -959,7 +1051,11 @@ fn stamp_content_width(
         .clone()
         .unwrap_or_else(|| "HN".to_string());
     let sh_size = config.stamp_heading_size.unwrap_or(6.0) as f64;
-    let stamp_name = stamp.attrs.get("colnect_name").map(String::as_str);
+    let stamp_name = if vis.get("colnect.name") == Some(&false) {
+        None
+    } else {
+        stamp.attrs.get("colnect_name").map(String::as_str)
+    };
     let heading_perforation = stamp
         .attrs
         .get("colnect_perforation")
@@ -972,7 +1068,7 @@ fn stamp_content_width(
             number,
             stamp_name,
             heading_perforation,
-            config.include_perforation.unwrap_or(true),
+            show_perforation,
             emit_width,
             sh_size as i32,
         )
@@ -992,7 +1088,7 @@ fn stamp_content_width(
             number,
             stamp_name,
             heading_perforation,
-            config.include_perforation.unwrap_or(true),
+            show_perforation,
             emit_width,
             sh_size as i32,
         )
@@ -2067,7 +2163,8 @@ where
         while row_idx < stamp_rows.len() {
             let need_header = !header_written;
             if need_header {
-                // Collect all header lines to print
+                // Collect all header lines to print (honoring per-series/stamp visibility overrides)
+                let series_vis = series_field_visibility(&stamp_rows);
                 let mut header_lines_vec = Vec::new();
                 let name_line = clean_text(series.trim())
                     .replace("\n", " ")
@@ -2077,7 +2174,9 @@ where
                 let header_font_h = (config.page_text_centre_size.unwrap_or(10.0) as f64)
                     * 25.4 / 72.0
                     + config.page_text_centre_vspace.unwrap_or(1.0) as f64;
-                if config.include_series.unwrap_or(true) && !name_line.is_empty() {
+                if resolve_vis(&series_vis, "series", config.include_series.unwrap_or(true))
+                    && !name_line.is_empty()
+                {
                     // Use configurable PAGE_TEXT_CENTRE template when present in config
                     let tmpl = build_series_page_text_centre_template(&config);
                     let safe = name_line.replace('"', "\\\"");
@@ -2093,7 +2192,7 @@ where
                 let first_stamp = stamp_rows.first().and_then(|row| row.first());
                 if let Some(stamp) = first_stamp {
                     // Optionally include a date line in the header (from DB year/month/day)
-                    if config.include_date.unwrap_or(true) {
+                    if resolve_vis(&series_vis, "date", config.include_date.unwrap_or(true)) {
                         let date_pattern_cfg = config
                             .header_formatting
                             .as_ref()
@@ -2195,7 +2294,7 @@ where
                     )
                     .replace("\n", " ")
                     .replace("  ", " ");
-                    if config.include_watermark.unwrap_or(true) && !watermark.is_empty() {
+                    if resolve_vis(&series_vis, "watermark", config.include_watermark.unwrap_or(true)) && !watermark.is_empty() {
                         let tmpl = build_watermark_page_text_centre_template(&config);
                         let text = format!("Watermark: {}", watermark);
                         let safe = text.replace('"', "\\\"");
@@ -2244,7 +2343,7 @@ where
                             .unwrap_or_default()
                     };
                     let perforation = clean_text(&perforation_raw);
-                    if config.include_perforation.unwrap_or(true) && !perforation.is_empty() {
+                    if resolve_vis(&series_vis, "perforation", config.include_perforation.unwrap_or(true)) && !perforation.is_empty() {
                         let tmpl = build_page_text_template(&config, "centre");
                         let text = format!("Perforation: {}", perforation);
                         let safe = text.replace('"', "\\\"");
@@ -2272,13 +2371,13 @@ where
                     };
                     let design = clean_text(&design_raw);
                     let engraving = clean_text(&engraving_raw);
-                    if config.include_engraving.unwrap_or(true) && !engraving.is_empty() {
+                    if resolve_vis(&series_vis, "engraving", config.include_engraving.unwrap_or(true)) && !engraving.is_empty() {
                         let tmpl = build_engraving_page_text_centre_template(&config);
                         let text = format!("Engraving: {}", engraving);
                         let safe = text.replace('"', "\\\"");
                         header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
                     }
-                    if config.include_design.unwrap_or(true) && !design.is_empty() {
+                    if resolve_vis(&series_vis, "design", config.include_design.unwrap_or(true)) && !design.is_empty() {
                         let tmpl = build_page_text_template(&config, "centre");
                         let text = format!("Design: {}", design);
                         let safe = text.replace('"', "\\\"");
@@ -2711,7 +2810,19 @@ where
                         .or(explicit_code)
                         .unwrap_or(default_code)
                 };
-                let heading_label = if config.include_catalog_numbers.unwrap_or(true) {
+                let stamp_vis = field_visibility_for_stamp(stamp);
+                let show_stamp_catalog_numbers = resolve_vis(
+                    &stamp_vis,
+                    "catalog_numbers",
+                    config.include_catalog_numbers.unwrap_or(true),
+                );
+                let show_stamp_perforation = resolve_vis(
+                    &stamp_vis,
+                    "perforation",
+                    config.include_perforation.unwrap_or(true),
+                );
+                let hide_heading_colnect_name = stamp_vis.get("colnect.name") == Some(&false);
+                let heading_label = if show_stamp_catalog_numbers {
                     crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
                         &config,
                         Some(heading_catalog_code.as_str()),
@@ -2798,7 +2909,7 @@ where
                             .clone()
                             .unwrap_or_else(|| "HN".to_string());
                         let sh_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
-                        let stamp_name = stamp.attrs.get("colnect_name").map(|s| s.as_str());
+                        let stamp_name = if hide_heading_colnect_name { None } else { stamp.attrs.get("colnect_name").map(|s| s.as_str()) };
                         let heading_perforation = stamp
                             .attrs
                             .get("colnect_perforation")
@@ -2817,7 +2928,7 @@ where
                             sgnum: &sgnum,
                             stamp_name,
                             perforation: heading_perforation,
-                            include_perforation: config.include_perforation.unwrap_or(true),
+                            include_perforation: show_stamp_perforation,
                         };
                         if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
                             let _ = writeln!(
@@ -2976,7 +3087,7 @@ where
                             .clone()
                             .unwrap_or_else(|| "HN".to_string());
                         let sh_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
-                        let stamp_name = stamp.attrs.get("colnect_name").map(|s| s.as_str());
+                        let stamp_name = if hide_heading_colnect_name { None } else { stamp.attrs.get("colnect_name").map(|s| s.as_str()) };
                         let heading_perforation = stamp
                             .attrs
                             .get("colnect_perforation")
@@ -2995,7 +3106,7 @@ where
                             sgnum: &sgnum,
                             stamp_name,
                             perforation: heading_perforation,
-                            include_perforation: config.include_perforation.unwrap_or(true),
+                            include_perforation: show_stamp_perforation,
                         };
                         if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
                             let _ = writeln!(
@@ -3017,7 +3128,7 @@ where
                             .clone()
                             .unwrap_or_else(|| "HN".to_string());
                         let sh_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
-                        let stamp_name = stamp.attrs.get("colnect_name").map(|s| s.as_str());
+                        let stamp_name = if hide_heading_colnect_name { None } else { stamp.attrs.get("colnect_name").map(|s| s.as_str()) };
                         let heading_perforation = stamp
                             .attrs
                             .get("colnect_perforation")
@@ -3036,7 +3147,7 @@ where
                             sgnum: &sgnum,
                             stamp_name,
                             perforation: heading_perforation,
-                            include_perforation: config.include_perforation.unwrap_or(true),
+                            include_perforation: show_stamp_perforation,
                         };
                         if let Some(style_json) = stamp.attrs.get("native_style_json").filter(|v| !v.trim().is_empty()) {
                             let _ = writeln!(
@@ -3412,7 +3523,17 @@ pub fn preview_stamp_text_for_rowid_with_config(
             .filter(|v| !v.trim().is_empty())
             .unwrap_or(default_code)
     };
-    let include_catalog_numbers = config.include_catalog_numbers.unwrap_or(true);
+    let vis = field_visibility_for_stamp(&stamp);
+    let include_catalog_numbers = resolve_vis(
+        &vis,
+        "catalog_numbers",
+        config.include_catalog_numbers.unwrap_or(true),
+    );
+    let include_perforation = resolve_vis(
+        &vis,
+        "perforation",
+        config.include_perforation.unwrap_or(true),
+    );
     let heading_label = if include_catalog_numbers {
         crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
             config,
@@ -3426,7 +3547,11 @@ pub fn preview_stamp_text_for_rowid_with_config(
         .clone()
         .unwrap_or_else(|| "HN".to_string());
     let sh_size = config.stamp_heading_size.unwrap_or(10.0) as f64;
-    let stamp_name = stamp.attrs.get("colnect_name").map(|s| s.as_str());
+    let stamp_name = if vis.get("colnect.name") == Some(&false) {
+        None
+    } else {
+        stamp.attrs.get("colnect_name").map(|s| s.as_str())
+    };
     let heading_perforation = stamp
         .attrs
         .get("colnect_perforation")
@@ -3437,7 +3562,7 @@ pub fn preview_stamp_text_for_rowid_with_config(
         &sgnum,
         stamp_name,
         heading_perforation,
-        config.include_perforation.unwrap_or(true),
+        include_perforation,
         emit_w,
         sh_size as i32,
     )
@@ -3481,6 +3606,492 @@ pub fn preview_stamp_text_for_rowid_with_config(
         caption_font,
         caption_size_pt,
         include_catalog_numbers,
+    })
+}
+
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct StampDraftPreviewRequest {
+    pub rowid: Option<i64>,
+    pub sg_number: String,
+    pub catalog_code: String,
+    pub year: i32,
+    pub series: String,
+    pub description: String,
+    pub watermark: String,
+    pub design: String,
+    pub engraving: String,
+    pub perforation: String,
+    pub context: String,
+    pub width: String,
+    pub height: String,
+    pub colnect_page_url: String,
+    pub colnect_name: String,
+    pub colnect_catalog_codes: String,
+    pub colnect_country: String,
+    pub colnect_width: String,
+    pub colnect_height: String,
+    pub colnect_format: String,
+    pub colnect_emission: String,
+    pub colnect_printing: String,
+    pub colnect_paper: String,
+    pub colnect_gum: String,
+    pub colnect_ord_mi: String,
+    pub colnect_ord_sn: String,
+    pub colnect_ord_yt: String,
+    pub colnect_face_value: String,
+    pub colnect_currency: String,
+    pub colnect_ord_sg: String,
+    pub colnect_expiry_date: String,
+    pub colnect_print_run: String,
+    pub colnect_colors: String,
+    pub colnect_parent_item: String,
+    pub colnect_variant: String,
+    pub colnect_overprint_variant: String,
+    pub colnect_score: String,
+    pub colnect_accuracy: String,
+    pub colnect_list: String,
+    pub colnect_quantity: String,
+    pub colnect_condition: String,
+    pub colnect_public_note: String,
+    pub colnect_private_note: String,
+    pub field_visibility: std::collections::BTreeMap<String, bool>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct StampLivePreviewResponse {
+    pub series_header_lines: Vec<String>,
+    pub heading: String,
+    pub left: String,
+    pub centre: String,
+    pub right: String,
+    pub config_defaults: std::collections::BTreeMap<String, bool>,
+    pub effective_visibility: std::collections::BTreeMap<String, bool>,
+    pub override_count: usize,
+}
+
+fn format_series_header_preview_lines(
+    series: &str,
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    vis: &std::collections::BTreeMap<String, bool>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let name_line = clean_text(series.trim())
+        .replace('\n', " ")
+        .replace("  ", " ");
+    if resolve_vis(vis, "series", config.include_series.unwrap_or(true)) && !name_line.is_empty() {
+        out.push(name_line);
+    }
+    if resolve_vis(vis, "date", config.include_date.unwrap_or(true)) {
+        let date_pattern_cfg = config
+            .header_formatting
+            .as_ref()
+            .and_then(|hf| hf.date_pattern.clone());
+        let date_format_cfg = config
+            .header_formatting
+            .as_ref()
+            .and_then(|hf| hf.date_format.clone())
+            .unwrap_or_else(|| "commas".to_string());
+        let year = stamp.attrs.get("year").map(|s| s.trim()).unwrap_or("");
+        let day = stamp.attrs.get("day").map(|s| s.trim()).unwrap_or("");
+        let month_num = stamp.attrs.get("month_num").map(|s| s.trim()).unwrap_or("");
+        let month_raw = stamp.attrs.get("month").map(|s| s.trim()).unwrap_or("");
+        let month = if !month_raw.is_empty() {
+            month_raw.to_string()
+        } else if let Ok(mn) = month_num.parse::<usize>()
+            && (1..=12).contains(&mn)
+        {
+            MONTH_NAMES[mn].to_string()
+        } else {
+            String::new()
+        };
+        let pattern_is_complete = !year.is_empty() && !month.is_empty() && !day.is_empty();
+        let mut date_text = if let Some(pattern) = date_pattern_cfg {
+            if pattern_is_complete {
+                pattern
+                    .replace("{year}", year)
+                    .replace("{month}", &month)
+                    .replace("{month_num}", month_num)
+                    .replace("{day}", day)
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
+        if date_text.is_empty() {
+            if !year.is_empty() {
+                if date_format_cfg == "dashes" {
+                    if !month.is_empty() && !day.is_empty() {
+                        date_text = format!("{} - {} - {}", month, day, year);
+                    } else if !month.is_empty() {
+                        date_text = format!("{} - {}", month, year);
+                    } else {
+                        date_text = year.to_string();
+                    }
+                } else if !month.is_empty() && !day.is_empty() {
+                    date_text = format!("{} {}, {}", month, day, year);
+                } else if !month.is_empty() {
+                    date_text = format!("{} {}", month, year);
+                } else {
+                    date_text = year.to_string();
+                }
+            } else if !month.is_empty() && !day.is_empty() {
+                if date_format_cfg == "dashes" {
+                    date_text = format!("{} - {}", month, day);
+                } else {
+                    date_text = format!("{} {}", month, day);
+                }
+            } else if !month.is_empty() {
+                date_text = month;
+            }
+        }
+        if !date_text.is_empty() {
+            out.push(date_text);
+        }
+    }
+    let watermark = clean_text(
+        stamp
+            .attrs
+            .get("watermark")
+            .map(String::as_str)
+            .unwrap_or("")
+            .trim(),
+    )
+    .replace('\n', " ")
+    .replace("  ", " ");
+    if resolve_vis(vis, "watermark", config.include_watermark.unwrap_or(true))
+        && !watermark.is_empty()
+    {
+        out.push(format!("Watermark: {}", watermark));
+    }
+    let design_field = stamp
+        .attrs
+        .get("design")
+        .map(String::as_str)
+        .unwrap_or("")
+        .replace('\n', " ")
+        .replace("  ", " ");
+    let design_raw = design_field
+        .split("Engraving:")
+        .next()
+        .unwrap_or("")
+        .split("Perforation:")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let perforation_from_col = stamp
+        .attrs
+        .get("perforation")
+        .map(|s| s.trim())
+        .unwrap_or("");
+    let perforation_raw = if !perforation_from_col.is_empty() {
+        perforation_from_col.to_string()
+    } else {
+        design_field
+            .split("Perforation:")
+            .nth(1)
+            .map(|p| {
+                p.split("Engraving:")
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
+    let perforation = clean_text(&perforation_raw);
+    if resolve_vis(
+        vis,
+        "perforation",
+        config.include_perforation.unwrap_or(true),
+    ) && !perforation.is_empty()
+    {
+        out.push(format!("Perforation: {}", perforation));
+    }
+    let engraving_from_col = stamp.attrs.get("engraving").map(|s| s.trim()).unwrap_or("");
+    let engraving_raw = if !engraving_from_col.is_empty() {
+        engraving_from_col.to_string()
+    } else {
+        design_field
+            .split("Engraving:")
+            .nth(1)
+            .map(|p| {
+                p.split("Perforation:")
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
+    let design = clean_text(&design_raw);
+    let engraving = clean_text(&engraving_raw);
+    if resolve_vis(vis, "engraving", config.include_engraving.unwrap_or(true))
+        && !engraving.is_empty()
+    {
+        out.push(format!("Engraving: {}", engraving));
+    }
+    if resolve_vis(vis, "design", config.include_design.unwrap_or(true)) && !design.is_empty() {
+        out.push(format!("Design: {}", design));
+    }
+    out
+}
+
+/// Build a real-time preview of Series Header, Stamp Heading, and Stamp Caption text
+/// from unsaved Edit Stamp form fields and per-field print visibility toggles.
+pub fn preview_stamp_draft_for_edit(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    req: &StampDraftPreviewRequest,
+) -> Result<StampLivePreviewResponse, String> {
+    let album_dir = Path::new(db_path).parent();
+    let config = match album_dir {
+        Some(dir) => crate::config::load_config_with_override("config.toml", dir),
+        None => crate::config::load_effective_config("config.toml"),
+    };
+    preview_stamp_draft_with_config(conn, album_name, &config, req)
+}
+
+pub fn preview_stamp_draft_with_config(
+    conn: &Connection,
+    _album_name: &str,
+    config: &crate::config::Config,
+    req: &StampDraftPreviewRequest,
+) -> Result<StampLivePreviewResponse, String> {
+    let mut stamp = Stamp {
+        image_path: String::new(),
+        attrs: crate::album_globals::structs::GenericAttrs::new(),
+        image_width_px: None,
+        image_height_px: None,
+        est_width_mm: None,
+        est_height_mm: None,
+    };
+
+    // Seed non-edited DB fields (denomination, color, mint/used, month/day, colnect_description, etc.)
+    if let Some(rowid) = req.rowid
+        && let Ok((series, year, sg_number, image_path)) = conn.query_row(
+            "SELECT COALESCE(series, ''), COALESCE(year, 0), COALESCE(sg_number, ''), COALESCE(image_path, '') FROM stamps WHERE rowid = ?1",
+            [rowid],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i32>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            },
+        )
+    {
+        let year_opt = if year > 0 { Some(year) } else { None };
+        if let Ok(fetched) = crate::album_globals::generator_new::helpers::fetch_and_filter_stamps(
+            conn, &series, year_opt, year_opt,
+        ) && let Some(found) = fetched
+            .iter()
+            .find(|s| {
+                s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == sg_number.trim()
+                    && s.image_path.trim() == image_path.trim()
+            })
+            .or_else(|| {
+                fetched.iter().find(|s| {
+                    s.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("") == sg_number.trim()
+                })
+            })
+            .or_else(|| fetched.first())
+        {
+            stamp = found.clone();
+        }
+    }
+
+    let mut set_or_remove = |k: &str, val: &str| {
+        let trimmed = val.trim();
+        if trimmed.is_empty() {
+            stamp.attrs.remove(k);
+        } else {
+            stamp.attrs.set(k, trimmed);
+        }
+    };
+
+    set_or_remove("sg_number", &req.sg_number);
+    set_or_remove("catalog_code", &req.catalog_code);
+    let year_str = if req.year > 0 {
+        req.year.to_string()
+    } else {
+        String::new()
+    };
+    set_or_remove("year", &year_str);
+    set_or_remove("description", &req.description);
+    set_or_remove("watermark", &req.watermark);
+    set_or_remove("design", &req.design);
+    set_or_remove("engraving", &req.engraving);
+    set_or_remove("perforation", &req.perforation);
+    set_or_remove("colnect_themes", &req.context);
+    set_or_remove("colnect_page_url", &req.colnect_page_url);
+    set_or_remove("colnect_name", &req.colnect_name);
+    set_or_remove("colnect_catalog_codes", &req.colnect_catalog_codes);
+    set_or_remove("colnect_country", &req.colnect_country);
+    let eff_cw = if !req.colnect_width.trim().is_empty() {
+        req.colnect_width.as_str()
+    } else {
+        req.width.as_str()
+    };
+    let eff_ch = if !req.colnect_height.trim().is_empty() {
+        req.colnect_height.as_str()
+    } else {
+        req.height.as_str()
+    };
+    set_or_remove("colnect_width_mm", eff_cw);
+    set_or_remove("colnect_height_mm", eff_ch);
+    set_or_remove("colnect_format", &req.colnect_format);
+    set_or_remove("colnect_emission", &req.colnect_emission);
+    set_or_remove("colnect_printing", &req.colnect_printing);
+    set_or_remove("colnect_paper", &req.colnect_paper);
+    set_or_remove("colnect_gum", &req.colnect_gum);
+    set_or_remove("colnect_ord_mi", &req.colnect_ord_mi);
+    set_or_remove("colnect_ord_sn", &req.colnect_ord_sn);
+    set_or_remove("colnect_ord_yt", &req.colnect_ord_yt);
+    set_or_remove("colnect_face_value", &req.colnect_face_value);
+    set_or_remove("colnect_currency", &req.colnect_currency);
+    set_or_remove("colnect_ord_sg", &req.colnect_ord_sg);
+    set_or_remove("colnect_expiry_date", &req.colnect_expiry_date);
+    set_or_remove("colnect_print_run", &req.colnect_print_run);
+    set_or_remove("colnect_colors", &req.colnect_colors);
+    set_or_remove("colnect_parent_item", &req.colnect_parent_item);
+    set_or_remove("colnect_variant", &req.colnect_variant);
+    set_or_remove("colnect_overprint_variant", &req.colnect_overprint_variant);
+    set_or_remove("colnect_score", &req.colnect_score);
+    set_or_remove("colnect_accuracy", &req.colnect_accuracy);
+    set_or_remove("colnect_list", &req.colnect_list);
+    set_or_remove("colnect_quantity", &req.colnect_quantity);
+    set_or_remove("colnect_condition", &req.colnect_condition);
+    set_or_remove("colnect_public_note", &req.colnect_public_note);
+    set_or_remove("colnect_private_note", &req.colnect_private_note);
+
+    let norm_vis =
+        crate::native_pdf::stamp_style::normalize_field_visibility_map(&req.field_visibility);
+    let merged_style_json = crate::native_pdf::stamp_style::merge_field_visibility_into_json(
+        stamp
+            .attrs
+            .get("native_style_json")
+            .map(String::as_str)
+            .unwrap_or(""),
+        &norm_vis,
+    );
+    if merged_style_json.is_empty() {
+        stamp.attrs.remove("native_style_json");
+    } else {
+        stamp.attrs.set("native_style_json", &merged_style_json);
+    }
+
+    let cfg_defaults = crate::config::Config::default();
+    let reference_width_mm = config
+        .reference_width_mm
+        .unwrap_or_else(|| cfg_defaults.reference_width_mm.unwrap_or(25.0))
+        as f64;
+    let reference_height_mm = config
+        .reference_height_mm
+        .unwrap_or_else(|| cfg_defaults.reference_height_mm.unwrap_or(30.0))
+        as f64;
+    let extra_width_mm = config.extra_width_mm.unwrap_or(0.0) as f64;
+    let extra_height_mm = config.extra_height_mm.unwrap_or(0.0) as f64;
+    let stamp_box_adjust_mm = config.stamp_box_adjust.unwrap_or(0.0) as f64;
+    let est_w = eff_cw
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(reference_width_mm);
+    let est_h = eff_ch
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(reference_height_mm);
+    let emit_w = (est_w + extra_width_mm + stamp_box_adjust_mm).max(10.0);
+    let emit_h = (est_h + extra_height_mm + stamp_box_adjust_mm).max(10.0);
+
+    let text = build_stamp_text(&stamp, config, emit_w, emit_h);
+    let series_header_lines =
+        format_series_header_preview_lines(&req.series, &stamp, config, &norm_vis);
+
+    let sgnum = clean_text(
+        stamp
+            .attrs
+            .get("sg_number")
+            .map(String::as_str)
+            .unwrap_or(""),
+    );
+    let default_code =
+        crate::catalog::normalize_catalog_type(&config.effective_default_catalog_code());
+    let heading_catalog_code = if !req.catalog_code.trim().is_empty() {
+        crate::catalog::normalize_catalog_type(&req.catalog_code)
+    } else {
+        default_code
+    };
+    let include_catalog_numbers = resolve_vis(
+        &norm_vis,
+        "catalog_numbers",
+        config.include_catalog_numbers.unwrap_or(true),
+    );
+    let include_perforation = resolve_vis(
+        &norm_vis,
+        "perforation",
+        config.include_perforation.unwrap_or(true),
+    );
+    let heading_label = if include_catalog_numbers {
+        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+            config,
+            Some(heading_catalog_code.as_str()),
+        )
+    } else {
+        String::new()
+    };
+    let sh_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
+    let stamp_name = if norm_vis.get("colnect.name") == Some(&false) {
+        None
+    } else {
+        stamp.attrs.get("colnect_name").map(String::as_str)
+    };
+    let heading_perforation = stamp
+        .attrs
+        .get("colnect_perforation")
+        .or_else(|| stamp.attrs.get("perforation"))
+        .map(String::as_str);
+    let heading = crate::album_globals::generator_new::emit::format_stamp_heading(
+        &heading_label,
+        &sgnum,
+        stamp_name,
+        heading_perforation,
+        include_perforation,
+        emit_w,
+        sh_size,
+    )
+    .map(|h| unescape_preview_newlines(&h))
+    .unwrap_or_default();
+
+    let config_defaults = crate::native_pdf::stamp_style::config_field_visibility_defaults(config);
+    let mut effective_visibility = std::collections::BTreeMap::new();
+    let mut override_count = 0usize;
+    for (k, &def) in &config_defaults {
+        let eff = resolve_vis(&norm_vis, k, def);
+        if eff != def {
+            override_count += 1;
+        }
+        effective_visibility.insert(k.clone(), eff);
+    }
+
+    Ok(StampLivePreviewResponse {
+        series_header_lines,
+        heading,
+        left: unescape_preview_newlines(&text.left),
+        centre: unescape_preview_newlines(&text.centre),
+        right: unescape_preview_newlines(&text.right),
+        config_defaults,
+        effective_visibility,
+        override_count,
     })
 }
 

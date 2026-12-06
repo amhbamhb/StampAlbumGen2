@@ -210,3 +210,81 @@ fn oversized_rotated_stamp_on_fresh_page_never_forces_blank_page() {
     // Fitting cleanly on a partially filled page stays on the same page.
     assert!(!should_force_new_page_before_header(1, 100.0, 80.0, 253.70));
 }
+
+#[test]
+fn preview_stamp_draft_with_config_applies_per_stamp_field_visibility_overrides() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("draft_preview_test.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    let cfg = rich_config();
+
+    let mut req = StampDraftPreviewRequest {
+        sg_number: "1104".to_string(),
+        catalog_code: "sg".to_string(),
+        year: 1970,
+        series: "New Civil Law".to_string(),
+        description: "Professor E. M. Meijers".to_string(),
+        watermark: "Crown".to_string(),
+        perforation: "14x13.5".to_string(),
+        colnect_name: "Meijers Portrait".to_string(),
+        colnect_paper: "phosphorescent paper".to_string(),
+        colnect_printing: "Photogravure".to_string(),
+        colnect_print_run: "30334500".to_string(),
+        colnect_width: "36".to_string(),
+        colnect_height: "25".to_string(),
+        ..Default::default()
+    };
+
+    let base_preview =
+        preview_stamp_draft_with_config(&conn, "Netherlands", &cfg, &req).expect("base preview");
+    assert!(
+        base_preview
+            .series_header_lines
+            .iter()
+            .any(|l| l.contains("New Civil Law"))
+    );
+    assert!(
+        base_preview
+            .series_header_lines
+            .iter()
+            .any(|l| l.contains("Watermark: Crown"))
+    );
+    assert!(base_preview.heading.contains("1104"));
+    assert!(base_preview.centre.contains("Paper: phosphorescent paper"));
+    assert!(base_preview.centre.contains("30,334,500"));
+    assert_eq!(base_preview.override_count, 0);
+
+    // Now disable series title, watermark, catalog_numbers, paper, and stamps_issued for this stamp
+    req.field_visibility.insert("series".to_string(), false);
+    req.field_visibility.insert("watermark".to_string(), false);
+    req.field_visibility
+        .insert("catalog_numbers".to_string(), false);
+    req.field_visibility
+        .insert("colnect.paper".to_string(), false);
+    req.field_visibility
+        .insert("stamps_issued".to_string(), false);
+
+    let hidden_preview =
+        preview_stamp_draft_with_config(&conn, "Netherlands", &cfg, &req).expect("hidden preview");
+    assert!(
+        !hidden_preview
+            .series_header_lines
+            .iter()
+            .any(|l| l.contains("New Civil Law"))
+    );
+    assert!(
+        !hidden_preview
+            .series_header_lines
+            .iter()
+            .any(|l| l.contains("Watermark:"))
+    );
+    assert!(!hidden_preview.heading.contains("1104"));
+    assert!(!hidden_preview.centre.contains("phosphorescent paper"));
+    assert!(!hidden_preview.centre.contains("30,334,500"));
+    assert!(
+        hidden_preview
+            .centre
+            .contains("Printing type: Photogravure")
+    );
+    assert_eq!(hidden_preview.override_count, 5);
+}

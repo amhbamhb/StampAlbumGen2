@@ -137,81 +137,170 @@
     </div>
 </dialog>
 
-<div id='leftEditorBackdrop' class='modal-backdrop'>
-    <div class='modal leftEditorDialog leftEditorCompact'>
-        
-        <div class='leftEditorBody'>
-            <section >
-                <h2>Base Stamp Details</h2>
-                <div class='leftEditorSectionBase'>
+<div id='leftEditorBackdrop' class='modal-backdrop' onclick='if (event.target === this) closeLeftEditor()'>
+    <div class='modal leftEditorDialog leftEditorCompact' role='dialog' aria-modal='true' aria-labelledby='leftEditorTitle'>
+        <div class='leftEditorHeader'>
+            <div class='leftEditorTitleWrap'>
+                <div class='leftEditorTitleRow'>
+                    <h3 id='leftEditorTitle' class='leftEditorTitle'>Edit Base Stamp</h3>
+                    <span id='leftEditorOverrideBadge' class='leftEditorCountBadge'>Using config.toml Defaults</span>
+                </div>
+                <div id='leftEditorHint' class='leftEditorSubtitle'>Edit stamp text, toggle which fields print on the album page, and preview live album text.</div>
+            </div>
+            <button type='button' class='btn-subtle leftEditorCloseBtn' onclick='closeLeftEditor()' aria-label='Close'>&times;</button>
+        </div>
+
+        <div class='leftEditorSplitBody'>
+            <div class='leftEditorPreviewCol'>
+                <div class='leftEditorPreviewHead'>
+                    <strong>Live Album Text Stream</strong>
+                    <span id='leftEditorPreviewStatus' class='leftEditorPreviewHint'>Updates live as you edit</span>
+                </div>
+                <div class='leftEditorPreviewThumbRow'>
+                    <img id='leftEditorPreviewThumb' class='leftEditorPreviewThumb' alt='Stamp thumbnail' style='display:none;' />
+                    <div id='leftEditorPreviewIdentity' class='leftEditorPreviewIdentity'>Select a stamp to preview</div>
+                </div>
+                <div class='leftEditorLiveCard'>
+                    <div class='leftEditorLiveCardTitle'>Series Header (top of series)</div>
+                    <div id='leftEditorPrevSeries' class='leftEditorLiveBox leftEditorLiveSeries'></div>
+                </div>
+                <div class='leftEditorLiveCard'>
+                    <div class='leftEditorLiveCardTitle'>Stamp Heading (above frame)</div>
+                    <div id='leftEditorPrevHeading' class='leftEditorLiveBox leftEditorLiveHeading'></div>
+                </div>
+                <div class='leftEditorLiveCard'>
+                    <div class='leftEditorLiveCardTitle'>Stamp Caption (below frame)</div>
+                    <div class='leftEditorLiveCaptionTopRow'>
+                        <div class='leftEditorLiveCaptionCol'>
+                            <span class='leftEditorLiveColTag'>Left</span>
+                            <div id='leftEditorPrevCaptionLeft' class='leftEditorLiveBox'></div>
+                        </div>
+                        <div class='leftEditorLiveCaptionCol leftEditorLiveCaptionColRight'>
+                            <span class='leftEditorLiveColTag'>Right</span>
+                            <div id='leftEditorPrevCaptionRight' class='leftEditorLiveBox'></div>
+                        </div>
+                    </div>
+                    <div class='leftEditorLiveCaptionCol leftEditorLiveCaptionColCenter'>
+                        <span class='leftEditorLiveColTag'>Centre</span>
+                        <div id='leftEditorPrevCaptionCentre' class='leftEditorLiveBox leftEditorLiveCentreScroll'></div>
+                    </div>
+                </div>
+                <div id='leftEditorOverridePills' class='leftEditorOverridePills'></div>
+                <div class='leftEditorPreviewActions'>
+                    <button type='button' id='leftEditorResetVisBtn' class='btn-refresh' onclick='resetLeftEditorFieldVisibility()' title='Reset every Print checkbox back to your active config.toml defaults'>Reset Print Toggles to Config</button>
+                </div>
+                <p class='leftEditorStorageNote'>
+                    Checkboxes start pre-filled from your active <code>config.toml</code>. Only fields you toggle differently are saved as per-stamp overrides, so future <code>config.toml</code> updates still apply to untouched fields.
+                </p>
+            </div>
+
+            <div class='leftEditorControlsCol'>
+                <div class='leftEditorTabs' role='tablist'>
+                    <button type='button' id='leTabBtn_base' class='leftEditorTabBtn is-active' role='tab' aria-selected='true' onclick='switchLeftEditorTab("base")'>1. Stamp &amp; Series</button>
+                    <button type='button' id='leTabBtn_colnect' class='leftEditorTabBtn' role='tab' aria-selected='false' onclick='switchLeftEditorTab("colnect")'>2. Colnect Metadata</button>
+                    <button type='button' id='leTabBtn_dims' class='leftEditorTabBtn' role='tab' aria-selected='false' onclick='switchLeftEditorTab("dims")'>3. Dimensions</button>
+                    <button type='button' id='leTabBtn_image' class='leftEditorTabBtn' role='tab' aria-selected='false' onclick='switchLeftEditorTab("image")'>4. Image</button>
+                </div>
+
+                <div id='leftEditTab_base' class='leftEditorTabPane is-active'>
                     <div class='leftEditorBaseGrid'>
                         {edit_based_page_fields}
                     </div>
+                    <div class='leftEditorExtraTogglesBox'>
+                        <div class='leftEditorExtraTogglesTitle'>Additional Stamp Caption Print Toggles</div>
+                        <div class='leftEditorExtraTogglesGrid'>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='denomination' onchange='onLeftEditorVisibilityChange(this)' /> Denomination / Face Value</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='color' onchange='onLeftEditorVisibilityChange(this)' /> Stamp Color</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='stamps_issued' onchange='onLeftEditorVisibilityChange(this)' /> Stamps Issued / Print Run</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='mint_unused' onchange='onLeftEditorVisibilityChange(this)' /> Mint / Unused</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='used' onchange='onLeftEditorVisibilityChange(this)' /> Used</label>
+                        </div>
+                    </div>
                 </div>
-            </section>
-            <section class='LeftEditorDimensions'>
-                <h2>Dimensions</h2>
-                
-                {edit_based_page_dimensions}
 
-            </section>
-            <section class='LeftEditorColnectMeta'>
-                <h2>Colnect - User Created Files Metadata</h2>
-                <div class='leftEditorSectionBody'>
-                    <div class='leftEditorGrid'>
-                        <label>Colnect ID <input id='leftEditorColnectId' type='text' /></label>
-                        <label>Colnect Name <input id='leftEditorColnectName' type='text' /></label>
-                        <label>Colnect Country <input id='leftEditorColnectCountry' type='text' /></label>
-                        <label>Catalog Codes <input id='leftEditorColnectCatalogCodes' type='text' /></label>
-                        <label>Colnect Page URL <input id='leftEditorColnectPageUrl' type='text' /></label>
-                        <label>Colnect Image URL <input id='leftEditorColnectImageUrl' type='text' /></label>
-                        <label>Format <input id='leftEditorColnectFormat' type='text' /></label>
-                        <label>Emission <input id='leftEditorColnectEmission' type='text' /></label>
-                        <label>Printing <input id='leftEditorColnectPrinting' type='text' /></label>
-                        <label>Paper <input id='leftEditorColnectPaper' type='text' /></label>
-                        <label>Gum <input id='leftEditorColnectGum' type='text' /></label>
-                        <label>Face Value <input id='leftEditorColnectFaceValue' type='text' /></label>
-                        <label>Currency <input id='leftEditorColnectCurrency' type='text' /></label>
-                        <label>Ord MI <input id='leftEditorColnectOrdMi' type='text' /></label>
-                        <label>Ord SN <input id='leftEditorColnectOrdSn' type='text' /></label>
-                        <label>Ord YT <input id='leftEditorColnectOrdYt' type='text' /></label>
-                        <label>Ord Catalog (primary) <input id='leftEditorColnectOrdSg' type='text' /></label>
-                        <label>Expiry Date <input id='leftEditorColnectExpiryDate' type='text' /></label>
-                        <label>Print Run <input id='leftEditorColnectPrintRun' type='text' /></label>
-                        <label>Colors <input id='leftEditorColnectColors' type='text' /></label>
-                        <label>Parent Item <input id='leftEditorColnectParentItem' type='text' /></label>
-                        <label>Variant <input id='leftEditorColnectVariant' type='text' /></label>
-                        <label>Overprint Variant <input id='leftEditorColnectOverprintVariant' type='text' /></label>
-                        <label>Score <input id='leftEditorColnectScore' type='text' /></label>
-                        <label>Accuracy <input id='leftEditorColnectAccuracy' type='text' /></label>
-                        <label>List <input id='leftEditorColnectList' type='text' /></label>
-                        <label>Quantity <input id='leftEditorColnectQuantity' type='text' /></label>
-                        <label>Condition <input id='leftEditorColnectCondition' type='text' /></label>
+                <div id='leftEditTab_colnect' class='leftEditorTabPane'>
+                    <div class='leftEditorColnectToolbar'>
+                        <input id='leftEditorColnectFilter' type='text' placeholder='Filter Colnect fields...' oninput='filterLeftEditorColnectFields()' />
+                        <label class='leftEditorFilterCheck'><input id='leftEditorColnectPopulatedOnly' type='checkbox' onchange='filterLeftEditorColnectFields()' /> Populated only</label>
+                        <div class='leftEditorQuickVisBtns'>
+                            <button type='button' class='btn-subtle' onclick='setAllColnectFieldVisibility(true)'>Print All</button>
+                            <button type='button' class='btn-subtle' onclick='setAllColnectFieldVisibility(false)'>Hide All</button>
+                        </div>
+                    </div>
+                    <div class='leftEditorExtraTogglesBox leftEditorExtraTogglesCompact'>
+                        <div class='leftEditorExtraTogglesTitle'>Additional Colnect Fields (from CSV / DB)</div>
+                        <div class='leftEditorExtraTogglesGrid'>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.description' onchange='onLeftEditorVisibilityChange(this)' /> Colnect Description</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.designers' onchange='onLeftEditorVisibilityChange(this)' /> Designers</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.printers' onchange='onLeftEditorVisibilityChange(this)' /> Printers</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.watermark' onchange='onLeftEditorVisibilityChange(this)' /> Colnect Watermark</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.issued_on' onchange='onLeftEditorVisibilityChange(this)' /> Issued Date</label>
+                            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.size' onchange='onLeftEditorVisibilityChange(this)' /> Combined Size (W&times;H)</label>
+                        </div>
+                    </div>
+                    <div id='leftEditorColnectGrid' class='leftEditorColnectGrid'>
+                        <div class='leftEditorField' data-colnect-label='colnect id' data-input-id='leftEditorColnectId'><div class='leftEditorFieldHead'><label for='leftEditorColnectId'>Colnect ID</label><span class='leftEditorMetaOnly'>Reference only</span></div><input id='leftEditorColnectId' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='colnect name' data-input-id='leftEditorColnectName'><div class='leftEditorFieldHead'><label for='leftEditorColnectName'>Colnect Name</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.name' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectName' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='colnect country' data-input-id='leftEditorColnectCountry'><div class='leftEditorFieldHead'><label for='leftEditorColnectCountry'>Colnect Country</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.country' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectCountry' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='catalog codes' data-input-id='leftEditorColnectCatalogCodes'><div class='leftEditorFieldHead'><label for='leftEditorColnectCatalogCodes'>Catalog Codes</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.catalog_codes' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectCatalogCodes' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='colnect page url' data-input-id='leftEditorColnectPageUrl'><div class='leftEditorFieldHead'><label for='leftEditorColnectPageUrl'>Colnect Page URL</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.colnect_link' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectPageUrl' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='colnect image url' data-input-id='leftEditorColnectImageUrl'><div class='leftEditorFieldHead'><label for='leftEditorColnectImageUrl'>Colnect Image URL</label><span class='leftEditorMetaOnly'>Reference only</span></div><input id='leftEditorColnectImageUrl' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='format' data-input-id='leftEditorColnectFormat'><div class='leftEditorFieldHead'><label for='leftEditorColnectFormat'>Format</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.format' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectFormat' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='emission' data-input-id='leftEditorColnectEmission'><div class='leftEditorFieldHead'><label for='leftEditorColnectEmission'>Emission</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.emission' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectEmission' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='printing' data-input-id='leftEditorColnectPrinting'><div class='leftEditorFieldHead'><label for='leftEditorColnectPrinting'>Printing</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.printing' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectPrinting' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='paper' data-input-id='leftEditorColnectPaper'><div class='leftEditorFieldHead'><label for='leftEditorColnectPaper'>Paper</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.paper' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectPaper' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='gum' data-input-id='leftEditorColnectGum'><div class='leftEditorFieldHead'><label for='leftEditorColnectGum'>Gum</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.gum' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectGum' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='face value' data-input-id='leftEditorColnectFaceValue'><div class='leftEditorFieldHead'><label for='leftEditorColnectFaceValue'>Face Value</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.face_value' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectFaceValue' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='currency' data-input-id='leftEditorColnectCurrency'><div class='leftEditorFieldHead'><label for='leftEditorColnectCurrency'>Currency</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.currency' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectCurrency' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='ord mi' data-input-id='leftEditorColnectOrdMi'><div class='leftEditorFieldHead'><label for='leftEditorColnectOrdMi'>Ord MI</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.ord_mi' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectOrdMi' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='ord sn' data-input-id='leftEditorColnectOrdSn'><div class='leftEditorFieldHead'><label for='leftEditorColnectOrdSn'>Ord SN</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.ord_sn' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectOrdSn' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='ord yt' data-input-id='leftEditorColnectOrdYt'><div class='leftEditorFieldHead'><label for='leftEditorColnectOrdYt'>Ord YT</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.ord_yt' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectOrdYt' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='ord catalog (primary)' data-input-id='leftEditorColnectOrdSg'><div class='leftEditorFieldHead'><label for='leftEditorColnectOrdSg'>Ord Catalog (primary)</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.ord_sg' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectOrdSg' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='expiry date' data-input-id='leftEditorColnectExpiryDate'><div class='leftEditorFieldHead'><label for='leftEditorColnectExpiryDate'>Expiry Date</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.expiry_date' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectExpiryDate' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='print run' data-input-id='leftEditorColnectPrintRun'><div class='leftEditorFieldHead'><label for='leftEditorColnectPrintRun'>Print Run</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='stamps_issued' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectPrintRun' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='colors' data-input-id='leftEditorColnectColors'><div class='leftEditorFieldHead'><label for='leftEditorColnectColors'>Colors</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.colors' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectColors' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='parent item' data-input-id='leftEditorColnectParentItem'><div class='leftEditorFieldHead'><label for='leftEditorColnectParentItem'>Parent Item</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.parent_item' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectParentItem' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='variant' data-input-id='leftEditorColnectVariant'><div class='leftEditorFieldHead'><label for='leftEditorColnectVariant'>Variant</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.variant' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectVariant' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='overprint variant' data-input-id='leftEditorColnectOverprintVariant'><div class='leftEditorFieldHead'><label for='leftEditorColnectOverprintVariant'>Overprint Variant</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.overprint_variant' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectOverprintVariant' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='score' data-input-id='leftEditorColnectScore'><div class='leftEditorFieldHead'><label for='leftEditorColnectScore'>Score</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.score' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectScore' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='accuracy' data-input-id='leftEditorColnectAccuracy'><div class='leftEditorFieldHead'><label for='leftEditorColnectAccuracy'>Accuracy</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.accuracy' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectAccuracy' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='list' data-input-id='leftEditorColnectList'><div class='leftEditorFieldHead'><label for='leftEditorColnectList'>List</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.list' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectList' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='quantity' data-input-id='leftEditorColnectQuantity'><div class='leftEditorFieldHead'><label for='leftEditorColnectQuantity'>Quantity</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.quantity' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectQuantity' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
+                        <div class='leftEditorField' data-colnect-label='condition' data-input-id='leftEditorColnectCondition'><div class='leftEditorFieldHead'><label for='leftEditorColnectCondition'>Condition</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.condition' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><input id='leftEditorColnectCondition' type='text' oninput='scheduleLeftEditorLivePreview()' /></div>
                     </div>
                     <div class='leftEditorStack'>
-                        <label>Public Note <textarea id='leftEditorColnectPublicNote'></textarea></label>
-                        <label>Private Note <textarea id='leftEditorColnectPrivateNote'></textarea></label>
+                        <div class='leftEditorField' data-colnect-label='public note' data-input-id='leftEditorColnectPublicNote'><div class='leftEditorFieldHead'><label for='leftEditorColnectPublicNote'>Public Note</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.public_note' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><textarea id='leftEditorColnectPublicNote' oninput='scheduleLeftEditorLivePreview()'></textarea></div>
+                        <div class='leftEditorField' data-colnect-label='private note' data-input-id='leftEditorColnectPrivateNote'><div class='leftEditorFieldHead'><label for='leftEditorColnectPrivateNote'>Private Note</label><label class='leftEditorPrintToggle' title='Check to print this field on the album page (pre-filled from config.toml)'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.private_note' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div><textarea id='leftEditorColnectPrivateNote' oninput='scheduleLeftEditorLivePreview()'></textarea></div>
                     </div>
                 </div>
-            </section>
-            <section class='leftEditorSection'>
-                <h2>Image Handling</h2>
-                <div class='leftEditorSectionBody'>
-                    <div class='leftEditorHint'>Items without an image will not stay visible in the left review list.</div>
-                    <div class='leftEditorModes'>
-                        <label id='leftModeKeepWrap'><input id='leftModeKeep' type='radio' name='leftImageMode' value='keep' checked onchange='toggleLeftEditorImageOptions()'/> Keep current image</label>
-                        <label id='leftModeCurrentWrap'><input id='leftModeCurrent' type='radio' name='leftImageMode' value='current_left' onchange='toggleLeftEditorImageOptions()'/> Use current left image</label>
-                        <label><input id='leftModeUpload' type='radio' name='leftImageMode' value='upload' onchange='toggleLeftEditorImageOptions()'/> Upload image</label>
-                    </div>
-                    <div id='leftUploadRow' class='rowx' style='display:none;'>
-                        <label>Upload <input id='leftEditorUploadFile' type='file' accept='image/png,image/jpeg,image/webp'/></label>
+
+                <div id='leftEditTab_dims' class='leftEditorTabPane'>
+                    {edit_based_page_dimensions}
+                </div>
+
+                <div id='leftEditTab_image' class='leftEditorTabPane'>
+                    <div class='leftEditorSectionBody'>
+                        <div class='leftEditorHint'>Items without an image will not stay visible in the left review list.</div>
+                        <div class='leftEditorModes'>
+                            <label id='leftModeKeepWrap'><input id='leftModeKeep' type='radio' name='leftImageMode' value='keep' checked onchange='toggleLeftEditorImageOptions()'/> Keep current image</label>
+                            <label id='leftModeCurrentWrap'><input id='leftModeCurrent' type='radio' name='leftImageMode' value='current_left' onchange='toggleLeftEditorImageOptions()'/> Use current left image</label>
+                            <label><input id='leftModeUpload' type='radio' name='leftImageMode' value='upload' onchange='toggleLeftEditorImageOptions()'/> Upload image</label>
+                        </div>
+                        <div id='leftUploadRow' class='rowx' style='display:none;margin-top:10px;'>
+                            <label>Upload <input id='leftEditorUploadFile' type='file' accept='image/png,image/jpeg,image/webp'/></label>
+                        </div>
                     </div>
                 </div>
-            </section>
+            </div>
         </div>
-        <div class='leftEditorActions'>
-            <button class='btn-subtle' onclick='closeLeftEditor()'>Cancel</button>
-            <button class='primary' onclick='submitLeftEditor()'>Save</button>
+
+        <div class='leftEditorFooter'>
+            <div id='leftEditorModalStatus' class='leftEditorModalStatus'>Ready</div>
+            <div class='leftEditorActions'>
+                <button type='button' class='btn-subtle' onclick='closeLeftEditor()'>Cancel</button>
+                <button type='button' id='leftEditorApplySeriesVisBtn' class='btn-info' onclick='applyLeftEditorFieldVisibilityToSeries()' title='Apply only your Print checkboxes to every stamp in the same series without overwriting their unique text'>Apply Print Toggles to Series</button>
+                <button type='button' id='leftEditorSaveBtn' class='primary' onclick='submitLeftEditor()'>Save Stamp</button>
+            </div>
         </div>
     </div>
 </div>

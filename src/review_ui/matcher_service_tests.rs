@@ -398,3 +398,115 @@ fn load_left_stamps_and_apply_matches_populate_themes_issued_on_and_base_fields(
     assert_eq!(after.themes, "Ships,Locks,Queens");
     assert_eq!(after.issued_on, "1967-08-31");
 }
+
+#[test]
+fn field_visibility_and_native_style_updates_preserve_each_other_and_apply_to_series() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("field_vis_series.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let conn = crate::db_utils::init_db(&db_str).expect("init db");
+
+    conn.execute(
+        r##"INSERT INTO stamps (country, series, year, sg_number, description, image_path, native_style_json, uniq_key)
+         VALUES ('Berlin', 'Berlin Buildings', 1950, '1', '1 Pf', 'images/1.jpg', '{"background_color":"#f5efe6"}', 'be|1950|1')"##,
+        [],
+    )
+    .expect("insert stamp 1");
+    let row1 = conn.last_insert_rowid();
+
+    conn.execute(
+        r#"INSERT INTO stamps (country, series, year, sg_number, description, image_path, native_style_json, uniq_key)
+         VALUES ('Berlin', 'Berlin Buildings', 1950, '2', '2 Pf', 'images/2.jpg', '{"image_rotation_deg":90}', 'be|1950|2')"#,
+        [],
+    )
+    .expect("insert stamp 2");
+    let row2 = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, description, image_path, native_style_json, uniq_key)
+         VALUES ('Berlin', 'Other Series', 1951, '3', '3 Pf', 'images/3.jpg', '', 'be|1951|3')",
+        [],
+    )
+    .expect("insert stamp 3");
+    let row3 = conn.last_insert_rowid();
+
+    // Apply print visibility overrides across the 1950 Berlin Buildings series
+    let mut vis = std::collections::BTreeMap::new();
+    vis.insert("description".to_string(), false);
+    vis.insert("colnect.paper".to_string(), false);
+    let vis_resp = save_stamp_field_visibility(
+        &conn,
+        SaveFieldVisibilityRequest {
+            rowid: row1,
+            field_visibility: vis.clone(),
+            apply_to_series: true,
+        },
+    );
+    assert!(vis_resp.ok, "unexpected error: {}", vis_resp.message);
+    assert_eq!(vis_resp.updated_count, 2);
+    assert_eq!(vis_resp.affected_rowids.len(), 2);
+
+    // Stamp 1 preserved background_color + got field_visibility; Stamp 2 preserved rotation + got field_visibility; Stamp 3 untouched
+    let style1_raw: String = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [row1],
+            |r| r.get(0),
+        )
+        .expect("query row1");
+    let style2_raw: String = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [row2],
+            |r| r.get(0),
+        )
+        .expect("query row2");
+    let style3_raw: String = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [row3],
+            |r| r.get(0),
+        )
+        .expect("query row3");
+
+    let s1 = crate::native_pdf::stamp_style::StampNativeStyle::from_json_str(&style1_raw)
+        .expect("parse s1");
+    let s2 = crate::native_pdf::stamp_style::StampNativeStyle::from_json_str(&style2_raw)
+        .expect("parse s2");
+    assert_eq!(s1.background_color, "#f5efe6");
+    assert_eq!(s1.field_visibility, vis);
+    assert_eq!(s2.image_rotation_deg, Some(90.0));
+    assert_eq!(s2.field_visibility, vis);
+    assert!(style3_raw.is_empty());
+
+    // Now update visual style on Stamp 1 via save_stamp_native_style — must preserve field_visibility!
+    let new_visual = crate::native_pdf::stamp_style::StampNativeStyle {
+        border_color: "#1d4ed8".to_string(),
+        ..Default::default()
+    };
+    let style_resp = save_stamp_native_style(
+        &conn,
+        SaveStampStyleRequest {
+            rowid: row1,
+            style: new_visual,
+            apply_to_series: false,
+        },
+    );
+    assert!(
+        style_resp.ok,
+        "unexpected style error: {}",
+        style_resp.message
+    );
+    let style1_after: String = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [row1],
+            |r| r.get(0),
+        )
+        .expect("query row1 after");
+    let parsed_after =
+        crate::native_pdf::stamp_style::StampNativeStyle::from_json_str(&style1_after)
+            .expect("parse after");
+    assert_eq!(parsed_after.border_color, "#1d4ed8");
+    assert_eq!(parsed_after.field_visibility, vis);
+}

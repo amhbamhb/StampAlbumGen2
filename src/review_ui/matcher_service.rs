@@ -1358,13 +1358,43 @@ pub(super) fn save_left_stamp(
             message: format!("no stamp row found for rowid={}", req.rowid),
             updated_left: None,
         },
-        Ok(_) => SaveLeftStampResponse {
-            ok: true,
-            message: format!("updated base stamp rowid={}", req.rowid),
-            updated_left: load_left_stamp_by_rowid(conn, db_path, album_name, req.rowid)
-                .ok()
-                .flatten(),
-        },
+        Ok(_) => {
+            let mut msg = format!("updated base stamp rowid={}", req.rowid);
+            if let Some(ref vis) = req.field_visibility {
+                if crate::db_utils::migrations::table_has_column(
+                    conn,
+                    "stamps",
+                    "native_style_json",
+                ) {
+                    let existing: String = conn
+                        .query_row(
+                            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+                            params![req.rowid],
+                            |r| r.get(0),
+                        )
+                        .unwrap_or_default();
+                    let merged = crate::native_pdf::stamp_style::merge_field_visibility_into_json(
+                        &existing, vis,
+                    );
+                    let _ = conn.execute(
+                        "UPDATE stamps SET native_style_json = ?1 WHERE rowid = ?2",
+                        params![merged, req.rowid],
+                    );
+                } else if !vis.is_empty() {
+                    msg = format!(
+                        "updated base stamp rowid={} (run Optional DB Update to save print field toggles)",
+                        req.rowid
+                    );
+                }
+            }
+            SaveLeftStampResponse {
+                ok: true,
+                message: msg,
+                updated_left: load_left_stamp_by_rowid(conn, db_path, album_name, req.rowid)
+                    .ok()
+                    .flatten(),
+            }
+        }
         Err(e) => SaveLeftStampResponse {
             ok: false,
             message: format!("failed to update rowid={}: {}", req.rowid, e),
@@ -1518,6 +1548,21 @@ pub(super) fn add_left_stamp(
     match insert_res {
         Ok(_) => {
             let rowid = conn.last_insert_rowid();
+            if let Some(ref vis) = req.field_visibility
+                && !vis.is_empty()
+                && crate::db_utils::migrations::table_has_column(
+                    conn,
+                    "stamps",
+                    "native_style_json",
+                )
+            {
+                let merged =
+                    crate::native_pdf::stamp_style::merge_field_visibility_into_json("", vis);
+                let _ = conn.execute(
+                    "UPDATE stamps SET native_style_json = ?1 WHERE rowid = ?2",
+                    params![merged, rowid],
+                );
+            }
             AddLeftStampResponse {
                 ok: true,
                 message: format!("added base/reference item rowid={}", rowid),
@@ -1795,7 +1840,22 @@ pub(super) fn save_stamp_native_style(
             upgrade_required: false,
         };
     }
-    let json_str = req.style.to_json_string();
+    let build_merged_for_row = |rowid: i64| -> String {
+        let mut merged_style = req.style.clone();
+        if merged_style.field_visibility.is_empty() {
+            let existing: String = conn
+                .query_row(
+                    "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+                    params![rowid],
+                    |r| r.get(0),
+                )
+                .unwrap_or_default();
+            merged_style.field_visibility =
+                crate::native_pdf::stamp_style::field_visibility_from_json(&existing);
+        }
+        merged_style.to_json_string()
+    };
+    let visual_is_empty = req.style.to_json_string().is_empty();
     if req.apply_to_series {
         let lookup: Result<(String, i64), _> = conn.query_row(
             "SELECT COALESCE(series, ''), COALESCE(year, 0) FROM stamps WHERE rowid = ?1 LIMIT 1",
@@ -1822,39 +1882,54 @@ pub(super) fn save_stamp_native_style(
                 Ok(rows.flatten().collect())
             })
             .unwrap_or_else(|_| vec![req.rowid]);
-        match conn.execute(
-            "UPDATE stamps SET native_style_json = ?1 WHERE COALESCE(series, '') = ?2 AND COALESCE(year, 0) = ?3",
-            params![json_str, series, year],
-        ) {
-            Ok(updated) => SaveStampStyleResponse {
-                ok: true,
-                message: if json_str.is_empty() {
-                    format!("Cleared custom Native PDF style for {} stamp(s) in series.", updated)
-                } else {
-                    format!("Saved Native PDF style for {} stamp(s) in series.", updated)
-                },
-                updated_count: updated,
-                native_style_json: json_str,
-                affected_rowids,
-                upgrade_required: false,
+        let mut updated = 0usize;
+        let mut primary_json = String::new();
+        for &rid in &affected_rowids {
+            let merged_json = build_merged_for_row(rid);
+            if rid == req.rowid {
+                primary_json = merged_json.clone();
+            }
+            match conn.execute(
+                "UPDATE stamps SET native_style_json = ?1 WHERE rowid = ?2",
+                params![merged_json, rid],
+            ) {
+                Ok(n) => updated += n,
+                Err(e) => {
+                    return SaveStampStyleResponse {
+                        ok: false,
+                        message: format!("Failed to save series style to SQLite DB: {}", e),
+                        updated_count: 0,
+                        native_style_json: String::new(),
+                        affected_rowids: Vec::new(),
+                        upgrade_required: false,
+                    };
+                }
+            }
+        }
+        SaveStampStyleResponse {
+            ok: true,
+            message: if visual_is_empty {
+                format!(
+                    "Cleared custom Native PDF style for {} stamp(s) in series.",
+                    updated
+                )
+            } else {
+                format!("Saved Native PDF style for {} stamp(s) in series.", updated)
             },
-            Err(e) => SaveStampStyleResponse {
-                ok: false,
-                message: format!("Failed to save series style to SQLite DB: {}", e),
-                updated_count: 0,
-                native_style_json: String::new(),
-                affected_rowids: Vec::new(),
-                upgrade_required: false,
-            },
+            updated_count: updated,
+            native_style_json: primary_json,
+            affected_rowids,
+            upgrade_required: false,
         }
     } else {
+        let json_str = build_merged_for_row(req.rowid);
         match conn.execute(
             "UPDATE stamps SET native_style_json = ?1 WHERE rowid = ?2",
             params![json_str, req.rowid],
         ) {
             Ok(updated) => SaveStampStyleResponse {
                 ok: true,
-                message: if json_str.is_empty() {
+                message: if visual_is_empty {
                     format!(
                         "Reset Native PDF style to album defaults for rowid={}.",
                         req.rowid
@@ -1879,6 +1954,121 @@ pub(super) fn save_stamp_native_style(
                 upgrade_required: false,
             },
         }
+    }
+}
+
+pub(super) fn save_stamp_field_visibility(
+    conn: &Connection,
+    req: SaveFieldVisibilityRequest,
+) -> SaveFieldVisibilityResponse {
+    if !crate::db_utils::migrations::table_has_column(conn, "stamps", "native_style_json") {
+        return SaveFieldVisibilityResponse {
+            ok: false,
+            message: "Your database needs a one-time optional update (with automatic backup & restore) before saving per-stamp print field toggles. Click 'Optional DB Update' to back up and update safely.".to_string(),
+            updated_count: 0,
+            affected_rowids: Vec::new(),
+            updated_styles: Vec::new(),
+            upgrade_required: true,
+        };
+    }
+    let norm_vis =
+        crate::native_pdf::stamp_style::normalize_field_visibility_map(&req.field_visibility);
+    let target_rowids: Vec<i64> = if req.apply_to_series {
+        let lookup: Result<(String, i64), _> = conn.query_row(
+            "SELECT COALESCE(series, ''), COALESCE(year, 0) FROM stamps WHERE rowid = ?1 LIMIT 1",
+            params![req.rowid],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        );
+        let (series, year) = match lookup {
+            Ok(v) => v,
+            Err(e) => {
+                return SaveFieldVisibilityResponse {
+                    ok: false,
+                    message: format!("Stamp rowid={} not found: {}", req.rowid, e),
+                    updated_count: 0,
+                    affected_rowids: Vec::new(),
+                    updated_styles: Vec::new(),
+                    upgrade_required: false,
+                };
+            }
+        };
+        conn.prepare(
+            "SELECT rowid FROM stamps WHERE COALESCE(series, '') = ?1 AND COALESCE(year, 0) = ?2",
+        )
+        .and_then(|mut stmt| {
+            let rows = stmt.query_map(params![series, year], |r| r.get::<_, i64>(0))?;
+            Ok(rows.flatten().collect())
+        })
+        .unwrap_or_else(|_| vec![req.rowid])
+    } else {
+        vec![req.rowid]
+    };
+
+    let mut updated = 0usize;
+    let mut updated_styles = Vec::with_capacity(target_rowids.len());
+    for &rid in &target_rowids {
+        let existing: String = conn
+            .query_row(
+                "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+                params![rid],
+                |r| r.get(0),
+            )
+            .unwrap_or_default();
+        let merged =
+            crate::native_pdf::stamp_style::merge_field_visibility_into_json(&existing, &norm_vis);
+        match conn.execute(
+            "UPDATE stamps SET native_style_json = ?1 WHERE rowid = ?2",
+            params![merged, rid],
+        ) {
+            Ok(n) => {
+                updated += n;
+                updated_styles.push((rid, merged));
+            }
+            Err(e) => {
+                return SaveFieldVisibilityResponse {
+                    ok: false,
+                    message: format!("Failed saving print field toggles: {}", e),
+                    updated_count: 0,
+                    affected_rowids: Vec::new(),
+                    updated_styles: Vec::new(),
+                    upgrade_required: false,
+                };
+            }
+        }
+    }
+
+    let message = if req.apply_to_series {
+        if norm_vis.is_empty() {
+            format!(
+                "Reset print field toggles to config.toml defaults for {} stamp(s) in series.",
+                updated
+            )
+        } else {
+            format!(
+                "Applied {} print field toggle override(s) to {} stamp(s) in series.",
+                norm_vis.len(),
+                updated
+            )
+        }
+    } else if norm_vis.is_empty() {
+        format!(
+            "Reset print field toggles to config.toml defaults for rowid={}.",
+            req.rowid
+        )
+    } else {
+        format!(
+            "Saved {} print field toggle override(s) for rowid={}.",
+            norm_vis.len(),
+            req.rowid
+        )
+    };
+    SaveFieldVisibilityResponse {
+        ok: true,
+        message,
+        updated_count: updated,
+        affected_rowids: target_rowids,
+        updated_styles,
+        upgrade_required: false,
     }
 }
 
