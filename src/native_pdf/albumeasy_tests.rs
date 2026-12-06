@@ -1002,3 +1002,77 @@ fn native_stamp_image_rotate_applies_per_stamp_survives_image_policy_and_restore
     assert!(pdf_out.exists());
     Ok(())
 }
+
+#[test]
+fn tall_rotated_stamp_with_large_box_adjust_and_long_caption_auto_fits_page_height() -> Result<()> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let images_dir = temp.path().join("images");
+    std::fs::create_dir_all(&images_dir).map_err(|e| e.to_string())?;
+    image::RgbImage::from_pixel(160, 40, image::Rgb([60, 90, 150]))
+        .save(images_dir.join("berlin_pane.png"))
+        .map_err(|e| e.to_string())?;
+
+    // Reproduces Berlin 1950 DE-BE MHB1B.3: 160x40 pane rotated 90° -> 43x163 + 40mm adjust = 203mm box,
+    // plus a 23mm series header and a 20-line Colnect caption that previously exceeded US Letter height.
+    let long_caption = r"\n\n\nwith Michel Nr.\n5xHB1/5xHB2/10xHB3/10xHB4\nB=all ridges not\nperforated HAN:16032.50\nCatalog: Mi:DE-BE MHB1B.3;\nThemes: Gates,Monuments,Horses,City Halls,Schools,Education,Parks,Buildings;\nPrinting type: Typography;\nFormat: Full Pane;\nEmission: Definitive;\nDesigners: Alfred Goldammer;\nPrinters: Bundesdruckerei Berlin;\nColors: Red,Black,Yellowish green,Bright\nyellow brown,Lilac black;\nWatermark: DEUTSCHE POST\nDiagonal Multiple [SR];\nIssued: 1950;\nSize: 160 x 40 mm;\nFace value: 10 DM - German\nmark;\nScore: 77.5 (Accuracy: Very\nLow)";
+    let source = format!(
+        concat!(
+            "STAMPALBUM 1\n",
+            "NATIVE_PAGE_SIZE (216.0 279.4)\n",
+            "NATIVE_PAGE_MARGINS (10.0 10.0 10.0 10.0)\n",
+            "NATIVE_PAGE_BORDER (0.10 0.50 0.10 1.00)\n",
+            "NATIVE_PAGE_SPACING (3.0 3.0)\n",
+            "NATIVE_PAGE_START\n",
+            "PAGE_VSPACE (1)\n",
+            "PAGE_TEXT_CENTRE (HN 8 \"Berlin buildings\" 1.0)\n",
+            "PAGE_TEXT_CENTRE (TN 8 \"1950\" 1.0)\n",
+            "PAGE_TEXT_CENTRE (TN 8 \"Watermark: DEUTSCHE POST\" 1.0)\n",
+            "PAGE_TEXT_CENTRE (TN 8 \"Perforation: 14\" 1.0)\n",
+            "PAGE_TEXT_CENTRE (TN 8 \"Engraving: Bundesdruckerei Berlin\" 1.0)\n",
+            "PAGE_TEXT_CENTRE (TN 8 \"Design: Alfred Goldammer\" 1.0)\n",
+            "PAGE_VSPACE (2)\n",
+            "ROW_START_ES (HN 6 0.1)\n",
+            "NATIVE_STAMP_SETTINGS_SAVE\n",
+            "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (40.00)\n",
+            "NATIVE_STAMP_AUTO_EXPAND (ON)\n",
+            "NATIVE_STAMP_IMAGE_ROTATE (90)\n",
+            "STAMP_ADD_IMG (43.0 163.0 \"images/berlin_pane.png\" \"10 DM\" \"{cap}\" \"\")\n",
+            "STAMP_HEADING_VA (HN 6 \"Michel : DE-BE MHB1B.3 \\n Berlin Buildings \\n Perforation: 14\")\n",
+            "NATIVE_STAMP_SETTINGS_RESTORE\n",
+            "NATIVE_PAGE_START\n",
+            "PAGE_TEXT_CENTRE (HN 8 \"Berlin buildings (no auto-expand)\" 1.0)\n",
+            "ROW_START_ES (HN 6 0.1)\n",
+            "NATIVE_STAMP_SETTINGS_SAVE\n",
+            "NATIVE_STAMP_BOX_SIZE_ADJUST_DELTA (40.00)\n",
+            "NATIVE_STAMP_IMAGE_ROTATE (90)\n",
+            "STAMP_ADD_IMG (43.0 163.0 \"images/berlin_pane.png\" \"10 DM\" \"{cap}\" \"\")\n",
+            "STAMP_HEADING_VA (HN 6 \"Michel : DE-BE MHB1B.3 \\n Berlin Buildings \\n Perforation: 14\")\n",
+            "NATIVE_STAMP_SETTINGS_RESTORE\n",
+        ),
+        cap = long_caption,
+    );
+
+    let (_settings, pages) = build_pages_with_config(&source, temp.path(), None)?;
+    assert_eq!(
+        pages.len(),
+        2,
+        "both tall 90-degree rotated panes should fit cleanly under their series headers without orphaned pages or height errors"
+    );
+    for (idx, page) in pages.iter().enumerate() {
+        assert_eq!(
+            page.frames.len(),
+            1,
+            "page {} should contain its rotated frame",
+            idx + 1
+        );
+        let frame = page.frames[0].0;
+        assert!(frame.bottom >= page.layout.content_bounds.bottom - 0.01);
+        assert!(frame.top <= page.layout.content_bounds.top + 0.01);
+    }
+
+    let pdf_out = temp.path().join("berlin_rotated_tall.pdf");
+    let count = render(&source, temp.path(), &pdf_out)?;
+    assert_eq!(count, 2);
+    assert!(pdf_out.exists());
+    Ok(())
+}

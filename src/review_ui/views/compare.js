@@ -2360,8 +2360,18 @@ function render(options) {
                     ${row('Printing', l.colnect_printing)}
                     ${row('Paper', l.colnect_paper)}
                     ${row('Gum', l.colnect_gum)}
-                    ${row('Width', l.colnect_width)}
-                    ${row('Height', l.colnect_height)}
+                    ${(() => {
+                        const rawW = Number(l.colnect_width);
+                        const rawH = Number(l.colnect_height);
+                        const st = parseStampNativeStyle(l.native_style_json);
+                        const rd = normalizeStampRotationDeg(st.image_rotation_deg);
+                        if (rd !== null && st.rotation_adjust_dimensions !== false && Number.isFinite(rawW) && rawW > 0 && Number.isFinite(rawH) && rawH > 0) {
+                            const dims = rotatedStampDimsMm(rawW, rawH, rd, true);
+                            return row('Width', `${l.colnect_width} (rotated ${formatStampRotationDeg(rd)} → ${dims.w.toFixed(1)} mm)`)
+                                + row('Height', `${l.colnect_height} (rotated ${formatStampRotationDeg(rd)} → ${dims.h.toFixed(1)} mm)`);
+                        }
+                        return row('Width', l.colnect_width) + row('Height', l.colnect_height);
+                    })()}
                     ${row('Face Value', l.colnect_face_value || l.denomination)}
                     ${row('Currency', l.colnect_currency || l.currency)}
                     ${row('Colors', l.colnect_colors || l.stamp_color)}
@@ -4728,8 +4738,15 @@ function summarizeStampStylePills(style) {
     }
     const rotDeg = normalizeStampRotationDeg(s.image_rotation_deg);
     if (rotDeg !== null) {
-        const keepNote = s.rotation_adjust_dimensions === false ? ' (keep size)' : '';
-        pills.push({ text: `Rotate: ${formatStampRotationDeg(rotDeg)}${keepNote}` });
+        let dimNote = '';
+        if (s.rotation_adjust_dimensions === false) {
+            dimNote = ' (keep size)';
+        } else if (Math.abs(rotDeg - 90) < 1e-6 || Math.abs(rotDeg - 270) < 1e-6) {
+            dimNote = ' (W↔H)';
+        } else if (Math.abs(rotDeg - 180) >= 1e-6) {
+            dimNote = ' (auto W×H)';
+        }
+        pills.push({ text: `Rotate: ${formatStampRotationDeg(rotDeg)}${dimNote}` });
     }
     return pills;
 }
@@ -4999,10 +5016,14 @@ function updateStampStylePreview() {
             }
         }
         const adj = Number(s.box_size_adjust_mm || 0);
-        box.classList.toggle('is-auto-expanded', !!s.feature_box_auto_expand);
+        const hasInsidePrevLabels = !!(String(s.label_above?.text || '').trim() || String(s.label_below?.text || '').trim());
+        box.classList.toggle('is-auto-expanded', !!s.feature_box_auto_expand && hasInsidePrevLabels);
         const pv = stampStylePreviewData;
-        const rawEstW = pv ? Number(pv.est_width_mm || 36) : 36;
-        const rawEstH = pv ? Number(pv.est_height_mm || 40) : 40;
+        const curLeft = left.find(item => String(item.rowid) === String(stampStyleCurrentRowid)) || left[leftIdx];
+        const fallbackW = (curLeft && Number(curLeft.colnect_width) > 0) ? Number(curLeft.colnect_width) : 36;
+        const fallbackH = (curLeft && Number(curLeft.colnect_height) > 0) ? Number(curLeft.colnect_height) : 40;
+        const rawEstW = pv ? Number(pv.est_width_mm || fallbackW) : fallbackW;
+        const rawEstH = pv ? Number(pv.est_height_mm || fallbackH) : fallbackH;
         const rotEst = rotatedStampDimsMm(rawEstW, rawEstH, s.image_rotation_deg, s.rotation_adjust_dimensions !== false);
         const aspect = (rotEst.w > 0 && rotEst.h > 0) ? (rotEst.w / rotEst.h) : (132 / 148);
         const maxSide = Math.max(110, Math.min(196, 152 + adj * 2));
@@ -5048,23 +5069,61 @@ function updateStampStylePreview() {
     const rotDeg = normalizeStampRotationDeg(s.image_rotation_deg) || 0;
     const quickBadge = document.getElementById('ssQuickRotateReadout');
     if (quickBadge) quickBadge.textContent = formatStampRotationDeg(rotDeg);
+    const pvDims = stampStylePreviewData;
+    const curLeftDims = left.find(item => String(item.rowid) === String(stampStyleCurrentRowid)) || left[leftIdx];
+    const fbW = (curLeftDims && Number(curLeftDims.colnect_width) > 0) ? Number(curLeftDims.colnect_width) : 36;
+    const fbH = (curLeftDims && Number(curLeftDims.colnect_height) > 0) ? Number(curLeftDims.colnect_height) : 25;
+    const baseEstW = pvDims ? Number(pvDims.est_width_mm || fbW) : fbW;
+    const baseEstH = pvDims ? Number(pvDims.est_height_mm || fbH) : fbH;
+    const rawBaseBoxW = pvDims ? Number(pvDims.base_box_width_mm || (baseEstW + 3)) : (baseEstW + 3);
+    const rawBaseBoxH = pvDims ? Number(pvDims.base_box_height_mm || (baseEstH + 3)) : (baseEstH + 3);
+    const extraBoxW = rawBaseBoxW - baseEstW;
+    const extraBoxH = rawBaseBoxH - baseEstH;
+    const adjMm = Number(s.box_size_adjust_mm || 0);
+    const rdDims = rotatedStampDimsMm(baseEstW, baseEstH, rotDeg, s.rotation_adjust_dimensions !== false);
+    const effBoxW = Math.max(10, rdDims.w + extraBoxW + adjMm);
+    const effBoxH = Math.max(10, rdDims.h + extraBoxH + adjMm);
+    const adjLabel = adjMm !== 0 ? ` (${adjMm > 0 ? '+' : ''}${adjMm.toFixed(1)} mm adjust)` : '';
+
+    const dimsBar = document.getElementById('stampStyleDimsBar');
+    if (dimsBar) {
+        dimsBar.classList.toggle('is-rotated', rotDeg !== 0);
+        if (rotDeg === 0) {
+            dimsBar.innerHTML = `<strong>Stamp:</strong> ${baseEstW.toFixed(1)} &times; ${baseEstH.toFixed(1)} mm &nbsp;&bull;&nbsp; <strong>Frame Box:</strong> ${effBoxW.toFixed(1)} &times; ${effBoxH.toFixed(1)} mm${html(adjLabel)}`;
+        } else if (s.rotation_adjust_dimensions === false) {
+            dimsBar.innerHTML = `<strong>Stamp:</strong> ${baseEstW.toFixed(1)} &times; ${baseEstH.toFixed(1)} mm (kept @ ${html(formatStampRotationDeg(rotDeg))}) &nbsp;&bull;&nbsp; <strong>Frame Box:</strong> ${effBoxW.toFixed(1)} &times; ${effBoxH.toFixed(1)} mm${html(adjLabel)}`;
+        } else if (Math.abs(rotDeg - 90) < 1e-6 || Math.abs(rotDeg - 270) < 1e-6) {
+            dimsBar.innerHTML = `<strong>Stamp:</strong> ${baseEstW.toFixed(1)} &times; ${baseEstH.toFixed(1)} &rarr; <strong>${rdDims.w.toFixed(1)} &times; ${rdDims.h.toFixed(1)} mm</strong> (W&harr;H) &nbsp;&bull;&nbsp; <strong>Frame Box:</strong> ${effBoxW.toFixed(1)} &times; ${effBoxH.toFixed(1)} mm${html(adjLabel)}`;
+        } else if (Math.abs(rotDeg - 180) < 1e-6) {
+            dimsBar.innerHTML = `<strong>Stamp:</strong> ${rdDims.w.toFixed(1)} &times; ${rdDims.h.toFixed(1)} mm (180&deg;) &nbsp;&bull;&nbsp; <strong>Frame Box:</strong> ${effBoxW.toFixed(1)} &times; ${effBoxH.toFixed(1)} mm${html(adjLabel)}`;
+        } else {
+            dimsBar.innerHTML = `<strong>Stamp:</strong> ${baseEstW.toFixed(1)} &times; ${baseEstH.toFixed(1)} &rarr; <strong>${rdDims.w.toFixed(1)} &times; ${rdDims.h.toFixed(1)} mm</strong> (${html(formatStampRotationDeg(rotDeg))}) &nbsp;&bull;&nbsp; <strong>Frame Box:</strong> ${effBoxW.toFixed(1)} &times; ${effBoxH.toFixed(1)} mm${html(adjLabel)}`;
+        }
+    }
+
+    const tab1Dims = document.getElementById('ssBoxSizingDimsReadout');
+    if (tab1Dims) {
+        tab1Dims.classList.toggle('is-rotated', rotDeg !== 0);
+        if (rotDeg !== 0 && s.rotation_adjust_dimensions !== false && Math.abs(rotDeg - 180) >= 1e-6) {
+            tab1Dims.innerHTML = `<strong>Effective Stamp Size:</strong> ${rdDims.w.toFixed(1)} &times; ${rdDims.h.toFixed(1)} mm (rotated ${html(formatStampRotationDeg(rotDeg))} from ${baseEstW.toFixed(1)} &times; ${baseEstH.toFixed(1)} mm) &nbsp;&bull;&nbsp; <strong>Final Frame Box:</strong> ${effBoxW.toFixed(1)} &times; ${effBoxH.toFixed(1)} mm${html(adjLabel)}`;
+        } else {
+            tab1Dims.innerHTML = `<strong>Effective Stamp Size:</strong> ${rdDims.w.toFixed(1)} &times; ${rdDims.h.toFixed(1)} mm &nbsp;&bull;&nbsp; <strong>Final Frame Box:</strong> ${effBoxW.toFixed(1)} &times; ${effBoxH.toFixed(1)} mm${html(adjLabel)}`;
+        }
+    }
+
     const rotReadout = document.getElementById('ssRotationDimsReadout');
     if (rotReadout) {
-        const pv = stampStylePreviewData;
-        const baseEstW = pv ? Number(pv.est_width_mm || 36) : 36;
-        const baseEstH = pv ? Number(pv.est_height_mm || 25) : 25;
         if (rotDeg === 0) {
-            rotReadout.textContent = `Current unrotated stamp size: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm.`;
+            rotReadout.textContent = `Current unrotated stamp size: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm (frame box: ${effBoxW.toFixed(1)} × ${effBoxH.toFixed(1)} mm).`;
         } else {
-            const rd = rotatedStampDimsMm(baseEstW, baseEstH, rotDeg, s.rotation_adjust_dimensions !== false);
             if (s.rotation_adjust_dimensions === false) {
-                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — keeping original ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm box dimensions.`;
+                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — keeping original ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm stamp size (frame box: ${effBoxW.toFixed(1)} × ${effBoxH.toFixed(1)} mm).`;
             } else if (Math.abs(rotDeg - 90) < 1e-6 || Math.abs(rotDeg - 270) < 1e-6) {
-                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — box dimensions swapped: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm → ${rd.w.toFixed(1)} × ${rd.h.toFixed(1)} mm.`;
+                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — dimensions swapped: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm → ${rdDims.w.toFixed(1)} × ${rdDims.h.toFixed(1)} mm (frame box: ${effBoxW.toFixed(1)} × ${effBoxH.toFixed(1)} mm).`;
             } else if (Math.abs(rotDeg - 180) < 1e-6) {
-                rotReadout.textContent = `Rotated 180° — box dimensions remain ${rd.w.toFixed(1)} × ${rd.h.toFixed(1)} mm.`;
+                rotReadout.textContent = `Rotated 180° — dimensions remain ${rdDims.w.toFixed(1)} × ${rdDims.h.toFixed(1)} mm (frame box: ${effBoxW.toFixed(1)} × ${effBoxH.toFixed(1)} mm).`;
             } else {
-                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — bounding box updated: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm → ${rd.w.toFixed(1)} × ${rd.h.toFixed(1)} mm.`;
+                rotReadout.textContent = `Rotated ${formatStampRotationDeg(rotDeg)} — bounding box updated: ${baseEstW.toFixed(1)} × ${baseEstH.toFixed(1)} mm → ${rdDims.w.toFixed(1)} × ${rdDims.h.toFixed(1)} mm (frame box: ${effBoxW.toFixed(1)} × ${effBoxH.toFixed(1)} mm).`;
             }
         }
     }
@@ -5091,7 +5150,7 @@ function updateStampStylePreview() {
             } else {
                 const nw = (img.naturalWidth > 0) ? img.naturalWidth : (stampStylePreviewData?.est_width_mm || 100);
                 const nh = (img.naturalHeight > 0) ? img.naturalHeight : (stampStylePreviewData?.est_height_mm || 100);
-                const isAutoExp = !!s.feature_box_auto_expand;
+                const isAutoExp = !!s.feature_box_auto_expand && !!(String(s.label_above?.text || '').trim() || String(s.label_below?.text || '').trim());
                 const availW = isAutoExp
                     ? 112
                     : Math.max(36, (imgWrap && imgWrap.clientWidth > 16) ? imgWrap.clientWidth - 4 : (box ? box.clientWidth - 16 : 110));
@@ -5295,12 +5354,22 @@ function updateStampStyleFitIndicator(s) {
         return;
     }
 
+    const headingLines = stampStyleCurrentMeta.heading ? String(stampStyleCurrentMeta.heading).split('\n').length : 0;
+    const captionLines = stampStyleCurrentMeta.desc ? String(stampStyleCurrentMeta.desc).split('\n').length : 0;
+    const estMetaH = headingLines * 2.8 + captionLines * 2.5;
+    if (boxH + estMetaH > pageH - 2.0 || boxW > pageW - 2.0) {
+        const adjHint = adj > 0 ? ` Reducing Box Size Adjust (+${adj.toFixed(1)} mm) will give it more breathing room.` : '';
+        el.classList.add('is-warn');
+        el.textContent = `Tall/wide frame (${boxW.toFixed(1)}×${boxH.toFixed(1)} mm + ~${estMetaH.toFixed(0)} mm heading/caption exceeds ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm usable page area): Native PDF will automatically scale the frame to fit on the page.${adjHint}`;
+        return;
+    }
+
     if (s.feature_box_auto_expand) {
         const sideNote = hasSide
             ? ` Side notes auto-wrap cleanly inside the usable page frame.`
             : '';
         el.classList.add('is-ok');
-        el.textContent = `Dedicated Showcase Row active: placed alone on its own centered row and auto-expanded up to ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm page margins while keeping the stamp photo at ~${estW.toFixed(0)}×${estH.toFixed(0)} mm.${sideNote}`;
+        el.textContent = `Dedicated Showcase Row active: placed alone on its own centered row (box ${boxW.toFixed(1)}×${boxH.toFixed(1)} mm; photo ~${estW.toFixed(1)}×${estH.toFixed(1)} mm inside ${pageW.toFixed(0)}×${pageH.toFixed(0)} mm usable page).${sideNote}`;
         return;
     }
 

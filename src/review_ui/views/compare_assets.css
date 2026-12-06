@@ -2378,6 +2378,38 @@ button.stampStyleCloseBtn {
   min-width: 30px;
   text-align: center;
 }
+.stampStyleDimsBar {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #1e293b;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 8px;
+  text-align: center;
+}
+.stampStyleDimsBar.is-rotated {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+.ssBoxSizingDimsReadout {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #334155;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+.ssBoxSizingDimsReadout.is-rotated {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e3a8a;
+}
 .ssRotBtn {
   padding: 3px 7px !important;
   font-size: 11px !important;

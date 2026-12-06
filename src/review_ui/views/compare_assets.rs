@@ -268,6 +268,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                     <button type='button' class='btn-subtle ssRotBtn' onclick='setStampStyleRotation(0)' title='Reset image rotation to 0 degrees'>0&deg;</button>
                     <span id='ssQuickRotateReadout' class='stampStyleQuickRotateBadge'>0&deg;</span>
                 </div>
+                <div id='stampStyleDimsBar' class='stampStyleDimsBar' aria-live='polite'></div>
                 <div id='stampStyleFitStatus' class='stampStyleFitStatus' role='status'></div>
                 <div id='stampStyleModalSummaryPills' class='stampStyleModalSummaryPills'></div>
                 <div class='stampStyleQuickActions'>
@@ -385,6 +386,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                             </label>
                             <div class='ssInlineHelp'>Adds or subtracts mm relative to your album&apos;s default stamp box size (positive enlarges; negative tightens).</div>
                         </div>
+                        <div id='ssBoxSizingDimsReadout' class='ssBoxSizingDimsReadout' aria-live='polite'></div>
                         <label class='ssCheckRow ssFeatureExpandRow' style='margin-top:10px;'>
                             <input id='ssFeatureBoxAutoExpand' type='checkbox' onchange='onStampStyleFieldInput()' />
                             <span><strong>Dedicated Showcase Row (always center on its own row)</strong> &#8212; long Above/Below labels automatically expand this stamp as a single self-contained unit up to page margins on PDF generation (keeping the stamp photo at its true physical size). Check this box to always give this stamp its own dedicated centered showcase row even with short notes.</span>
