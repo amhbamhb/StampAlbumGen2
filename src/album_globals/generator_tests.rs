@@ -196,3 +196,17 @@ fn preview_stamp_text_for_rowid_matches_config_heading_and_multiline_caption() {
     assert!(preview.usable_page_width_mm > 150.0);
     assert!(preview.usable_page_height_mm > 200.0);
 }
+
+#[test]
+fn oversized_rotated_stamp_on_fresh_page_never_forces_blank_page() {
+    // Reproduces Berlin 1950 rotated Definitives: each rotated pane needs 262.08 mm > 253.70 mm
+    // usable height; when the current page is empty, we must NOT insert an extra blank page.
+    assert!(!should_force_new_page_before_header(0, 0.0, 262.08, 253.70));
+    // Once a page already has a row or consumed height, overflowing SHOULD start a new page.
+    assert!(should_force_new_page_before_header(
+        1, 150.0, 262.08, 253.70
+    ));
+    assert!(should_force_new_page_before_header(1, 200.0, 80.0, 253.70));
+    // Fitting cleanly on a partially filled page stays on the same page.
+    assert!(!should_force_new_page_before_header(1, 100.0, 80.0, 253.70));
+}
