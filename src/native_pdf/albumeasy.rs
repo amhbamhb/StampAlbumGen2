@@ -998,6 +998,7 @@ fn supported(name: &str) -> bool {
             | "STAMP_FOOTER_TXT_PAD"
             | "NATIVE_STAMP_FOOTER_TEXT_PAD"
             | "NATIVE_STAMP_IMAGE_POLICY"
+            | "NATIVE_STAMP_IMAGE_ROTATE"
             | "NATIVE_STAMP_IMAGE_LABEL"
             | "NATIVE_STAMP_IMAGE_SIDE_LABEL"
             | "TEXT_LINE_LEADING"
@@ -1506,9 +1507,23 @@ fn estimate_side_label_reserve_mm(
 /// to the usable page frame while keeping the stamp image at its true physical size.
 ///
 /// Returns a per-item boolean vector indicating which items were assembled/expanded.
-fn assemble_row_items(row: &mut Row, page_layout: &super::document::PageLayout) -> Vec<bool> {
+fn assemble_row_items(
+    row: &mut Row,
+    page_layout: &super::document::PageLayout,
+    current_top: f64,
+    page_has_frames: bool,
+) -> Vec<bool> {
     let page_w = page_layout.content_bounds.right - page_layout.content_bounds.left;
     let page_h = page_layout.content_bounds.top - page_layout.content_bounds.bottom;
+    let remaining_h = (current_top - page_layout.content_bounds.bottom).max(0.0);
+    // When this row is the very first stamp row on a page (only a compact title/series
+    // header above it), fit oversized vertical frames into the remaining height so we
+    // never leave an orphaned header-only page before an overflow page.
+    let vertical_budget_h = if !page_has_frames && remaining_h >= page_h * 0.72 {
+        remaining_h
+    } else {
+        page_h
+    };
     let side_gap = super::stamp_image::STAMP_IMAGE_LABEL_GAP_MM;
     let mut expanded = vec![false; row.items.len()];
 
@@ -1517,7 +1532,27 @@ fn assemble_row_items(row: &mut Row, page_layout: &super::document::PageLayout) 
             .labels
             .as_ref()
             .is_some_and(|l| l.above.is_some() || l.below.is_some());
-        if !item.auto_expand && !has_inside_labels {
+        let heading_above = item
+            .heading
+            .as_ref()
+            .map(|h| {
+                h.measured.ascent_mm
+                    + h.measured.lines.len().saturating_sub(1) as f64 * h.measured.line_advance_mm
+                    + h.gap_mm
+            })
+            .unwrap_or(0.0);
+        let caption_below = item
+            .captions
+            .iter()
+            .flatten()
+            .map(|caption| (height(caption) + 0.5 + item.footer_padding_mm).max(0.0))
+            .fold(0.0, f64::max);
+        let is_rotated =
+            super::stamp_style::normalize_rotation_deg(item.options.rotation_deg).is_some();
+        let rotated_exceeds_page = is_rotated
+            && ((heading_above + item.height + caption_below) > vertical_budget_h - 0.5
+                || item.width > page_w - 0.5);
+        if !item.auto_expand && !has_inside_labels && !rotated_exceeds_page {
             continue;
         }
 
@@ -1574,7 +1609,7 @@ fn assemble_row_items(row: &mut Row, page_layout: &super::document::PageLayout) 
         let inside_labels_need_expand = total_orig_reserve > 0.0
             && total_orig_reserve > (inner_avail_h - min_preserved_img_h).max(0.0) + 1e-6;
 
-        if !item.auto_expand && !inside_labels_need_expand {
+        if !item.auto_expand && !inside_labels_need_expand && !rotated_exceeds_page {
             continue;
         }
 
@@ -1631,35 +1666,40 @@ fn assemble_row_items(row: &mut Row, page_layout: &super::document::PageLayout) 
             }
         }
 
-        let heading_above = item
-            .heading
-            .as_ref()
-            .map(|h| {
-                h.measured.ascent_mm
-                    + h.measured.lines.len().saturating_sub(1) as f64 * h.measured.line_advance_mm
-                    + h.gap_mm
-            })
-            .unwrap_or(0.0);
-        let caption_below = item
-            .captions
-            .iter()
-            .flatten()
-            .map(|caption| (height(caption) + 0.5 + item.footer_padding_mm).max(0.0))
-            .fold(0.0, f64::max);
-
         let min_for_labels = if item.image.is_some() {
             cap_h + 2.0 * label_inset_v + above_reserve + below_reserve + 2.0
         } else {
             2.0 * label_inset_v + above_reserve + below_reserve + 4.0
         };
-        let max_box_h = (page_h - heading_above - caption_below - 6.0)
-            .max(orig_h.min((page_h - 4.0).max(10.0)));
+        // Never allow the frame height plus its heading and caption to exceed the usable
+        // vertical page budget (fixes tall rotated panes and large box_size_adjust deltas).
+        let max_box_h = (vertical_budget_h - heading_above - caption_below - 2.0).max(16.0);
         let target_h = orig_h.max(min_for_labels).min(max_box_h);
+        let mut final_w = target_w;
+        let mut final_cap_w = cap_w;
+        let mut final_cap_h = cap_h;
+        if target_h < orig_h - 0.1 && orig_h > 0.0 {
+            let scale_h = (target_h / orig_h).clamp(0.1, 1.0);
+            if !has_inside_labels {
+                final_w = (orig_w * scale_h).clamp(10.0, max_box_w);
+            }
+            final_cap_h = (target_h - 2.0 * opt_pad_v).max(5.0).min(cap_h * scale_h);
+            final_cap_w = (final_w - 2.0 * opt_pad_h).max(5.0).min(cap_w * scale_h);
+            log::warn!(
+                "Native PDF: tall stamp box ({:.1}x{:.1} mm + {:.1} mm heading/caption) exceeded usable page height ({:.1} mm); auto-fitted box to {:.1}x{:.1} mm.",
+                orig_w,
+                orig_h,
+                heading_above + caption_below,
+                vertical_budget_h,
+                final_w,
+                target_h
+            );
+        }
 
-        item.width = target_w;
+        item.width = final_w;
         item.height = target_h;
         if let Some(labels) = item.labels.as_mut() {
-            labels.max_image_size_mm = Some((cap_w, cap_h));
+            labels.max_image_size_mm = Some((final_cap_w, final_cap_h));
             labels.clamp_to_page_bounds = true;
         }
         expanded[idx] = true;
@@ -1756,7 +1796,12 @@ fn flush_onto_pages(
     }
 
     let expanded = if let Some(current_page) = pages.last() {
-        assemble_row_items(&mut active_row, &current_page.layout)
+        assemble_row_items(
+            &mut active_row,
+            &current_page.layout,
+            *top,
+            !current_page.frames.is_empty(),
+        )
     } else {
         vec![false; active_row.items.len()]
     };
@@ -1827,7 +1872,11 @@ fn flush_onto_pages(
     };
 
     for (sub_row, is_assembled) in sub_rows {
-        if (is_assembled || was_split)
+        let any_rotated = sub_row
+            .items
+            .iter()
+            .any(|i| super::stamp_style::normalize_rotation_deg(i.options.rotation_deg).is_some());
+        if (is_assembled || was_split || any_rotated)
             && let Some(current_page) = pages.last()
         {
             let needed_h = estimate_row_vertical_span(&sub_row);
@@ -2089,11 +2138,22 @@ fn flush_with_gap(
             } else {
                 (0.0, 0.0)
             };
+            let mut img_options = item.options;
+            if img_options.rotation_fill_rgb.is_none() {
+                img_options.rotation_fill_rgb = item.background.map(|c| {
+                    let [r, g, b] = c.rgb();
+                    [
+                        (r * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (g * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (b * 255.0).round().clamp(0.0, 255.0) as u8,
+                    ]
+                });
+            }
             page.images.push(StampImageSettings {
                 image_path,
                 box_bounds: image_bounds,
                 image_scale_pt_per_pixel: 1.0,
-                options: item.options,
+                options: img_options,
                 image_padding_horizontal_mm: extra_pad_h,
                 image_padding_vertical_mm: extra_pad_v,
                 text_gap_mm: 0.0,
@@ -2723,6 +2783,8 @@ fn build_pages_with_config(
         aspect_ratio: ImageAspectRatio::Fit,
         grayscale: false,
         visible: true,
+        rotation_deg: 0.0,
+        rotation_fill_rgb: None,
     };
     let mut frame = true;
     let mut background = None;
@@ -3446,7 +3508,18 @@ fn build_pages_with_config(
                         aspect_ratio,
                         grayscale,
                         visible,
+                        rotation_deg: options.rotation_deg,
+                        rotation_fill_rgb: options.rotation_fill_rgb,
                     };
+                }
+                "NATIVE_STAMP_IMAGE_ROTATE" => {
+                    count(c, 1, 1)?;
+                    let deg = n(c, 0)?;
+                    if !deg.is_finite() {
+                        return Err("NATIVE_STAMP_IMAGE_ROTATE angle must be finite".into());
+                    }
+                    options.rotation_deg =
+                        super::stamp_style::normalize_rotation_deg(deg).unwrap_or(0.0);
                 }
                 "NATIVE_STAMP_IMAGE_LABEL" => {
                     count(c, 5, 5)?;

@@ -40,6 +40,67 @@ pub fn auto_expand_from_json(raw: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// Normalize a clockwise rotation angle in degrees into `(0.0, 360.0)`, snapping values
+/// within `0.01°` of right angles (`0°/360°`, `90°`, `180°`, `270°`). Returns `None` when
+/// the angle is zero/unrotated or non-finite.
+pub fn normalize_rotation_deg(deg: f64) -> Option<f64> {
+    if !deg.is_finite() {
+        return None;
+    }
+    let d = deg.rem_euclid(360.0);
+    if d < 0.01 || (360.0 - d).abs() < 0.01 {
+        return None;
+    }
+    if (d - 90.0).abs() < 0.01 {
+        return Some(90.0);
+    }
+    if (d - 180.0).abs() < 0.01 {
+        return Some(180.0);
+    }
+    if (d - 270.0).abs() < 0.01 {
+        return Some(270.0);
+    }
+    Some((d * 100.0).round() / 100.0)
+}
+
+/// Compute rotated stamp bounding dimensions `(width_mm, height_mm)` for a clockwise rotation
+/// angle in degrees:
+/// - `0°` / `180°` preserves `(width_mm, height_mm)`
+/// - `90°` / `270°` swaps `(height_mm, width_mm)`
+/// - Arbitrary angles (such as `45°`) compute `(w*|cos θ| + h*|sin θ|, w*|sin θ| + h*|cos θ|)`.
+pub fn rotated_dimensions_mm(width_mm: f64, height_mm: f64, rotation_deg: f64) -> (f64, f64) {
+    match normalize_rotation_deg(rotation_deg) {
+        None => (width_mm, height_mm),
+        Some(d) if (d - 180.0).abs() < 1e-6 => (width_mm, height_mm),
+        Some(d) if (d - 90.0).abs() < 1e-6 || (d - 270.0).abs() < 1e-6 => (height_mm, width_mm),
+        Some(d) => {
+            let rad = d.to_radians();
+            let c = rad.cos().abs();
+            let s = rad.sin().abs();
+            (width_mm * c + height_mm * s, width_mm * s + height_mm * c)
+        }
+    }
+}
+
+/// Apply per-stamp rotation dimension swapping/bounding-box adjustment from `native_style_json`
+/// when `image_rotation_deg` is set and `rotation_adjust_dimensions` is enabled.
+pub fn rotated_dimensions_from_json(raw: &str, width_mm: f64, height_mm: f64) -> (f64, f64) {
+    let Some(style) = StampNativeStyle::from_json_str(raw) else {
+        return (width_mm, height_mm);
+    };
+    if !style.rotation_adjust_dimensions {
+        return (width_mm, height_mm);
+    }
+    match style.image_rotation_deg {
+        Some(deg) => rotated_dimensions_mm(width_mm, height_mm, deg),
+        None => (width_mm, height_mm),
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct StampLabelStyle {
     #[serde(default)]
@@ -71,7 +132,7 @@ impl StampLabelStyle {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct StampNativeStyle {
     // Frame & Background
     #[serde(default)]
@@ -132,6 +193,46 @@ pub struct StampNativeStyle {
     pub footer_text_align: String,
     #[serde(default)]
     pub footer_text_pad_mm: Option<f64>,
+    #[serde(default)]
+    pub image_rotation_deg: Option<f64>,
+    #[serde(default = "default_true")]
+    pub rotation_adjust_dimensions: bool,
+}
+
+impl Default for StampNativeStyle {
+    fn default() -> Self {
+        Self {
+            background_color: String::new(),
+            border_color: String::new(),
+            border_style: String::new(),
+            no_frame: false,
+            inner_border_enabled: false,
+            inner_border_offset_mm: None,
+            inner_border_width_mm: None,
+            inner_border_style: String::new(),
+            inner_border_color: String::new(),
+            box_size_adjust_mm: None,
+            feature_box_auto_expand: false,
+            label_above: StampLabelStyle::default(),
+            label_below: StampLabelStyle::default(),
+            label_left: StampLabelStyle::default(),
+            label_right: StampLabelStyle::default(),
+            side_label_wrap_width_mm: None,
+            side_label_max_lines: None,
+            grayscale: None,
+            hide_image: false,
+            padding_unit: String::new(),
+            padding_h: None,
+            padding_v: None,
+            stretch_small: None,
+            aspect_ratio: String::new(),
+            heading_padding_mm: None,
+            footer_text_align: String::new(),
+            footer_text_pad_mm: None,
+            image_rotation_deg: None,
+            rotation_adjust_dimensions: true,
+        }
+    }
 }
 
 fn quote_stampalbum_arg(raw: &str) -> String {
@@ -290,6 +391,9 @@ impl StampNativeStyle {
                     .to_string(),
             );
         }
+        if self.image_rotation_deg.is_some_and(|v| !v.is_finite()) {
+            return Err("Image rotation angle must be a finite number of degrees.".to_string());
+        }
         Ok(())
     }
 
@@ -324,6 +428,12 @@ impl StampNativeStyle {
             heading_padding_mm: clean_opt_f64(self.heading_padding_mm, true),
             footer_text_align: normalize_footer_text_align(&self.footer_text_align),
             footer_text_pad_mm: clean_opt_f64(self.footer_text_pad_mm, true),
+            image_rotation_deg: self.image_rotation_deg.and_then(normalize_rotation_deg),
+            rotation_adjust_dimensions: self
+                .image_rotation_deg
+                .and_then(normalize_rotation_deg)
+                .map(|_| self.rotation_adjust_dimensions)
+                .unwrap_or(true),
         };
         if !out.inner_border_enabled {
             out.inner_border_offset_mm = None;
@@ -377,6 +487,7 @@ impl StampNativeStyle {
             || self.heading_padding_mm.is_some()
             || !self.footer_text_align.is_empty()
             || self.footer_text_pad_mm.is_some()
+            || self.image_rotation_deg.is_some()
             || self.has_image_policy_override()
     }
 
@@ -437,6 +548,17 @@ impl StampNativeStyle {
         }
         if let Some(pad) = s.footer_text_pad_mm {
             lines.push(format!("NATIVE_STAMP_FOOTER_TEXT_PAD ({pad:.2})"));
+        }
+        if let Some(deg) = s.image_rotation_deg {
+            let formatted = if (deg - deg.round()).abs() < 1e-6 {
+                format!("{:.0}", deg.round())
+            } else {
+                format!("{deg:.2}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_string()
+            };
+            lines.push(format!("NATIVE_STAMP_IMAGE_ROTATE ({formatted})"));
         }
         if s.has_image_policy_override() {
             // Only override fields explicitly chosen on this stamp; emit INHERIT for

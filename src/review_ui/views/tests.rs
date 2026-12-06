@@ -248,6 +248,17 @@ fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
     assert!(html.contains("id='stampStyleFitStatus'"));
     assert!(html.contains("id='ssFeatureBoxAutoExpand'"));
     assert!(html.contains("/api/stamp-preview-text?rowid="));
+    // Verify non-destructive per-stamp image rotation controls (Issue #184)
+    assert!(html.contains("id='ssImageRotationDeg'"));
+    assert!(html.contains("id='ssRotationAdjustDims'"));
+    assert!(html.contains("id='ssQuickRotateReadout'"));
+    assert!(html.contains("id='ssRotationDimsReadout'"));
+    assert!(html.contains("id='stampStyleDimsBar'"));
+    assert!(html.contains("id='ssBoxSizingDimsReadout'"));
+    assert!(html.contains("id='stampStylePrevImgWrap'"));
+    assert!(html.contains("rotateStampStyleBy(-90)"));
+    assert!(html.contains("rotateStampStyleBy(90)"));
+    assert!(html.contains("setStampStyleRotation(45)"));
 }
 
 #[test]

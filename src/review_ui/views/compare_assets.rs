@@ -248,7 +248,9 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                         <div id='stampStylePrevBox' class='stampStylePrevBox'>
                             <div id='stampStylePrevInner' class='stampStylePrevInner'>
                                 <div id='stampStylePrevAbove' class='stampStylePrevLabel stampStylePrevAbove'></div>
-                                <img id='stampStylePrevImg' class='stampStylePrevImg' alt='Stamp preview' />
+                                <div id='stampStylePrevImgWrap' class='stampStylePrevImgWrap'>
+                                    <img id='stampStylePrevImg' class='stampStylePrevImg' alt='Stamp preview' onload='updateStampStylePreview()' />
+                                </div>
                                 <div id='stampStylePrevNoImg' class='stampStylePrevNoImg'>Blank Mount Box</div>
                                 <div id='stampStylePrevBelow' class='stampStylePrevLabel stampStylePrevBelow'></div>
                             </div>
@@ -257,6 +259,16 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                     </div>
                     <div id='stampStylePrevCaption' class='stampStylePrevCaption'></div>
                 </div>
+                <div class='stampStyleQuickRotateBar' aria-label='Quick image rotation'>
+                    <span class='stampStyleQuickRotateLabel'>Rotate:</span>
+                    <button type='button' class='btn-subtle ssRotBtn' onclick='rotateStampStyleBy(-90)' title='Rotate image 90 degrees counter-clockwise'>&#8634; 90&deg;</button>
+                    <button type='button' class='btn-subtle ssRotBtn' onclick='rotateStampStyleBy(90)' title='Rotate image 90 degrees clockwise'>&#8635; 90&deg;</button>
+                    <button type='button' class='btn-subtle ssRotBtn' onclick='setStampStyleRotation(180)' title='Rotate image 180 degrees'>180&deg;</button>
+                    <button type='button' class='btn-subtle ssRotBtn' onclick='setStampStyleRotation(45)' title='Rotate image 45 degrees'>45&deg;</button>
+                    <button type='button' class='btn-subtle ssRotBtn' onclick='setStampStyleRotation(0)' title='Reset image rotation to 0 degrees'>0&deg;</button>
+                    <span id='ssQuickRotateReadout' class='stampStyleQuickRotateBadge'>0&deg;</span>
+                </div>
+                <div id='stampStyleDimsBar' class='stampStyleDimsBar' aria-live='polite'></div>
                 <div id='stampStyleFitStatus' class='stampStyleFitStatus' role='status'></div>
                 <div id='stampStyleModalSummaryPills' class='stampStyleModalSummaryPills'></div>
                 <div class='stampStyleQuickActions'>
@@ -374,6 +386,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                             </label>
                             <div class='ssInlineHelp'>Adds or subtracts mm relative to your album&apos;s default stamp box size (positive enlarges; negative tightens).</div>
                         </div>
+                        <div id='ssBoxSizingDimsReadout' class='ssBoxSizingDimsReadout' aria-live='polite'></div>
                         <label class='ssCheckRow ssFeatureExpandRow' style='margin-top:10px;'>
                             <input id='ssFeatureBoxAutoExpand' type='checkbox' onchange='onStampStyleFieldInput()' />
                             <span><strong>Dedicated Showcase Row (always center on its own row)</strong> &#8212; long Above/Below labels automatically expand this stamp as a single self-contained unit up to page margins on PDF generation (keeping the stamp photo at its true physical size). Check this box to always give this stamp its own dedicated centered showcase row even with short notes.</span>
@@ -492,6 +505,28 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                 </div>
 
                 <div id='stampStyleTab_image' class='stampStyleTabPane'>
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Image Rotation &amp; Orientation (Non-Destructive)</div>
+                        <div class='ssRotateControlsRow'>
+                            <div class='ssRotateBtnGroup'>
+                                <button type='button' class='btn-subtle ssRotBtn' onclick='rotateStampStyleBy(-90)' title='Rotate 90 degrees left (counter-clockwise)'>&#8634; 90&deg; Left</button>
+                                <button type='button' class='btn-subtle ssRotBtn' onclick='rotateStampStyleBy(90)' title='Rotate 90 degrees right (clockwise)'>&#8635; 90&deg; Right</button>
+                                <button type='button' class='btn-subtle ssRotBtn' onclick='setStampStyleRotation(180)' title='Flip 180 degrees'>180&deg;</button>
+                                <button type='button' class='btn-subtle ssRotBtn' onclick='setStampStyleRotation(45)' title='Rotate 45 degrees'>45&deg;</button>
+                                <button type='button' class='btn-subtle ssRotBtn' onclick='setStampStyleRotation(0)' title='Reset to unrotated 0 degrees'>0&deg; Reset</button>
+                            </div>
+                            <label class='ssField ssRotateAngleField'>
+                                <span>Custom Angle (&deg;)</span>
+                                <input id='ssImageRotationDeg' type='number' step='1' min='-360' max='360' placeholder='0 (none)' oninput='onStampStyleFieldInput()' />
+                            </label>
+                        </div>
+                        <label class='ssCheckRow' style='margin-top:8px;'>
+                            <input id='ssRotationAdjustDims' type='checkbox' checked onchange='onStampStyleFieldInput()' />
+                            <span><strong>Auto-swap / update stamp box width &amp; height for rotation</strong> &#8212; swaps width &harr; height on 90&deg;/270&deg; turns and expands the bounding box on 45&deg; or custom angles during Native PDF generation. Leaves your original image file untouched.</span>
+                        </label>
+                        <div id='ssRotationDimsReadout' class='ssInlineHelp' style='margin-top:4px;'></div>
+                    </div>
+
                     <div class='ssFieldGroup'>
                         <div class='ssGroupTitle'>Stamp Image Appearance</div>
                         <div class='ssGrid2'>

@@ -1747,6 +1747,15 @@ where
                 }
             }
 
+            if let (Some(w), Some(h)) = (s.est_width_mm, s.est_height_mm)
+                && let Some(style_json) = s.attrs.get("native_style_json")
+            {
+                let (rw, rh) =
+                    crate::native_pdf::stamp_style::rotated_dimensions_from_json(style_json, w, h);
+                s.est_width_mm = Some(rw);
+                s.est_height_mm = Some(rh);
+            }
+
             // Emit a compact per-stamp diagnostic so we can trace where the
             // estimated mm sizes came from and what placeholder pixel sizes
             // (if any) were created. This helps debug mismatches between
@@ -2325,8 +2334,15 @@ where
                 let conservative_needed = total_header_and_row_height + conservative_buffer;
                 // debug!("[PAGE FIT CHECK] Header block height: {:.2}, vspace before: {:.2}, vspace after: {:.2}, max row height: {:.2}, total needed: {:.2}, buffer: {:.2}, current: {:.2}, usable: {:.2}, will_fit: {}",
                 // header_block_height, vspace_before_header, vspace_after_header, max_row_height, total_header_and_row_height, conservative_buffer, current_height, usable_height, (current_height + conservative_needed <= usable_height));
-                // Peek ahead: if this is a single-row series and next series is also single-row and both fit, combine
-                let force_new_page = current_height + conservative_needed > usable_height;
+                // Never emit a new page break when the current page is still empty — moving
+                // from an empty page to another empty page creates a blank page before tall
+                // or rotated stamps whose height exceeds usable_height.
+                let force_new_page = should_force_new_page_before_header(
+                    rows_on_page,
+                    current_height,
+                    conservative_needed,
+                    usable_height,
+                );
                 // Diagnostic: write page-fit numbers to the output so we can inspect why
                 // a forced page break may be happening repeatedly and preventing stamps
                 // from being emitted.
@@ -2501,7 +2517,9 @@ where
                         // Do not `continue` here: fall through and emit the oversized
                         // header+row on the fresh page to avoid infinite loop.
                     }
-                } else if current_height + needed_if_emitted > usable_height {
+                } else if (rows_on_page > 0 || current_height > 0.0)
+                    && current_height + needed_if_emitted > usable_height
+                {
                     // Normal case: header+row would overflow current page; force a new page now
                     // Use the centralized helper which increments the page counter
                     // and emits the standard header/separators and ROW_START_ES.
@@ -3334,13 +3352,24 @@ pub fn preview_stamp_text_for_rowid_with_config(
 
     let base_box_width_mm = est_width_mm + extra_width_mm + stamp_box_adjust_mm;
     let base_box_height_mm = est_height_mm + extra_height_mm + stamp_box_adjust_mm;
+    let (rot_est_w, rot_est_h) = stamp
+        .attrs
+        .get("native_style_json")
+        .map(|j| {
+            crate::native_pdf::stamp_style::rotated_dimensions_from_json(
+                j,
+                est_width_mm,
+                est_height_mm,
+            )
+        })
+        .unwrap_or((est_width_mm, est_height_mm));
     let style_delta = stamp
         .attrs
         .get("native_style_json")
         .map(|j| crate::native_pdf::stamp_style::box_size_adjust_from_json(j))
         .unwrap_or(0.0);
-    let emit_w = (base_box_width_mm + style_delta).max(10.0);
-    let emit_h = (base_box_height_mm + style_delta).max(10.0);
+    let emit_w = (rot_est_w + extra_width_mm + stamp_box_adjust_mm + style_delta).max(10.0);
+    let emit_h = (rot_est_h + extra_height_mm + stamp_box_adjust_mm + style_delta).max(10.0);
 
     let text = build_stamp_text(&stamp, config, emit_w, emit_h);
 
@@ -3433,6 +3462,16 @@ pub fn preview_stamp_text_for_rowid_with_config(
         caption_size_pt,
         include_catalog_numbers,
     })
+}
+
+fn should_force_new_page_before_header(
+    rows_on_page: i32,
+    current_height: f64,
+    conservative_needed: f64,
+    usable_height: f64,
+) -> bool {
+    (rows_on_page > 0 || current_height > 0.0)
+        && (current_height + conservative_needed > usable_height)
 }
 
 #[cfg(test)]

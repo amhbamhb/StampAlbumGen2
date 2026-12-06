@@ -54,6 +54,8 @@ pub struct StampImageOptions {
     pub aspect_ratio: ImageAspectRatio,
     pub grayscale: bool,
     pub visible: bool,
+    pub rotation_deg: f64,
+    pub rotation_fill_rgb: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -85,6 +87,8 @@ impl Default for StampImageOptions {
             aspect_ratio: ImageAspectRatio::Preserve,
             grayscale: false,
             visible: true,
+            rotation_deg: 0.0,
+            rotation_fill_rgb: None,
         }
     }
 }
@@ -270,46 +274,45 @@ impl StampImageSettings {
                 );
             }
         }
-        let image = if self.options.grayscale {
-            let decoded = image::open(&self.image_path).map_err(|error| {
-                format!(
-                    "Cannot load native stamp image {}: {error}",
-                    self.image_path.display()
-                )
-            })?;
-            let grayscale = decoded.to_luma8();
-            Image::from_gray_data(grayscale.into_raw(), decoded.width(), decoded.height()).map_err(
-                |error| {
-                    format!(
-                        "Cannot prepare grayscale native stamp image {}: {error}",
-                        self.image_path.display()
-                    )
-                },
-            )?
-        } else if self
+        let rotation_deg = super::stamp_style::normalize_rotation_deg(self.options.rotation_deg);
+        let is_png = self
             .image_path
             .extension()
             .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
-        {
-            // Decode palette/low-bit-depth PNGs before handing pixels to the PDF backend.
-            let decoded = image::open(&self.image_path).map_err(|error| {
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+        let image = if self.options.grayscale || rotation_deg.is_some() || is_png {
+            let mut decoded = image::open(&self.image_path).map_err(|error| {
                 format!(
                     "Cannot load native stamp image {}: {error}",
                     self.image_path.display()
                 )
             })?;
-            Image::from_rgba_data(
-                decoded.to_rgba8().into_raw(),
-                decoded.width(),
-                decoded.height(),
-            )
-            .map_err(|error| {
-                format!(
-                    "Cannot prepare native stamp image {}: {error}",
-                    self.image_path.display()
+            if let Some(deg) = rotation_deg {
+                let [r, g, b] = self.options.rotation_fill_rgb.unwrap_or([255, 255, 255]);
+                decoded = rotate_dynamic_image(decoded, deg, [r, g, b, 255]);
+            }
+            if self.options.grayscale {
+                let grayscale = decoded.to_luma8();
+                Image::from_gray_data(grayscale.into_raw(), decoded.width(), decoded.height())
+                    .map_err(|error| {
+                        format!(
+                            "Cannot prepare grayscale native stamp image {}: {error}",
+                            self.image_path.display()
+                        )
+                    })?
+            } else {
+                Image::from_rgba_data(
+                    decoded.to_rgba8().into_raw(),
+                    decoded.width(),
+                    decoded.height(),
                 )
-            })?
+                .map_err(|error| {
+                    format!(
+                        "Cannot prepare native stamp image {}: {error}",
+                        self.image_path.display()
+                    )
+                })?
+            }
         } else {
             Image::from_file(&self.image_path).map_err(|error| {
                 format!(
@@ -977,6 +980,93 @@ pub(crate) fn prepare_box_labels(
         )?);
     }
     Ok(out)
+}
+
+pub(crate) fn rotate_dynamic_image(
+    decoded: image::DynamicImage,
+    rotation_deg: f64,
+    fill_rgba: [u8; 4],
+) -> image::DynamicImage {
+    let Some(deg) = super::stamp_style::normalize_rotation_deg(rotation_deg) else {
+        return decoded;
+    };
+    if (deg - 90.0).abs() < 1e-6 {
+        return decoded.rotate90();
+    }
+    if (deg - 180.0).abs() < 1e-6 {
+        return decoded.rotate180();
+    }
+    if (deg - 270.0).abs() < 1e-6 {
+        return decoded.rotate270();
+    }
+
+    let src = decoded.to_rgba8();
+    let sw = src.width();
+    let sh = src.height();
+    if sw == 0 || sh == 0 {
+        return decoded;
+    }
+
+    let rad = deg.to_radians();
+    let cos_a = rad.cos();
+    let sin_a = rad.sin();
+    let dw = ((sw as f64) * cos_a.abs() + (sh as f64) * sin_a.abs())
+        .ceil()
+        .max(1.0) as u32;
+    let dh = ((sw as f64) * sin_a.abs() + (sh as f64) * cos_a.abs())
+        .ceil()
+        .max(1.0) as u32;
+
+    let src_cx = (sw as f64) / 2.0;
+    let src_cy = (sh as f64) / 2.0;
+    let dst_cx = (dw as f64) / 2.0;
+    let dst_cy = (dh as f64) / 2.0;
+
+    let sample = |px: i64, py: i64| -> [f64; 4] {
+        if px >= 0 && py >= 0 && (px as u32) < sw && (py as u32) < sh {
+            let p = src.get_pixel(px as u32, py as u32).0;
+            [p[0] as f64, p[1] as f64, p[2] as f64, p[3] as f64]
+        } else {
+            [
+                fill_rgba[0] as f64,
+                fill_rgba[1] as f64,
+                fill_rgba[2] as f64,
+                fill_rgba[3] as f64,
+            ]
+        }
+    };
+
+    let mut dst = image::RgbaImage::from_pixel(dw, dh, image::Rgba(fill_rgba));
+    for y in 0..dh {
+        let uy = (y as f64) + 0.5 - dst_cy;
+        for x in 0..dw {
+            let ux = (x as f64) + 0.5 - dst_cx;
+            let sx = ux * cos_a + uy * sin_a + src_cx - 0.5;
+            let sy = -ux * sin_a + uy * cos_a + src_cy - 0.5;
+            if sx < -1.0 || sy < -1.0 || sx > (sw as f64) || sy > (sh as f64) {
+                continue;
+            }
+            let x0 = sx.floor() as i64;
+            let y0 = sy.floor() as i64;
+            let fx = sx - (x0 as f64);
+            let fy = sy - (y0 as f64);
+            let p00 = sample(x0, y0);
+            let p10 = sample(x0 + 1, y0);
+            let p01 = sample(x0, y0 + 1);
+            let p11 = sample(x0 + 1, y0 + 1);
+            let w00 = (1.0 - fx) * (1.0 - fy);
+            let w10 = fx * (1.0 - fy);
+            let w01 = (1.0 - fx) * fy;
+            let w11 = fx * fy;
+            let mut out = [0u8; 4];
+            for ch in 0..4 {
+                let v = p00[ch] * w00 + p10[ch] * w10 + p01[ch] * w01 + p11[ch] * w11;
+                out[ch] = v.round().clamp(0.0, 255.0) as u8;
+            }
+            dst.put_pixel(x, y, image::Rgba(out));
+        }
+    }
+    image::DynamicImage::ImageRgba8(dst)
 }
 
 #[cfg(test)]

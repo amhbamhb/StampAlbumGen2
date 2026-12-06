@@ -459,6 +459,7 @@ fn full_res_preserve_image_reserves_whitespace_for_above_and_below_labels() -> R
             aspect_ratio: ImageAspectRatio::Preserve,
             grayscale: false,
             visible: true,
+            ..StampImageOptions::default()
         },
         image_padding_horizontal_mm: 0.0,
         image_padding_vertical_mm: 0.0,
@@ -619,6 +620,7 @@ fn fit_aspect_ratio_with_image_padding_and_inner_border_leaves_room_for_labels()
             aspect_ratio: ImageAspectRatio::Fit,
             grayscale: false,
             visible: true,
+            ..StampImageOptions::default()
         },
         image_padding_horizontal_mm: 0.0,
         image_padding_vertical_mm: 0.0,
@@ -780,6 +782,7 @@ fn max_image_size_mm_keeps_stamp_at_physical_size_inside_expanded_frame() -> Res
             aspect_ratio: ImageAspectRatio::Fit,
             grayscale: false,
             visible: true,
+            ..StampImageOptions::default()
         },
         image_padding_horizontal_mm: 0.0,
         image_padding_vertical_mm: 0.0,
@@ -868,5 +871,114 @@ fn extreme_inside_label_trims_gracefully_with_ellipsis_when_clamped() -> Result<
         "expected trimmed overflow label to end with '...', got {:?}",
         last_line.text
     );
+    Ok(())
+}
+
+#[test]
+fn rotate_dynamic_image_swaps_cardinal_dimensions_and_fills_arbitrary_corners() {
+    let mut src = image::RgbaImage::from_pixel(100, 40, image::Rgba([20, 120, 220, 255]));
+    // Mark top-left pixel red so we can verify clockwise direction
+    src.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+    let dyn_img = image::DynamicImage::ImageRgba8(src);
+
+    let r90 = rotate_dynamic_image(dyn_img.clone(), 90.0, [255, 255, 255, 255]);
+    assert_eq!((r90.width(), r90.height()), (40, 100));
+    // Clockwise 90° moves top-left (0, 0) to top-right (39, 0)
+    assert_eq!(r90.to_rgba8().get_pixel(39, 0).0, [255, 0, 0, 255]);
+
+    let r180 = rotate_dynamic_image(dyn_img.clone(), 180.0, [255, 255, 255, 255]);
+    assert_eq!((r180.width(), r180.height()), (100, 40));
+    // 180° moves top-left (0, 0) to bottom-right (99, 39)
+    assert_eq!(r180.to_rgba8().get_pixel(99, 39).0, [255, 0, 0, 255]);
+
+    let r270 = rotate_dynamic_image(dyn_img.clone(), -90.0, [255, 255, 255, 255]);
+    assert_eq!((r270.width(), r270.height()), (40, 100));
+    // 270° clockwise moves top-left (0, 0) to bottom-left (0, 99)
+    assert_eq!(r270.to_rgba8().get_pixel(0, 99).0, [255, 0, 0, 255]);
+
+    // 45° expands canvas to ceil((100+40)*sqrt(2)/2) = 99 × 99 and fills corners with fill_rgba
+    let fill = [10, 20, 30, 255];
+    let r45 = rotate_dynamic_image(dyn_img, 45.0, fill);
+    assert_eq!((r45.width(), r45.height()), (99, 99));
+    let rgba45 = r45.to_rgba8();
+    assert_eq!(rgba45.get_pixel(0, 0).0, fill);
+    assert_eq!(rgba45.get_pixel(98, 98).0, fill);
+    // Center pixel must remain inside the rotated blue rectangle
+    assert_eq!(rgba45.get_pixel(49, 49).0, [20, 120, 220, 255]);
+}
+
+#[test]
+fn prepare_stamp_image_applies_90_and_45_degree_rotation_without_modifying_source_file()
+-> Result<()> {
+    let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = temporary.path().join("berlin_sheet.png");
+    image::RgbImage::from_pixel(160, 40, image::Rgb([40, 80, 140]))
+        .save(&path)
+        .map_err(|error| error.to_string())?;
+    let original_bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+
+    // 90° clockwise swaps aspect ratio from 4:1 landscape to 1:4 portrait
+    let settings_90 = StampImageSettings {
+        image_path: path.clone(),
+        box_bounds: Bounds {
+            left: 50.0,
+            bottom: 40.0,
+            right: 90.0,
+            top: 200.0,
+        },
+        image_scale_pt_per_pixel: 1.0,
+        options: StampImageOptions {
+            rotation_deg: 90.0,
+            stretch_small: true,
+            ..StampImageOptions::default()
+        },
+        image_padding_horizontal_mm: 0.0,
+        image_padding_vertical_mm: 0.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: None,
+    };
+    let prepared_90 = settings_90.prepare(&page_layout()?)?;
+    let img_90 = prepared_90.image.as_ref().ok_or("expected 90° image")?;
+    assert_eq!((img_90.width(), img_90.height()), (40, 160));
+    let w90 = prepared_90.image_bounds.right - prepared_90.image_bounds.left;
+    let h90 = prepared_90.image_bounds.top - prepared_90.image_bounds.bottom;
+    assert!(
+        h90 > w90 * 3.5,
+        "expected tall portrait bounds after 90° rotation, got {w90}x{h90}"
+    );
+
+    // 45° rotation expands into square bounding box with custom black mount fill
+    let settings_45 = StampImageSettings {
+        image_path: path.clone(),
+        box_bounds: Bounds {
+            left: 30.0,
+            bottom: 40.0,
+            right: 172.0,
+            top: 182.0,
+        },
+        image_scale_pt_per_pixel: 1.0,
+        options: StampImageOptions {
+            rotation_deg: 45.0,
+            rotation_fill_rgb: Some([0, 0, 0]),
+            stretch_small: true,
+            ..StampImageOptions::default()
+        },
+        image_padding_horizontal_mm: 0.0,
+        image_padding_vertical_mm: 0.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: None,
+    };
+    let prepared_45 = settings_45.prepare(&page_layout()?)?;
+    let img_45 = prepared_45.image.as_ref().ok_or("expected 45° image")?;
+    assert_eq!(img_45.width(), img_45.height());
+    assert!(img_45.width() >= 140);
+
+    // Non-destructive guarantee: source file on disk is byte-for-byte untouched
+    let after_bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    assert_eq!(original_bytes, after_bytes);
     Ok(())
 }

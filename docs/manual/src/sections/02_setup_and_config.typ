@@ -1108,9 +1108,9 @@ Tab 2 (*2. Side & Image Labels*) makes it effortless to annotate die varieties, 
 - *Smart Auto-Wrap & Self-Contained Showcase Layout:* Above/Below inside labels wrap cleanly inside the stamp box, while Left/Right side labels automatically wrap within the available margin space so they never spill over the page border. If you enter longer notes that need more room than a standard row allows, Native PDF automatically gives the stamp its own centered showcase row (keeping the stamp photo at its true physical size!).
 
 #pagebreak()
-=== 2.6.4 Tab 3: Image Appearance, Padding & Built-In Safety Guard
+=== 2.6.4 Tab 3: Image Rotation, Appearance, Padding & Built-In Safety Guard
 
-Tab 3 (*3. Image & Text*) lets you switch individual stamp photos to classic black-and-white, hide an image to print a blank mount box, fine-tune inside image padding, and tweak heading or caption spacing for that single stamp.
+Tab 3 (*3. Image & Text*) lets you rotate sideways, inverted, or angled stamp scans non-destructively, switch individual stamp photos to classic black-and-white, hide an image to print a blank mount box, fine-tune inside image padding, and tweak heading or caption spacing for that single stamp.
 
 #ui_box(
   "Figure 2.10g: Tab 3 — Image Appearance, Inside Padding & Caption Spacing",
@@ -1119,6 +1119,7 @@ Tab 3 (*3. Image & Text*) lets you switch individual stamp photos to classic bla
   width_val: 94%,
 )
 
+- *Non-Destructive Image Rotation & Auto-Updated Box Dimensions:* Use the quick-rotate bar right beneath the Live Mini-Preview—or the full *Image Rotation & Orientation* panel at the top of Tab 3—to click *`↺ 90°`*, *`↻ 90°`*, *`180°`*, *`45°`*, or *`0°`* Reset, or type any custom angle (`-360°` to `360°`). With *Auto-swap / update stamp width & height for rotation* enabled (on by default), `90°` and `270°` automatically swap the stamp box width and height, `180°` preserves them, and `45°` or custom angles expand the bounding box so row packing, page fit, and corner background fills all stay accurate—while your original image file on disk stays completely untouched!
 - *Stamp Image Appearance:* Set *Color Mode* to *Force Grayscale (classic B&W)* (great for a classic vintage look or saving color ink on reference photos) or tick *Hide Image (blank mount box)* if you prefer an empty frame waiting for your physical stamp.
 - *Image Fit & Inside Padding:* Choose *Padding Unit* (`MM` or `PERCENT`), set *Horizontal Pad* and *Vertical Pad* to control breathing room between the stamp image and its border, and optionally override *Stretch Small Images* or *Aspect Ratio*.
 - *Per-Stamp Heading & Caption Spacing:* Fine-tune *Heading Padding (mm)*, *Caption Alignment*, and *Caption Pad (mm)* for this stamp without altering the rest of your album.
