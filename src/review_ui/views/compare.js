@@ -2942,21 +2942,23 @@ function populateLeftEditorCatalogSearchSuggestions(items) {
 
 function applyLeftEditorCatalogSearchChoice() {
     const searchEl = document.getElementById('leftEditorCatalogCodeSearch');
-    if (!searchEl) return;
+    if (!searchEl) return false;
     const code = parseCatalogCodeFromSearchValue(searchEl.value);
-    if (!code) return;
+    if (!code) return false;
     rebuildLeftEditorCatalogTypeOptions(code);
     scheduleLeftEditorLivePreview(40);
+    return true;
 }
 
 function tryApplyLeftEditorCatalogSearchChoice() {
     // Called on blur: silently try to extract and apply catalog code if possible
     const searchEl = document.getElementById('leftEditorCatalogCodeSearch');
-    if (!searchEl || !searchEl.value.trim()) return;
+    if (!searchEl || !searchEl.value.trim()) return false;
     const code = parseCatalogCodeFromSearchValue(searchEl.value);
-    if (!code) return; // Silently ignore if parsing fails
+    if (!code) return false; // Silently ignore if parsing fails
     rebuildLeftEditorCatalogTypeOptions(code);
     scheduleLeftEditorLivePreview(40);
+    return true;
 }
 
 function rebuildLeftEditorCatalogTypeOptions(selectedCode) {
@@ -2966,11 +2968,17 @@ function rebuildLeftEditorCatalogTypeOptions(selectedCode) {
     if (!selectEl || !customEl) return;
 
     const query = String(searchEl?.value || '').trim().toLowerCase();
+    const normalizedSelected = normalizeCatalogCodeForUi(selectedCode);
+    const parsedQueryCode = normalizeCatalogCodeForUi(parseCatalogCodeFromSearchValue(searchEl?.value || ''));
     const suggested = new Set(leftEditorSuggestedCatalogCodes(window.__leftEditorCatalogBase || null));
     const visible = reviewCatalogFamilies.filter(item => {
         if (!query) return true;
-        return String(item.code || '').toLowerCase().includes(query)
-            || String(item.label || '').toLowerCase().includes(query);
+        const itemCode = String(item.code || '').toLowerCase();
+        const itemLabel = String(item.label || '').toLowerCase();
+        return itemCode.includes(query)
+            || itemLabel.includes(query)
+            || (parsedQueryCode && itemCode === parsedQueryCode)
+            || (normalizedSelected && itemCode === normalizedSelected);
     });
     const suggestedItems = visible.filter(item => suggested.has(item.code));
     const otherItems = visible.filter(item => !suggested.has(item.code));
@@ -3008,8 +3016,22 @@ function rebuildLeftEditorCatalogTypeOptions(selectedCode) {
 }
 
 function filterLeftEditorCatalogTypeOptions() {
+    const searchEl = document.getElementById('leftEditorCatalogCodeSearch');
+    const rawSearch = String(searchEl?.value || '').trim();
     const current = getLeftEditorCatalogCodeValue();
+    // Selecting an entry from the datalist sets "Label [CODE]" and fires oninput immediately.
+    if (/\[[^\]]+\]\s*$/.test(rawSearch)) {
+        const parsed = parseCatalogCodeFromSearchValue(rawSearch);
+        if (parsed) {
+            rebuildLeftEditorCatalogTypeOptions(parsed);
+            scheduleLeftEditorLivePreview(40);
+            return;
+        }
+    }
     rebuildLeftEditorCatalogTypeOptions(current);
+    if (getLeftEditorCatalogCodeValue() !== current) {
+        scheduleLeftEditorLivePreview(40);
+    }
 }
 
 function setLeftEditorCatalogCodeValue(code) {
@@ -3028,6 +3050,7 @@ function getLeftEditorCatalogCodeValue() {
 let leftEditorActiveTab = 'base';
 let leftEditorConfigDefaults = {};
 let leftEditorFieldVisibility = {};
+let leftEditorLoadedVisibilityKeys = new Set();
 let leftEditorPreviewTimer = null;
 let leftEditorPreviewSeq = 0;
 
@@ -3134,6 +3157,9 @@ function effectiveLeftEditorVis(key) {
 
 function pruneRedundantLeftEditorVisibilityOverrides() {
     for (const key of Object.keys(leftEditorFieldVisibility)) {
+        if (leftEditorLoadedVisibilityKeys.has(key)) {
+            continue;
+        }
         if (
             Object.prototype.hasOwnProperty.call(leftEditorConfigDefaults, key) &&
             Boolean(leftEditorConfigDefaults[key]) === Boolean(leftEditorFieldVisibility[key])
@@ -3145,6 +3171,7 @@ function pruneRedundantLeftEditorVisibilityOverrides() {
 
 function clearSingleLeftEditorVisibilityOverride(key) {
     if (!key) return;
+    leftEditorLoadedVisibilityKeys.delete(key);
     delete leftEditorFieldVisibility[key];
     syncLeftEditorVisibilityCheckboxes();
     scheduleLeftEditorLivePreview(40);
@@ -3200,6 +3227,7 @@ function onLeftEditorVisibilityChange(cb) {
     if (!cb) return;
     const key = String(cb.getAttribute('data-vis-key') || '').trim();
     if (!key) return;
+    leftEditorLoadedVisibilityKeys.delete(key);
     const checked = Boolean(cb.checked);
     if (
         Object.prototype.hasOwnProperty.call(leftEditorConfigDefaults, key) &&
@@ -3214,6 +3242,7 @@ function onLeftEditorVisibilityChange(cb) {
 }
 
 function resetLeftEditorFieldVisibility() {
+    leftEditorLoadedVisibilityKeys.clear();
     leftEditorFieldVisibility = {};
     syncLeftEditorVisibilityCheckboxes();
     setLeftEditorStatus('Print toggles reset to config.toml defaults (click Save Stamp to persist).', 'ok');
@@ -3228,6 +3257,7 @@ function setAllColnectFieldVisibility(enablePrint) {
         const key = String(cb.getAttribute('data-vis-key') || '').trim();
         if (!key || seen.has(key)) return;
         seen.add(key);
+        leftEditorLoadedVisibilityKeys.delete(key);
         const val = Boolean(enablePrint);
         if (
             Object.prototype.hasOwnProperty.call(leftEditorConfigDefaults, key) &&
@@ -3258,6 +3288,20 @@ function filterLeftEditorColnectFields() {
     });
 }
 
+function hasUnsavedLeftEditorSeriesOrYear(currentLeft) {
+    if (!currentLeft) return false;
+    const savedSeries = String(currentLeft.series || '').trim();
+    const draftSeries = String(document.getElementById('leftEditorSeries')?.value || '').trim();
+    const savedYear = Number(currentLeft.year || 0);
+    const rawDraftYear = String(document.getElementById('leftEditorYear')?.value || '').trim();
+    const draftYear = rawDraftYear === '' ? 0 : Number(rawDraftYear);
+    return (
+        draftSeries !== savedSeries ||
+        !Number.isFinite(draftYear) ||
+        draftYear !== savedYear
+    );
+}
+
 function updateLeftEditorApplySeriesBtnState() {
     const seriesVisBtn = document.getElementById('leftEditorApplySeriesVisBtn');
     if (!seriesVisBtn) return;
@@ -3267,11 +3311,16 @@ function updateLeftEditorApplySeriesBtnState() {
     if (!visible) return;
     const savedSeries = String(currentLeft?.series || '').trim();
     const draftSeries = String(document.getElementById('leftEditorSeries')?.value || '').trim();
-    const disabled = !savedSeries || !draftSeries;
+    const unsavedSeriesOrYear = hasUnsavedLeftEditorSeriesOrYear(currentLeft);
+    const disabled = !savedSeries || !draftSeries || unsavedSeriesOrYear;
     seriesVisBtn.disabled = disabled;
-    seriesVisBtn.title = disabled
-        ? 'Assign and save a series name before applying print toggles across a series.'
-        : 'Apply the current print visibility toggles to every stamp in this series.';
+    if (!savedSeries || !draftSeries) {
+        seriesVisBtn.title = 'Assign and save a series name before applying print toggles across a series.';
+    } else if (unsavedSeriesOrYear) {
+        seriesVisBtn.title = 'Save your Series or Year edits first before applying print toggles across a series.';
+    } else {
+        seriesVisBtn.title = 'Apply the current print visibility toggles to every stamp in this series.';
+    }
 }
 
 function updateLeftEditorPreviewIdentity() {
@@ -3551,6 +3600,7 @@ function openLeftEditor(mode) {
         ? parseStampNativeStyle(base?.native_style_json)
         : defaultStampNativeStyle();
     leftEditorFieldVisibility = normalizeLeftEditorFieldVisibility(parsedStyle.field_visibility);
+    leftEditorLoadedVisibilityKeys = new Set(Object.keys(leftEditorFieldVisibility));
 
     const colnectFilter = document.getElementById('leftEditorColnectFilter');
     if (colnectFilter) colnectFilter.value = '';
@@ -3591,6 +3641,10 @@ async function applyLeftEditorFieldVisibilityToSeries() {
         setLeftEditorStatus('Cannot apply print toggles to series: this stamp has no series name.', 'error');
         return;
     }
+    if (hasUnsavedLeftEditorSeriesOrYear(currentLeft)) {
+        setLeftEditorStatus('Save your Series or Year edits before applying print toggles to the series.', 'error');
+        return;
+    }
     pruneRedundantLeftEditorVisibilityOverrides();
     setLeftEditorStatus('Applying print toggles to entire series…');
     try {
@@ -3622,11 +3676,14 @@ async function applyLeftEditorFieldVisibilityToSeries() {
                 item.native_style_json = styleMap.get(rid);
             }
         }
+        leftEditorLoadedVisibilityKeys = new Set(Object.keys(leftEditorFieldVisibility));
+        syncLeftEditorVisibilityCheckboxes();
         const msg = payload.message || `Applied print toggles to ${payload.updated_count || 0} stamp(s) in series.`;
         setLeftEditorStatus(msg, 'ok');
         const statusBanner = document.getElementById('status');
         if (statusBanner) statusBanner.innerText = msg;
         render();
+        refreshLeftEditorLivePreview();
     } catch (error) {
         setLeftEditorStatus(`Failed to apply print toggles: ${String(error)}`, 'error');
     }

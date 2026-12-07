@@ -366,6 +366,13 @@ fn compare_html_renders_tabbed_edit_stamp_modal_with_live_preview_and_print_togg
     assert!(html.contains("data-vis-key='colnect.name'"));
     assert!(html.contains("function updateLeftEditorApplySeriesBtnState()"));
     assert!(html.contains("Array.isArray(data.updated_styles)"));
+    assert!(html.contains("function hasUnsavedLeftEditorSeriesOrYear("));
+    assert!(html.contains("leftEditorLoadedVisibilityKeys"));
+    assert!(
+        html.contains(
+            "if (applyLeftEditorCatalogSearchChoice()) scheduleLeftEditorLivePreview(40);"
+        )
+    );
 }
 
 #[test]

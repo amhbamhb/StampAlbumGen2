@@ -242,7 +242,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
     <div class='leftEditorFieldHead'><label for='leftEditorCatalogCodeSearch'>Catalog Type Search</label></div>
     <input id='leftEditorCatalogCodeSearch' type='text' list='leftEditorCatalogCodeSearchList'
         placeholder='Type to filter catalogs...' oninput='filterLeftEditorCatalogTypeOptions()'
-        onchange='applyLeftEditorCatalogSearchChoice()' onblur='tryApplyLeftEditorCatalogSearchChoice()' />
+        onchange='if (applyLeftEditorCatalogSearchChoice()) scheduleLeftEditorLivePreview(40);' onblur='if (tryApplyLeftEditorCatalogSearchChoice()) scheduleLeftEditorLivePreview(40);' />
 </div>
 <div class='leftEditorField'>
     <div class='leftEditorFieldHead'><label for='leftEditorCatalogCodeSelect'>Catalog Type</label></div>

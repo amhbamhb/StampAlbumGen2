@@ -941,3 +941,49 @@ fn add_and_save_left_stamp_roll_back_on_visibility_failure_and_warn_without_colu
         "failed save_left_stamp must roll back metadata UPDATE"
     );
 }
+
+#[test]
+fn save_style_and_field_visibility_reject_missing_and_zero_rowids() {
+    let dir = tempfile::tempdir().expect("tempdir missing rowid");
+    let db_path = dir.path().join("missing_rowid.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+
+    for bad_rowid in [0i64, 99_999i64] {
+        let mut vis = std::collections::BTreeMap::new();
+        vis.insert("description".to_string(), false);
+        let vis_resp = save_stamp_field_visibility(
+            &conn,
+            SaveFieldVisibilityRequest {
+                rowid: bad_rowid,
+                field_visibility: vis,
+                apply_to_series: false,
+            },
+        );
+        assert!(
+            !vis_resp.ok,
+            "save_stamp_field_visibility must fail for missing rowid={}",
+            bad_rowid
+        );
+        assert_eq!(vis_resp.updated_count, 0);
+        assert!(vis_resp.updated_styles.is_empty());
+
+        let style_resp = save_stamp_native_style(
+            &conn,
+            SaveStampStyleRequest {
+                rowid: bad_rowid,
+                style: crate::native_pdf::stamp_style::StampNativeStyle {
+                    box_size_adjust_mm: Some(2.0),
+                    ..Default::default()
+                },
+                apply_to_series: false,
+            },
+        );
+        assert!(
+            !style_resp.ok,
+            "save_stamp_native_style must fail for missing rowid={}",
+            bad_rowid
+        );
+        assert_eq!(style_resp.updated_count, 0);
+        assert!(style_resp.updated_styles.is_empty());
+    }
+}

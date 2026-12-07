@@ -428,3 +428,102 @@ fn draft_preview_matches_saved_field_precedence_rotation_series_header_and_stamp
         hidden_name_pv.heading
     );
 }
+
+#[test]
+fn draft_preview_sorts_series_stamps_before_selecting_header_metadata() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("draft_sort_order_test.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    let mut cfg = rich_config();
+    cfg.stamp_sort_order = Some("year_series_catalog".to_string());
+
+    // Insert higher catalog number FIRST in SQLite row order
+    conn.execute(
+        r#"INSERT INTO stamps (year, series, sg_number, watermark, description, image_path, native_style_json, uniq_key)
+         VALUES (1965, 'Out Of Order Series', '20', 'Late Stamp Watermark', 'Stamp 20', 'images/20.jpg', '', 'nl|1965|20')"#,
+        [],
+    )
+    .expect("insert stamp 20");
+    let row_20 = conn.last_insert_rowid();
+
+    // Insert lower catalog number SECOND in SQLite row order (should sort FIRST!)
+    conn.execute(
+        r#"INSERT INTO stamps (year, series, sg_number, watermark, description, image_path, native_style_json, uniq_key)
+         VALUES (1965, 'Out Of Order Series', '5', 'First Sorted Watermark', 'Stamp 5', 'images/5.jpg', '{"field_visibility":{"date":false}}', 'nl|1965|5')"#,
+        [],
+    )
+    .expect("insert stamp 5");
+
+    let req = StampDraftPreviewRequest {
+        rowid: Some(row_20),
+        sg_number: "20".to_string(),
+        catalog_code: "sg".to_string(),
+        year: 1965,
+        series: "Out Of Order Series".to_string(),
+        description: "Stamp 20 edited".to_string(),
+        watermark: "Late Stamp Watermark".to_string(),
+        ..Default::default()
+    };
+
+    let pv = preview_stamp_draft_with_config(&conn, "Netherlands", &cfg, &req).expect("preview");
+    assert!(
+        pv.series_header_lines
+            .iter()
+            .any(|l| l.contains("Watermark: First Sorted Watermark")),
+        "sorted-first stamp (SG 5) watermark must drive series header, got: {:?}",
+        pv.series_header_lines
+    );
+    assert!(
+        !pv.series_header_lines
+            .iter()
+            .any(|l| l.contains("Late Stamp Watermark")),
+        "later catalog stamp (SG 20) watermark must not win over sorted-first SG 5, got: {:?}",
+        pv.series_header_lines
+    );
+    assert!(
+        !pv.series_header_lines.iter().any(|l| l.contains("1965")),
+        "series header visibility from SG 5 (date=false) must apply, got: {:?}",
+        pv.series_header_lines
+    );
+}
+
+#[test]
+fn score_caption_respects_accuracy_visibility_toggle() {
+    let cfg: crate::config::Config = toml::from_str(
+        r#"
+stamp_detail_layout = "separate_rows"
+[colnect]
+include_details = true
+[colnect.fields]
+score = true
+accuracy = true
+"#,
+    )
+    .expect("score/accuracy test config");
+    let mut stamp = rich_stamp();
+    stamp.attrs.set("colnect_score", "88.5");
+    stamp.attrs.set("colnect_accuracy", "Very High");
+
+    let both_on = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        both_on.centre.contains("Score: 88.5 (Accuracy: Very High)"),
+        "Score should include Accuracy when both are enabled, got: {}",
+        both_on.centre
+    );
+
+    stamp.attrs.set(
+        "native_style_json",
+        r#"{"field_visibility":{"colnect.accuracy":false}}"#,
+    );
+    let accuracy_hidden = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        accuracy_hidden.centre.contains("Score: 88.5"),
+        "Score should still print when only Accuracy is hidden, got: {}",
+        accuracy_hidden.centre
+    );
+    assert!(
+        !accuracy_hidden.centre.contains("Accuracy"),
+        "Hiding colnect.accuracy must omit Accuracy from Score caption too, got: {}",
+        accuracy_hidden.centre
+    );
+}

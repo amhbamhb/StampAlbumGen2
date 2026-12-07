@@ -742,7 +742,9 @@ fn build_stamp_text(
         if enabled_fields.contains("score")
             && let Some(v) = stamp.attrs.get("colnect_score")
         {
-            if let Some(acc) = stamp.attrs.get("colnect_accuracy") {
+            if enabled_fields.contains("accuracy")
+                && let Some(acc) = stamp.attrs.get("colnect_accuracy")
+            {
                 colnect_parts.push(ColnectPart::Labeled(
                     "Score",
                     format!("{} (Accuracy: {})", v, acc),
@@ -4055,6 +4057,15 @@ pub fn preview_stamp_draft_with_config(
     if !replaced {
         series_stamps.push(stamp.clone());
     }
+    let effective_sort_mode = config
+        .stamp_sort_order
+        .as_deref()
+        .or(config
+            .review_ui
+            .as_ref()
+            .and_then(|r| r.default_sort_mode.as_deref()))
+        .unwrap_or("year_series_date_catalog");
+    sort_stamps_by_mode(&mut series_stamps, effective_sort_mode);
     let series_vis = series_field_visibility(std::slice::from_ref(&series_stamps));
     let header_stamp = series_stamps.first().unwrap_or(&stamp);
     let series_header_lines =
