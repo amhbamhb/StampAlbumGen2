@@ -303,6 +303,8 @@ struct SaveStampStyleResponse {
     native_style_json: String,
     affected_rowids: Vec<i64>,
     #[serde(default)]
+    updated_styles: Vec<(i64, String)>,
+    #[serde(default)]
     upgrade_required: bool,
 }
 
@@ -1331,6 +1333,7 @@ struct SaveLeftStampRequest {
     image_mode: Option<String>,
     upload_data_url: Option<String>,
     upload_filename: Option<String>,
+    field_visibility: Option<std::collections::BTreeMap<String, bool>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1391,6 +1394,7 @@ struct AddLeftStampRequest {
     image_mode: Option<String>,
     upload_data_url: Option<String>,
     upload_filename: Option<String>,
+    field_visibility: Option<std::collections::BTreeMap<String, bool>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1398,6 +1402,24 @@ struct AddLeftStampResponse {
     ok: bool,
     message: String,
     added_left: Option<LeftStamp>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct SaveFieldVisibilityRequest {
+    rowid: i64,
+    field_visibility: std::collections::BTreeMap<String, bool>,
+    apply_to_series: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct SaveFieldVisibilityResponse {
+    ok: bool,
+    message: String,
+    updated_count: usize,
+    affected_rowids: Vec<i64>,
+    updated_styles: Vec<(i64, String)>,
+    upgrade_required: bool,
 }
 
 #[derive(Debug, Deserialize)]

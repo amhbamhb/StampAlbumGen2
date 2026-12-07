@@ -21,6 +21,10 @@ impl GenericAttrs {
         self.attrs.insert(key.to_string(), value.to_string());
     }
 
+    pub fn remove(&mut self, key: &str) -> Option<String> {
+        self.attrs.remove(key)
+    }
+
     pub fn get(&self, key: &str) -> Option<&String> {
         self.attrs.get(key)
     }

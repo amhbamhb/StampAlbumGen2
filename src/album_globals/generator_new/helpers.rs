@@ -252,36 +252,207 @@ pub fn build_engraving_page_text_centre_template(cfg: &Config) -> String {
     )
 }
 
-#[derive(Debug, Default)]
-struct StoredColnectMeta {
-    colnect_id: String,
-    catalog_code: String,
-    colnect_name: String,
-    colnect_catalog_codes: String,
-    colnect_width: String,
-    colnect_height: String,
-    colnect_format: String,
-    colnect_emission: String,
-    colnect_printing: String,
-    colnect_paper: String,
-    colnect_gum: String,
-    colnect_expiry_date: String,
-    colnect_print_run: String,
-    colnect_face_value: String,
-    colnect_currency: String,
-    colnect_colors: String,
-    colnect_parent_item: String,
-    colnect_variant: String,
-    colnect_overprint_variant: String,
-    colnect_score: String,
-    colnect_accuracy: String,
-    colnect_list: String,
-    colnect_quantity: String,
-    colnect_condition: String,
-    colnect_public_note: String,
-    colnect_private_note: String,
-    colnect_ord_sg: String,
-    native_style_json: String,
+#[derive(Debug, Default, Clone)]
+pub(crate) struct StoredColnectMeta {
+    pub(crate) colnect_id: String,
+    pub(crate) catalog_code: String,
+    pub(crate) colnect_name: String,
+    pub(crate) colnect_catalog_codes: String,
+    pub(crate) colnect_width: String,
+    pub(crate) colnect_height: String,
+    pub(crate) colnect_format: String,
+    pub(crate) colnect_emission: String,
+    pub(crate) colnect_printing: String,
+    pub(crate) colnect_paper: String,
+    pub(crate) colnect_gum: String,
+    pub(crate) colnect_expiry_date: String,
+    pub(crate) colnect_print_run: String,
+    pub(crate) colnect_face_value: String,
+    pub(crate) colnect_currency: String,
+    pub(crate) colnect_colors: String,
+    pub(crate) colnect_parent_item: String,
+    pub(crate) colnect_variant: String,
+    pub(crate) colnect_overprint_variant: String,
+    pub(crate) colnect_score: String,
+    pub(crate) colnect_accuracy: String,
+    pub(crate) colnect_list: String,
+    pub(crate) colnect_quantity: String,
+    pub(crate) colnect_condition: String,
+    pub(crate) colnect_public_note: String,
+    pub(crate) colnect_private_note: String,
+    pub(crate) colnect_ord_sg: String,
+    pub(crate) native_style_json: String,
+}
+
+pub(crate) fn empty_stamp_stub() -> crate::db_utils::StampStub {
+    crate::db_utils::StampStub {
+        year: 0,
+        month: String::new(),
+        month_num: 0,
+        day: String::new(),
+        sg_number: String::new(),
+        r#type: String::new(),
+        stamp_type: String::new(),
+        denomination: String::new(),
+        color: String::new(),
+        description: String::new(),
+        desc: String::new(),
+        catalog_num: String::new(),
+        stamps_issued: String::new(),
+        mint_condition: String::new(),
+        unused: String::new(),
+        used: String::new(),
+        letter_fdc: String::new(),
+        currency: String::new(),
+        image_path: String::new(),
+        remote_image_url: String::new(),
+        original_image_url: String::new(),
+        image_width_px: None,
+        image_height_px: None,
+        watermark: String::new(),
+        design: String::new(),
+        engraving: String::new(),
+        perforation: String::new(),
+        series: String::new(),
+        context: String::new(),
+        issue_location: String::new(),
+        quantity_printed: String::new(),
+        multi_perf: false,
+    }
+}
+
+pub(crate) fn load_stamp_stub_and_meta_by_rowid(
+    conn: &Connection,
+    rowid: i64,
+) -> SqlResult<Option<(crate::db_utils::StampStub, StoredColnectMeta)>> {
+    let stub_opt = conn
+        .query_row(
+            "SELECT year, month, month_num, day, sg_number, type, denomination, color, description,
+                    stamps_issued, mint_condition, unused, used, letter_fdc, currency, image_path,
+                    remote_image_url, original_image_url, image_width_px, image_height_px,
+                    watermark, design, engraving, perforation, series, context, issue_location,
+                    quantity_printed
+             FROM stamps WHERE rowid = ?1",
+            [rowid],
+            |row| {
+                Ok(crate::db_utils::StampStub {
+                    year: row.get::<_, Option<i32>>(0)?.unwrap_or_default(),
+                    month: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    month_num: row.get::<_, Option<i32>>(2)?.unwrap_or_default(),
+                    day: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    sg_number: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    r#type: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                    stamp_type: String::new(),
+                    denomination: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                    color: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                    description: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                    desc: String::new(),
+                    catalog_num: String::new(),
+                    stamps_issued: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
+                    mint_condition: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
+                    unused: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                    used: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
+                    letter_fdc: row.get::<_, Option<String>>(13)?.unwrap_or_default(),
+                    currency: row.get::<_, Option<String>>(14)?.unwrap_or_default(),
+                    image_path: row.get::<_, Option<String>>(15)?.unwrap_or_default(),
+                    remote_image_url: row.get::<_, Option<String>>(16)?.unwrap_or_default(),
+                    original_image_url: row.get::<_, Option<String>>(17)?.unwrap_or_default(),
+                    image_width_px: row.get::<_, Option<i32>>(18)?,
+                    image_height_px: row.get::<_, Option<i32>>(19)?,
+                    watermark: row.get::<_, Option<String>>(20)?.unwrap_or_default(),
+                    design: row.get::<_, Option<String>>(21)?.unwrap_or_default(),
+                    engraving: row.get::<_, Option<String>>(22)?.unwrap_or_default(),
+                    perforation: row.get::<_, Option<String>>(23)?.unwrap_or_default(),
+                    series: row.get::<_, Option<String>>(24)?.unwrap_or_default(),
+                    context: row.get::<_, Option<String>>(25)?.unwrap_or_default(),
+                    issue_location: row.get::<_, Option<String>>(26)?.unwrap_or_default(),
+                    quantity_printed: row.get::<_, Option<String>>(27)?.unwrap_or_default(),
+                    multi_perf: false,
+                })
+            },
+        )
+        .optional()?;
+    let Some(stub) = stub_opt else {
+        return Ok(None);
+    };
+    let mut meta = conn
+        .query_row(
+            "SELECT COALESCE(colnect_id, ''),
+                    COALESCE(catalog_code, ''),
+                    COALESCE(colnect_name, ''),
+                    COALESCE(colnect_catalog_codes, ''),
+                    COALESCE(colnect_width, ''),
+                    COALESCE(colnect_height, ''),
+                    COALESCE(colnect_format, ''),
+                    COALESCE(colnect_emission, ''),
+                    COALESCE(colnect_printing, ''),
+                    COALESCE(colnect_paper, ''),
+                    COALESCE(colnect_gum, ''),
+                    COALESCE(colnect_expiry_date, ''),
+                    COALESCE(colnect_print_run, ''),
+                    COALESCE(colnect_face_value, ''),
+                    COALESCE(colnect_currency, ''),
+                    COALESCE(colnect_colors, ''),
+                    COALESCE(colnect_parent_item, ''),
+                    COALESCE(colnect_variant, ''),
+                    COALESCE(colnect_overprint_variant, ''),
+                    COALESCE(colnect_score, ''),
+                    COALESCE(colnect_accuracy, ''),
+                    COALESCE(colnect_list, ''),
+                    COALESCE(colnect_quantity, ''),
+                    COALESCE(colnect_condition, ''),
+                    COALESCE(colnect_public_note, ''),
+                    COALESCE(colnect_private_note, ''),
+                    COALESCE(colnect_ord_sg, '')
+             FROM stamps WHERE rowid = ?1",
+            [rowid],
+            |row| {
+                Ok(StoredColnectMeta {
+                    colnect_id: row.get(0)?,
+                    catalog_code: row.get(1)?,
+                    colnect_name: row.get(2)?,
+                    colnect_catalog_codes: row.get(3)?,
+                    colnect_width: row.get(4)?,
+                    colnect_height: row.get(5)?,
+                    colnect_format: row.get(6)?,
+                    colnect_emission: row.get(7)?,
+                    colnect_printing: row.get(8)?,
+                    colnect_paper: row.get(9)?,
+                    colnect_gum: row.get(10)?,
+                    colnect_expiry_date: row.get(11)?,
+                    colnect_print_run: row.get(12)?,
+                    colnect_face_value: row.get(13)?,
+                    colnect_currency: row.get(14)?,
+                    colnect_colors: row.get(15)?,
+                    colnect_parent_item: row.get(16)?,
+                    colnect_variant: row.get(17)?,
+                    colnect_overprint_variant: row.get(18)?,
+                    colnect_score: row.get(19)?,
+                    colnect_accuracy: row.get(20)?,
+                    colnect_list: row.get(21)?,
+                    colnect_quantity: row.get(22)?,
+                    colnect_condition: row.get(23)?,
+                    colnect_public_note: row.get(24)?,
+                    colnect_private_note: row.get(25)?,
+                    colnect_ord_sg: row.get(26)?,
+                    native_style_json: String::new(),
+                })
+            },
+        )
+        .optional()
+        .unwrap_or(None)
+        .unwrap_or_default();
+    if let Ok(Some(style_json)) = conn
+        .query_row(
+            "SELECT COALESCE(native_style_json, '') FROM stamps WHERE rowid = ?1",
+            [rowid],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+    {
+        meta.native_style_json = style_json;
+    }
+    Ok(Some((stub, meta)))
 }
 
 fn load_stored_colnect_meta(
@@ -502,274 +673,286 @@ fn fetch_and_filter_stamps_impl(
         });
     }
 
-    // Convert DB StampStub into the generator's Stamp type.
+    // Convert DB StampStub into the generator's Stamp type using the shared builder.
     let mut stamp_objs: Vec<Stamp> = Vec::new();
     for stamp in stamps {
-        let mut attrs = GenericAttrs::new();
-        attrs.set("year", &stamp.year.to_string());
-        attrs.set("sg_number", &stamp.sg_number);
-        attrs.set("type", &stamp.r#type);
-        // Pin catalog_number to the stamps-table sg_number before any Colnect
-        // enrichment runs.  This ensures user edits made in the Review UI are
-        // the source of truth for the STAMP_HEADING catalog number. Colnect
-        // catalog codes are stored separately in colnect_catalog_codes and are
-        // only used as a last resort when the stamps table has no number at all.
-        if !stamp.sg_number.trim().is_empty() {
-            attrs.set("catalog_number", &stamp.sg_number);
-        }
-        attrs.set("denomination", &stamp.denomination);
-        attrs.set("color", &stamp.color);
-        attrs.set("description", &stamp.description);
-        attrs.set("stamps_issued", &stamp.stamps_issued);
-        attrs.set("issue_location", &stamp.issue_location);
-        attrs.set("quantity_printed", &stamp.quantity_printed);
-        attrs.set("mint_condition", &stamp.mint_condition);
-        attrs.set("unused", &stamp.unused);
-
-        // Prefer Colnect values already merged into `stamps` rows via Review UI.
-        // This keeps output aligned with user-selected metadata even when SG mapping
-        // does not match Colnect sg_number exactly.
         let stored_result = load_stored_colnect_meta(conn, &stamp);
         let stored_colnect = if strict_colnect {
             stored_result?
         } else {
             stored_result.ok().flatten()
         };
-        let lookup_colnect_id = stored_colnect.as_ref().map(|m| m.colnect_id.clone());
-        if let Some(meta) = stored_colnect.as_ref() {
-            set_attr_if_non_empty(&mut attrs, "catalog_code", &meta.catalog_code);
-            set_attr_if_non_empty(&mut attrs, "colnect_name", &meta.colnect_name);
-            set_attr_if_non_empty(
-                &mut attrs,
-                "colnect_catalog_codes",
-                &meta.colnect_catalog_codes,
-            );
-            set_attr_if_non_empty(&mut attrs, "colnect_width_mm", &meta.colnect_width);
-            set_attr_if_non_empty(&mut attrs, "colnect_height_mm", &meta.colnect_height);
-            set_attr_if_non_empty(&mut attrs, "colnect_format", &meta.colnect_format);
-            set_attr_if_non_empty(&mut attrs, "colnect_emission", &meta.colnect_emission);
-            set_attr_if_non_empty(&mut attrs, "colnect_printing", &meta.colnect_printing);
-            set_attr_if_non_empty(&mut attrs, "colnect_paper", &meta.colnect_paper);
-            set_attr_if_non_empty(&mut attrs, "colnect_gum", &meta.colnect_gum);
-            set_attr_if_non_empty(&mut attrs, "colnect_expiry_date", &meta.colnect_expiry_date);
-            set_attr_if_non_empty(&mut attrs, "colnect_print_run", &meta.colnect_print_run);
-            set_attr_if_non_empty(&mut attrs, "colnect_face_value", &meta.colnect_face_value);
-            set_attr_if_non_empty(&mut attrs, "colnect_currency", &meta.colnect_currency);
-            set_attr_if_non_empty(&mut attrs, "colnect_colors", &meta.colnect_colors);
-            set_attr_if_non_empty(&mut attrs, "colnect_parent_item", &meta.colnect_parent_item);
-            set_attr_if_non_empty(&mut attrs, "colnect_variant", &meta.colnect_variant);
-            set_attr_if_non_empty(
-                &mut attrs,
-                "colnect_overprint_variant",
-                &meta.colnect_overprint_variant,
-            );
-            set_attr_if_non_empty(&mut attrs, "colnect_score", &meta.colnect_score);
-            set_attr_if_non_empty(&mut attrs, "colnect_accuracy", &meta.colnect_accuracy);
-            set_attr_if_non_empty(&mut attrs, "colnect_list", &meta.colnect_list);
-            set_attr_if_non_empty(&mut attrs, "colnect_quantity", &meta.colnect_quantity);
-            set_attr_if_non_empty(&mut attrs, "colnect_condition", &meta.colnect_condition);
-            set_attr_if_non_empty(&mut attrs, "colnect_public_note", &meta.colnect_public_note);
-            set_attr_if_non_empty(
-                &mut attrs,
-                "colnect_private_note",
-                &meta.colnect_private_note,
-            );
-            set_attr_if_non_empty(&mut attrs, "colnect_ord_sg", &meta.colnect_ord_sg);
-            set_attr_if_non_empty(&mut attrs, "native_style_json", &meta.native_style_json);
-        }
+        let built = build_stamp_from_stub_and_meta(
+            conn,
+            &stamp,
+            stored_colnect.as_ref(),
+            &default_catalog_code,
+            has_colnect_table,
+            strict_colnect,
+        )?;
+        stamp_objs.push(built);
+    }
 
-        // Enrich missing attributes from Colnect reference tables.
-        let lookup_result = if !has_colnect_table {
-            Ok(None)
-        } else if let Some(cid) = lookup_colnect_id.filter(|id| !id.trim().is_empty()) {
-            get_colnect_info_by_id(conn, &cid)
-        } else {
-            get_colnect_info(conn, &stamp.sg_number)
-        };
-        let colnect_lookup = if strict_colnect {
-            lookup_result?
-        } else {
-            lookup_result.ok().flatten()
-        };
+    Ok(stamp_objs)
+}
 
-        if let Some(colnect) = colnect_lookup {
-            set_attr_if_missing(&mut attrs, "colnect_country", colnect.country);
-            set_attr_if_missing(&mut attrs, "colnect_page_url", colnect.colnect_link);
-            set_attr_if_missing(&mut attrs, "colnect_name", colnect.name);
-            set_attr_if_missing(&mut attrs, "colnect_watermark", colnect.watermark);
-            set_attr_if_missing(&mut attrs, "colnect_format", colnect.format);
-            set_attr_if_missing(&mut attrs, "colnect_emission", colnect.emission);
-            set_attr_if_missing(&mut attrs, "colnect_perforation", colnect.perforation);
-            set_attr_if_missing(&mut attrs, "colnect_printing", colnect.printing);
-            set_attr_if_missing(&mut attrs, "colnect_paper", colnect.paper);
-            set_attr_if_missing(&mut attrs, "colnect_gum", colnect.gum);
-            set_attr_if_missing(&mut attrs, "colnect_themes", colnect.themes);
-            set_attr_if_missing(&mut attrs, "colnect_description", colnect.description);
-            set_attr_if_missing(&mut attrs, "colnect_issued_on", colnect.issued_on);
-            set_attr_if_missing(&mut attrs, "colnect_expiry_date", colnect.expiry_date);
-            set_attr_if_missing(&mut attrs, "colnect_print_run", colnect.print_run);
-            set_attr_if_missing(&mut attrs, "colnect_face_value", colnect.face_value);
-            set_attr_if_missing(&mut attrs, "colnect_currency", colnect.currency);
-            set_attr_if_missing(&mut attrs, "colnect_colors", colnect.colors);
-            set_attr_if_missing(&mut attrs, "colnect_designers", colnect.designers);
-            set_attr_if_missing(&mut attrs, "colnect_printers", colnect.printers);
-            set_attr_if_missing(&mut attrs, "colnect_score", colnect.score);
-            set_attr_if_missing(&mut attrs, "colnect_accuracy", colnect.accuracy);
-            set_attr_if_missing(&mut attrs, "colnect_width_mm", colnect.width);
-            set_attr_if_missing(&mut attrs, "colnect_height_mm", colnect.height);
-            set_attr_if_missing(&mut attrs, "colnect_ord_mi", colnect.ord_mi);
-            set_attr_if_missing(&mut attrs, "colnect_ord_sn", colnect.ord_sn);
-            set_attr_if_missing(&mut attrs, "colnect_ord_yt", colnect.ord_yt);
-            set_attr_if_missing(&mut attrs, "colnect_ord_sg", colnect.ord_sg);
-            set_attr_if_missing(&mut attrs, "colnect_parent_item", colnect.parent_item);
-            set_attr_if_missing(&mut attrs, "colnect_variant", colnect.variant);
-            set_attr_if_missing(
-                &mut attrs,
-                "colnect_overprint_variant",
-                colnect.overprint_variant,
-            );
-            set_attr_if_missing(&mut attrs, "colnect_list", colnect.list);
-            set_attr_if_missing(&mut attrs, "colnect_quantity", colnect.quantity);
-            set_attr_if_missing(&mut attrs, "colnect_condition", colnect.condition);
-            set_attr_if_missing(&mut attrs, "colnect_public_note", colnect.public_note);
-            set_attr_if_missing(&mut attrs, "colnect_private_note", colnect.private_note);
+/// Build a generator [`Stamp`] from a [`crate::db_utils::StampStub`] and its stored
+/// `stamps`-table Colnect metadata using the exact precedence and Colnect reference-table
+/// enrichment rules used during album generation. Shared with the live Edit Stamp preview.
+pub(crate) fn build_stamp_from_stub_and_meta(
+    conn: &Connection,
+    stamp: &crate::db_utils::StampStub,
+    stored_colnect: Option<&StoredColnectMeta>,
+    default_catalog_code: &str,
+    has_colnect_table: bool,
+    strict_colnect: bool,
+) -> SqlResult<Stamp> {
+    let mut attrs = GenericAttrs::new();
+    attrs.set("year", &stamp.year.to_string());
+    attrs.set("sg_number", &stamp.sg_number);
+    attrs.set("type", &stamp.r#type);
+    // Pin catalog_number to the stamps-table sg_number before any Colnect
+    // enrichment runs. This ensures user edits made in the Review UI are
+    // the source of truth for the STAMP_HEADING catalog number.
+    if !stamp.sg_number.trim().is_empty() {
+        attrs.set("catalog_number", &stamp.sg_number);
+    }
+    attrs.set("denomination", &stamp.denomination);
+    attrs.set("color", &stamp.color);
+    attrs.set("description", &stamp.description);
+    attrs.set("stamps_issued", &stamp.stamps_issued);
+    attrs.set("issue_location", &stamp.issue_location);
+    attrs.set("quantity_printed", &stamp.quantity_printed);
+    attrs.set("mint_condition", &stamp.mint_condition);
+    attrs.set("unused", &stamp.unused);
 
-            if attrs
-                .get("colnect_catalog_codes")
-                .map(|v| v.trim().is_empty())
-                .unwrap_or(true)
-                && !colnect.catalog_codes.is_empty()
-            {
-                let codes_str = colnect
-                    .catalog_codes
-                    .iter()
-                    .map(|(k, v)| format!("{}: {}", k, v))
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                attrs.set("colnect_catalog_codes", &codes_str);
-            }
+    let lookup_colnect_id = stored_colnect.map(|m| m.colnect_id.clone());
+    if let Some(meta) = stored_colnect {
+        set_attr_if_non_empty(&mut attrs, "catalog_code", &meta.catalog_code);
+        set_attr_if_non_empty(&mut attrs, "colnect_name", &meta.colnect_name);
+        set_attr_if_non_empty(
+            &mut attrs,
+            "colnect_catalog_codes",
+            &meta.colnect_catalog_codes,
+        );
+        set_attr_if_non_empty(&mut attrs, "colnect_width_mm", &meta.colnect_width);
+        set_attr_if_non_empty(&mut attrs, "colnect_height_mm", &meta.colnect_height);
+        set_attr_if_non_empty(&mut attrs, "colnect_format", &meta.colnect_format);
+        set_attr_if_non_empty(&mut attrs, "colnect_emission", &meta.colnect_emission);
+        set_attr_if_non_empty(&mut attrs, "colnect_printing", &meta.colnect_printing);
+        set_attr_if_non_empty(&mut attrs, "colnect_paper", &meta.colnect_paper);
+        set_attr_if_non_empty(&mut attrs, "colnect_gum", &meta.colnect_gum);
+        set_attr_if_non_empty(&mut attrs, "colnect_expiry_date", &meta.colnect_expiry_date);
+        set_attr_if_non_empty(&mut attrs, "colnect_print_run", &meta.colnect_print_run);
+        set_attr_if_non_empty(&mut attrs, "colnect_face_value", &meta.colnect_face_value);
+        set_attr_if_non_empty(&mut attrs, "colnect_currency", &meta.colnect_currency);
+        set_attr_if_non_empty(&mut attrs, "colnect_colors", &meta.colnect_colors);
+        set_attr_if_non_empty(&mut attrs, "colnect_parent_item", &meta.colnect_parent_item);
+        set_attr_if_non_empty(&mut attrs, "colnect_variant", &meta.colnect_variant);
+        set_attr_if_non_empty(
+            &mut attrs,
+            "colnect_overprint_variant",
+            &meta.colnect_overprint_variant,
+        );
+        set_attr_if_non_empty(&mut attrs, "colnect_score", &meta.colnect_score);
+        set_attr_if_non_empty(&mut attrs, "colnect_accuracy", &meta.colnect_accuracy);
+        set_attr_if_non_empty(&mut attrs, "colnect_list", &meta.colnect_list);
+        set_attr_if_non_empty(&mut attrs, "colnect_quantity", &meta.colnect_quantity);
+        set_attr_if_non_empty(&mut attrs, "colnect_condition", &meta.colnect_condition);
+        set_attr_if_non_empty(&mut attrs, "colnect_public_note", &meta.colnect_public_note);
+        set_attr_if_non_empty(
+            &mut attrs,
+            "colnect_private_note",
+            &meta.colnect_private_note,
+        );
+        set_attr_if_non_empty(&mut attrs, "colnect_ord_sg", &meta.colnect_ord_sg);
+        set_attr_if_non_empty(&mut attrs, "native_style_json", &meta.native_style_json);
+    }
 
-            if attrs
-                .get("catalog_number")
-                .map(|v| v.trim().is_empty())
-                .unwrap_or(true)
-            {
-                let raw_codes = colnect
-                    .catalog_codes
-                    .iter()
-                    .map(|(k, v)| format!("{}: {}", k, v))
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                if let Some((catalog_type, catalog_number)) =
-                    crate::catalog::preferred_catalog_entry(&raw_codes, &default_catalog_code)
-                {
-                    attrs.set(
-                        "catalog_number",
-                        &crate::catalog::normalize_catalog_number(&catalog_number),
-                    );
-                    attrs.set("catalog_code", &catalog_type);
-                    if catalog_type == "sn"
-                        && attrs
-                            .get("scott_number")
-                            .map(|v| v.trim().is_empty())
-                            .unwrap_or(true)
-                    {
-                        attrs.set(
-                            "scott_number",
-                            &crate::catalog::normalize_catalog_number(&catalog_number),
-                        );
-                    }
-                }
-            }
+    // Enrich missing attributes from Colnect reference tables.
+    let lookup_result = if !has_colnect_table {
+        Ok(None)
+    } else if let Some(cid) = lookup_colnect_id.filter(|id| !id.trim().is_empty()) {
+        get_colnect_info_by_id(conn, &cid)
+    } else {
+        get_colnect_info(conn, &stamp.sg_number)
+    };
+    let colnect_lookup = if strict_colnect {
+        lookup_result?
+    } else {
+        lookup_result.ok().flatten()
+    };
 
-            // Keep the output heading aligned with an explicitly chosen
-            // catalog family from the Review UI. If the family was saved on the
-            // stamp row, prefer the matching number from Colnect codes; if the
-            // family is missing, infer it from the currently displayed number
-            // before falling back to the album default.
-            let explicit_catalog_code = attrs
-                .get("catalog_code")
-                .map(|v| crate::catalog::normalize_catalog_type(v))
-                .filter(|v| !v.is_empty());
-            let raw_catalog_codes = attrs
-                .get("colnect_catalog_codes")
-                .cloned()
-                .unwrap_or_default();
-            let current_catalog_number = attrs.get("catalog_number").cloned().unwrap_or_default();
+    if let Some(colnect) = colnect_lookup {
+        set_attr_if_missing(&mut attrs, "colnect_country", colnect.country);
+        set_attr_if_missing(&mut attrs, "colnect_page_url", colnect.colnect_link);
+        set_attr_if_missing(&mut attrs, "colnect_name", colnect.name);
+        set_attr_if_missing(&mut attrs, "colnect_watermark", colnect.watermark);
+        set_attr_if_missing(&mut attrs, "colnect_format", colnect.format);
+        set_attr_if_missing(&mut attrs, "colnect_emission", colnect.emission);
+        set_attr_if_missing(&mut attrs, "colnect_perforation", colnect.perforation);
+        set_attr_if_missing(&mut attrs, "colnect_printing", colnect.printing);
+        set_attr_if_missing(&mut attrs, "colnect_paper", colnect.paper);
+        set_attr_if_missing(&mut attrs, "colnect_gum", colnect.gum);
+        set_attr_if_missing(&mut attrs, "colnect_themes", colnect.themes);
+        set_attr_if_missing(&mut attrs, "colnect_description", colnect.description);
+        set_attr_if_missing(&mut attrs, "colnect_issued_on", colnect.issued_on);
+        set_attr_if_missing(&mut attrs, "colnect_expiry_date", colnect.expiry_date);
+        set_attr_if_missing(&mut attrs, "colnect_print_run", colnect.print_run);
+        set_attr_if_missing(&mut attrs, "colnect_face_value", colnect.face_value);
+        set_attr_if_missing(&mut attrs, "colnect_currency", colnect.currency);
+        set_attr_if_missing(&mut attrs, "colnect_colors", colnect.colors);
+        set_attr_if_missing(&mut attrs, "colnect_designers", colnect.designers);
+        set_attr_if_missing(&mut attrs, "colnect_printers", colnect.printers);
+        set_attr_if_missing(&mut attrs, "colnect_score", colnect.score);
+        set_attr_if_missing(&mut attrs, "colnect_accuracy", colnect.accuracy);
+        set_attr_if_missing(&mut attrs, "colnect_width_mm", colnect.width);
+        set_attr_if_missing(&mut attrs, "colnect_height_mm", colnect.height);
+        set_attr_if_missing(&mut attrs, "colnect_ord_mi", colnect.ord_mi);
+        set_attr_if_missing(&mut attrs, "colnect_ord_sn", colnect.ord_sn);
+        set_attr_if_missing(&mut attrs, "colnect_ord_yt", colnect.ord_yt);
+        set_attr_if_missing(&mut attrs, "colnect_ord_sg", colnect.ord_sg);
+        set_attr_if_missing(&mut attrs, "colnect_parent_item", colnect.parent_item);
+        set_attr_if_missing(&mut attrs, "colnect_variant", colnect.variant);
+        set_attr_if_missing(
+            &mut attrs,
+            "colnect_overprint_variant",
+            colnect.overprint_variant,
+        );
+        set_attr_if_missing(&mut attrs, "colnect_list", colnect.list);
+        set_attr_if_missing(&mut attrs, "colnect_quantity", colnect.quantity);
+        set_attr_if_missing(&mut attrs, "colnect_condition", colnect.condition);
+        set_attr_if_missing(&mut attrs, "colnect_public_note", colnect.public_note);
+        set_attr_if_missing(&mut attrs, "colnect_private_note", colnect.private_note);
 
-            if !raw_catalog_codes.trim().is_empty() {
-                if let Some(explicit_code) = explicit_catalog_code.as_deref() {
-                    if let Some((_, preferred_number)) =
-                        crate::catalog::preferred_catalog_entry(&raw_catalog_codes, explicit_code)
-                    {
-                        attrs.set(
-                            "catalog_number",
-                            &crate::catalog::normalize_catalog_number(&preferred_number),
-                        );
-                        attrs.set("catalog_code", explicit_code);
-                    }
-                } else if !current_catalog_number.trim().is_empty() {
-                    let inferred_catalog_code = crate::catalog::infer_catalog_type_for_number(
-                        &raw_catalog_codes,
-                        &current_catalog_number,
-                        &default_catalog_code,
-                    );
-                    if !inferred_catalog_code.trim().is_empty() {
-                        attrs.set("catalog_code", &inferred_catalog_code);
-                    }
-                }
-            }
-
-            if attrs
-                .get("scott_number")
-                .map(|v| v.trim().is_empty())
-                .unwrap_or(true)
-                && let Some((_, scott_code)) = colnect
-                    .catalog_codes
-                    .iter()
-                    .find(|(catalog_type, _)| catalog_type == "Sn")
-            {
-                attrs.set("scott_number", scott_code);
-            }
+        if attrs
+            .get("colnect_catalog_codes")
+            .map(|v| v.trim().is_empty())
+            .unwrap_or(true)
+            && !colnect.catalog_codes.is_empty()
+        {
+            let codes_str = colnect
+                .catalog_codes
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, v))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            attrs.set("colnect_catalog_codes", &codes_str);
         }
 
         if attrs
             .get("catalog_number")
             .map(|v| v.trim().is_empty())
             .unwrap_or(true)
-            && let Some(sg_number) = attrs.get("sg_number").cloned()
         {
-            attrs.set("catalog_number", &sg_number);
+            let raw_codes = colnect
+                .catalog_codes
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, v))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            if let Some((catalog_type, catalog_number)) =
+                crate::catalog::preferred_catalog_entry(&raw_codes, default_catalog_code)
+            {
+                attrs.set(
+                    "catalog_number",
+                    &crate::catalog::normalize_catalog_number(&catalog_number),
+                );
+                attrs.set("catalog_code", &catalog_type);
+                if catalog_type == "sn"
+                    && attrs
+                        .get("scott_number")
+                        .map(|v| v.trim().is_empty())
+                        .unwrap_or(true)
+                {
+                    attrs.set(
+                        "scott_number",
+                        &crate::catalog::normalize_catalog_number(&catalog_number),
+                    );
+                }
+            }
         }
-        if attrs
+
+        let explicit_catalog_code = attrs
             .get("catalog_code")
+            .map(|v| crate::catalog::normalize_catalog_type(v))
+            .filter(|v| !v.is_empty());
+        let raw_catalog_codes = attrs
+            .get("colnect_catalog_codes")
+            .cloned()
+            .unwrap_or_default();
+        let current_catalog_number = attrs.get("catalog_number").cloned().unwrap_or_default();
+
+        if !raw_catalog_codes.trim().is_empty() {
+            if let Some(explicit_code) = explicit_catalog_code.as_deref() {
+                if let Some((_, preferred_number)) =
+                    crate::catalog::preferred_catalog_entry(&raw_catalog_codes, explicit_code)
+                {
+                    attrs.set(
+                        "catalog_number",
+                        &crate::catalog::normalize_catalog_number(&preferred_number),
+                    );
+                    attrs.set("catalog_code", explicit_code);
+                }
+            } else if !current_catalog_number.trim().is_empty() {
+                let inferred_catalog_code = crate::catalog::infer_catalog_type_for_number(
+                    &raw_catalog_codes,
+                    &current_catalog_number,
+                    default_catalog_code,
+                );
+                if !inferred_catalog_code.trim().is_empty() {
+                    attrs.set("catalog_code", &inferred_catalog_code);
+                }
+            }
+        }
+
+        if attrs
+            .get("scott_number")
             .map(|v| v.trim().is_empty())
             .unwrap_or(true)
+            && let Some((_, scott_code)) = colnect
+                .catalog_codes
+                .iter()
+                .find(|(catalog_type, _)| catalog_type == "Sn")
         {
-            attrs.set("catalog_code", &default_catalog_code);
+            attrs.set("scott_number", scott_code);
         }
-
-        attrs.set("used", &stamp.used);
-        attrs.set("month", &stamp.month);
-        attrs.set("month_num", &stamp.month_num.to_string());
-        attrs.set("day", &stamp.day);
-        attrs.set("currency", &stamp.currency);
-        attrs.set("watermark", &stamp.watermark);
-        attrs.set("design", &stamp.design);
-        attrs.set("engraving", &stamp.engraving);
-        attrs.set("perforation", &stamp.perforation);
-
-        stamp_objs.push(Stamp {
-            attrs,
-            image_path: stamp.image_path.clone(),
-            image_width_px: stamp.image_width_px,
-            image_height_px: stamp.image_height_px,
-            est_width_mm: None,
-            est_height_mm: None,
-        });
     }
 
-    Ok(stamp_objs)
+    if attrs
+        .get("catalog_number")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true)
+        && let Some(sg_number) = attrs.get("sg_number").cloned()
+    {
+        attrs.set("catalog_number", &sg_number);
+    }
+    if attrs
+        .get("catalog_code")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true)
+    {
+        attrs.set("catalog_code", default_catalog_code);
+    }
+
+    attrs.set("used", &stamp.used);
+    attrs.set("month", &stamp.month);
+    attrs.set("month_num", &stamp.month_num.to_string());
+    attrs.set("day", &stamp.day);
+    attrs.set("currency", &stamp.currency);
+    attrs.set("watermark", &stamp.watermark);
+    attrs.set("design", &stamp.design);
+    attrs.set("engraving", &stamp.engraving);
+    attrs.set("perforation", &stamp.perforation);
+
+    Ok(Stamp {
+        attrs,
+        image_path: stamp.image_path.clone(),
+        image_width_px: stamp.image_width_px,
+        image_height_px: stamp.image_height_px,
+        est_width_mm: None,
+        est_height_mm: None,
+    })
 }
 
 /// Estimate physical sizes for the stamps in `stamps` and ensure placeholders

@@ -97,14 +97,15 @@ fn build_stamp_heading_lines(
     emit_width: f64,
     sh_size: i32,
 ) -> Vec<String> {
-    if sh_label.trim().is_empty() {
-        return Vec::new();
+    let max_chars = heading_max_chars_per_line(emit_width, sh_size);
+    let mut lines: Vec<String> = Vec::new();
+    if !sh_label.trim().is_empty() {
+        lines.push(format!("{} : {}", sh_label.trim(), sgnum.trim()));
     }
 
-    let max_chars = heading_max_chars_per_line(emit_width, sh_size);
-    let mut lines: Vec<String> = vec![format!("{} : {}", sh_label.trim(), sgnum.trim())];
-
-    if let Some(name) = stamp_name {
+    if let Some(name) = stamp_name
+        && !name.trim().is_empty()
+    {
         lines.extend(wrap_preserving_breaks_keep_empty(name, max_chars));
     }
 
@@ -309,19 +310,17 @@ pub fn emit_stamp<W: Write>(
             ctx.emit_width, ctx.emit_height, image_path, left, centre, right
         );
         writeln!(out, "{}", line.replace("\r", "").replace("\n", "\\n"))?;
-        // Only emit STAMP_HEADING if a label is configured (the number alone
-        // is from StampWorld's internal system, not a real catalog)
-        if !ctx.sh_label.is_empty()
-            && let Some(heading) = format_stamp_heading(
-                ctx.sh_label,
-                ctx.sgnum,
-                ctx.stamp_name,
-                ctx.perforation,
-                ctx.include_perforation,
-                ctx.emit_width,
-                ctx.sh_size,
-            )
-        {
+        // Emit STAMP_HEADING whenever at least one heading line (catalog #,
+        // stamp name, or perforation) is enabled and non-empty.
+        if let Some(heading) = format_stamp_heading(
+            ctx.sh_label,
+            ctx.sgnum,
+            ctx.stamp_name,
+            ctx.perforation,
+            ctx.include_perforation,
+            ctx.emit_width,
+            ctx.sh_size,
+        ) {
             writeln!(
                 out,
                 "STAMP_HEADING_VA({} {} \"{}\")",
@@ -337,18 +336,16 @@ pub fn emit_stamp<W: Write>(
             ctx.emit_width, ctx.emit_height, left, centre, right
         );
         writeln!(out, "{}", line.replace("\r", "").replace("\n", "\\n"))?;
-        // Only emit STAMP_HEADING if a label is configured
-        if !ctx.sh_label.is_empty()
-            && let Some(heading) = format_stamp_heading(
-                ctx.sh_label,
-                ctx.sgnum,
-                ctx.stamp_name,
-                ctx.perforation,
-                ctx.include_perforation,
-                ctx.emit_width,
-                ctx.sh_size,
-            )
-        {
+        // Emit STAMP_HEADING whenever at least one heading line is enabled
+        if let Some(heading) = format_stamp_heading(
+            ctx.sh_label,
+            ctx.sgnum,
+            ctx.stamp_name,
+            ctx.perforation,
+            ctx.include_perforation,
+            ctx.emit_width,
+            ctx.sh_size,
+        ) {
             writeln!(
                 out,
                 "STAMP_HEADING_VA({} {} \"{}\")",

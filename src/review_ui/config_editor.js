@@ -19,6 +19,7 @@ const configEditorState = {
   hasAlbumOverride: false,
   showOverridesOnly: false,
   saveTarget: "global",
+  activeTabId: "",
 };
 function cfgHtml(v) {
   return String(v)
@@ -77,10 +78,20 @@ function configEditorSaveTargetSelect() {
 function configEditorDeleteAlbumBtn() {
   return document.getElementById("cfgDeleteAlbumBtn");
 }
+function configEditorTabsBar() {
+  return document.getElementById("cfgTabsBar");
+}
+function configEditorBodyEl() {
+  return document.getElementById("cfgEditorBody");
+}
+function configEditorEmptySearchNotice() {
+  return document.getElementById("cfgEmptySearchNotice");
+}
 
 const NATIVE_PDF_SECTION_GROUPS = [
   {
     id: "colnect_fields",
+    tabLabel: "Colnect & Fields",
     title: "Colnect & Stamp Fields",
     subtitle:
       "Choose which Colnect details print beneath stamps, caption formatting, and matching options",
@@ -91,6 +102,7 @@ const NATIVE_PDF_SECTION_GROUPS = [
   },
   {
     id: "page_borders",
+    tabLabel: "Page & Borders",
     title: "Page & Borders",
     subtitle:
       "Paper size, margins, border colors, decorative borders, and crop marks",
@@ -103,6 +115,7 @@ const NATIVE_PDF_SECTION_GROUPS = [
   },
   {
     id: "title_header",
+    tabLabel: "Title & Header",
     title: "Title & Header (Left / Center / Right)",
     subtitle:
       "Repeating title plus header date (L), header text (C), and header page numbers (R) on one line",
@@ -116,6 +129,7 @@ const NATIVE_PDF_SECTION_GROUPS = [
   },
   {
     id: "footer",
+    tabLabel: "Footer",
     title: "Footer (Left / Center / Right)",
     subtitle:
       "Footer date (L), footer text (C), and footer page numbers (R) on one line",
@@ -128,6 +142,7 @@ const NATIVE_PDF_SECTION_GROUPS = [
   },
   {
     id: "stamps_layout",
+    tabLabel: "Stamps & Layout",
     title: "Stamps & Native Layout",
     subtitle:
       "Stamp boxes, row alignment, measured stamp text, side labels, and colors",
@@ -142,6 +157,7 @@ const NATIVE_PDF_SECTION_GROUPS = [
   },
   {
     id: "cover_templates",
+    tabLabel: "Cover & Templates",
     title: "Cover, Images & Templates",
     subtitle: "Flag covers, image scaling, text templates, and Wikipedia pages",
     sections: [
@@ -154,6 +170,7 @@ const NATIVE_PDF_SECTION_GROUPS = [
   },
   {
     id: "sources_app",
+    tabLabel: "Sources & App",
     title: "Data Sources & Application",
     subtitle:
       "StampWorld, data sources, Review UI, runtime, diagnostics, and updates",
@@ -352,7 +369,7 @@ function configFieldHelpHtml(field) {
       "Standard font codes: HN (Helvetica), HB (Helvetica Bold), TN (Times), TB (Times Bold), TR, TI, BI, CN, CO.",
     );
   const type = configFieldType(field);
-  if (type === "bool") notes.push("Boolean field: choose true or false.");
+  if (type === "bool") notes.push("Boolean toggle: click the switch for On (true) or Off (false).");
   if (type === "number")
     notes.push("Numeric field: enter a valid integer or decimal number.");
   if (!notes.length) return "";
@@ -374,7 +391,8 @@ function renderConfigValueInput(field) {
       : "markConfigEditorDirty()";
 
   if (type === "bool") {
-    return `<select id='${cfgHtml(inputId)}' class='cfgValueInput' data-field-id='${cfgHtml(fieldId)}' onchange='${changeHandler}'><option value='true' ${normBool === "true" ? "selected" : ""}>true</option><option value='false' ${normBool === "false" ? "selected" : ""}>false</option></select><div class='cfgHelpText'>Type: boolean</div>`;
+    const isOn = normBool === "true";
+    return `<label class='cfgBoolSwitch ${isOn ? "is-on" : "is-off"}' for='${cfgHtml(inputId)}'><input id='${cfgHtml(inputId)}' class='cfgValueInput cfgBoolInput' type='checkbox' role='switch' data-field-id='${cfgHtml(fieldId)}' data-field-type='bool' ${isOn ? "checked" : ""} onchange='onConfigBoolToggleChanged(this); ${changeHandler}' /><span class='cfgBoolTrack' aria-hidden='true'><span class='cfgBoolThumb'></span></span><span class='cfgBoolStateText'>${isOn ? "On (true)" : "Off (false)"}</span></label><div class='cfgHelpText'>Type: boolean &mdash; click to toggle</div>`;
   }
 
   if (type === "font") {
@@ -411,10 +429,35 @@ function renderConfigValueInput(field) {
 
   return `<input id='${cfgHtml(inputId)}' class='cfgValueInput' data-field-id='${cfgHtml(fieldId)}' type='text' value='${cfgHtml(current)}' oninput='${changeHandler}'/>`;
 }
+function onConfigBoolToggleChanged(inputEl) {
+  if (!inputEl) return;
+  const isOn = !!inputEl.checked;
+  const wrap = inputEl.closest(".cfgBoolSwitch");
+  if (wrap) {
+    wrap.classList.toggle("is-on", isOn);
+    wrap.classList.toggle("is-off", !isOn);
+    const labelEl = wrap.querySelector(".cfgBoolStateText");
+    if (labelEl) labelEl.textContent = isOn ? "On (true)" : "Off (false)";
+  }
+}
+function readConfigInputElementValue(el) {
+  if (!el) return "";
+  if (el.type === "checkbox" || el.getAttribute("data-field-type") === "bool") {
+    return el.checked ? "true" : "false";
+  }
+  return String(el.value ?? "");
+}
 function showConfigEditorLoading(message) {
   const loadState = configEditorLoadState();
   const host = configEditorSectionsHost();
+  const tabsBar = configEditorTabsBar();
+  const emptyNotice = configEditorEmptySearchNotice();
   if (host) host.innerHTML = "";
+  if (tabsBar) {
+    tabsBar.innerHTML = "";
+    tabsBar.classList.add("cfgHidden");
+  }
+  if (emptyNotice) emptyNotice.classList.add("cfgHidden");
   if (loadState) {
     loadState.innerText = message;
     loadState.classList.remove("cfgHidden");
@@ -683,6 +726,7 @@ function buildSortedConfigRenderItems(
       kind: "group",
       group: {
         id: "additional",
+        tabLabel: "Additional",
         title: "Additional & Preserved Settings",
         subtitle: "Custom or preserved sections from your config file",
       },
@@ -695,8 +739,61 @@ function buildSortedConfigRenderItems(
   return items;
 }
 
+function renderConfigSectionHtml(section, groupId, defaultOpen) {
+  const fields = Array.isArray(section.fields) ? section.fields : [];
+  const sectionId = cfgHtml(section.id || section.title || "section");
+  const collapsedClass = defaultOpen ? "" : " collapsed";
+  const groupAttr = groupId ? ` data-group-id='${cfgHtml(groupId)}'` : "";
+  const sectionComments =
+    Array.isArray(section.comments) && section.comments.length
+      ? `<p>${section.comments.map((line) => cfgHtml(line)).join(" ")}</p>`
+      : "";
+  const rows = fields
+    .map((field) => {
+      const searchCorpus = [
+        section.title || "",
+        field.key || "",
+        field.id || "",
+        ...(Array.isArray(field.comments) ? field.comments : []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      const fieldType = configFieldType(field);
+      const albumBadge = field?.is_album_override
+        ? "<span class='badge cfgAlbumBadge'>album override</span>"
+        : "";
+      return `<div class='cfgFieldRow' data-album-override='${field?.is_album_override ? "1" : "0"}' data-config-search='${cfgHtml(searchCorpus)}'><div class='cfgStaticPane'><div class='cfgKeyRow'><strong>${cfgHtml(field.key || "")}</strong><span class='badge'>${cfgHtml(field.from_template === false ? "Preserved key" : "Template key")}</span>${albumBadge}<span class='cfgTypeTag'>${cfgHtml(fieldType)}</span></div><div class='cfgTemplateBox'><div>Template value</div><code>${cfgHtml(field.template_value || "")}</code></div>${configFieldHelpHtml(field)}</div><div class='cfgEditPane'><label class='cfgValueLabel' for='${cfgHtml(configFieldInputId(field.id))}'>Current value</label>${renderConfigValueInput(field)}</div></div>`;
+    })
+    .join("");
+  return `<section class='cfgSection${collapsedClass}' data-section-id='${sectionId}'${groupAttr} data-default-open='${defaultOpen ? "1" : "0"}'><div class='cfgSectionHead' onclick='toggleConfigSection(this.closest(".cfgSection"))'><div style='display:flex;align-items:center;gap:8px;'><button class='cfgSectionToggle' tabindex='-1' aria-label='Toggle section'>▼</button><div><h4>${cfgHtml(section.title || "Section")}</h4>${sectionComments}</div></div><span class='badge'>Fields: ${fields.length}</span></div><div class='cfgSectionBody'>${rows}</div></section>`;
+}
+
+function switchConfigEditorTab(tabId, scrollToTop = true) {
+  const tabsBar = configEditorTabsBar();
+  const host = configEditorSectionsHost();
+  if (!tabsBar || !host) return;
+  const tabBtns = Array.from(tabsBar.querySelectorAll(".cfgTabBtn[data-tab-id]"));
+  if (!tabBtns.length) return;
+  const validIds = tabBtns.map((btn) => btn.getAttribute("data-tab-id"));
+  const target = validIds.includes(tabId) ? tabId : validIds[0];
+  configEditorState.activeTabId = target;
+  tabBtns.forEach((btn) => {
+    const active = btn.getAttribute("data-tab-id") === target;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  host.querySelectorAll(".cfgTabPane[data-tab-id]").forEach((pane) => {
+    pane.classList.toggle("is-active", pane.getAttribute("data-tab-id") === target);
+  });
+  if (scrollToTop) {
+    const bodyEl = configEditorBodyEl();
+    if (bodyEl) bodyEl.scrollTop = 0;
+  }
+}
+
 function renderConfigEditorSections(valueOverrides = null) {
   const host = configEditorSectionsHost();
+  const tabsBar = configEditorTabsBar();
   if (!host) return;
 
   const rawSections = Array.isArray(configEditorState.sections)
@@ -712,45 +809,130 @@ function renderConfigEditorSections(valueOverrides = null) {
   );
 
   let fieldCount = 0;
-  host.innerHTML = renderItems
-    .map((item) => {
+  if (renderer === "native_pdf") {
+    const tabs = [];
+    let currentTab = null;
+    const ensureTab = (id, tabLabel, title, subtitle, groupId) => {
+      let existing = tabs.find((t) => t.id === id);
+      if (!existing) {
+        existing = {
+          id,
+          tabLabel,
+          title,
+          subtitle,
+          groupId,
+          sections: [],
+          totalFields: 0,
+          overrideCount: 0,
+        };
+        tabs.push(existing);
+      }
+      return existing;
+    };
+
+    renderItems.forEach((item) => {
       if (item.kind === "group") {
         const g = item.group;
-        return `<div class='cfgGroupHeading' data-group-id='${cfgHtml(g.id)}'><span>${cfgHtml(g.title)}</span><span class='cfgGroupSub'>${cfgHtml(g.subtitle || "")}</span></div>`;
+        currentTab = ensureTab(
+          g.id,
+          g.tabLabel || g.title,
+          g.title,
+          g.subtitle || "",
+          g.id,
+        );
+        return;
       }
       const section = item.section;
       const fields = Array.isArray(section.fields) ? section.fields : [];
       fieldCount += fields.length;
-      const sectionId = cfgHtml(section.id || section.title || "section");
-      const defaultOpen = !!section.__defaultOpen;
-      const collapsedClass = defaultOpen ? "" : " collapsed";
-      const groupAttr = item.groupId
-        ? ` data-group-id='${cfgHtml(item.groupId)}'`
-        : "";
-      const sectionComments =
-        Array.isArray(section.comments) && section.comments.length
-          ? `<p>${section.comments.map((line) => cfgHtml(line)).join(" ")}</p>`
-          : "";
-      const rows = fields
-        .map((field) => {
-          const searchCorpus = [
-            section.title || "",
-            field.key || "",
-            field.id || "",
-            ...(Array.isArray(field.comments) ? field.comments : []),
-          ]
-            .join(" ")
-            .toLowerCase();
-          const fieldType = configFieldType(field);
-          const albumBadge = field?.is_album_override
-            ? "<span class='badge cfgAlbumBadge'>album override</span>"
-            : "";
-          return `<div class='cfgFieldRow' data-album-override='${field?.is_album_override ? "1" : "0"}' data-config-search='${cfgHtml(searchCorpus)}'><div class='cfgStaticPane'><div class='cfgKeyRow'><strong>${cfgHtml(field.key || "")}</strong><span class='badge'>${cfgHtml(field.from_template === false ? "Preserved key" : "Template key")}</span>${albumBadge}<span class='cfgTypeTag'>${cfgHtml(fieldType)}</span></div><div class='cfgTemplateBox'><div>Template value</div><code>${cfgHtml(field.template_value || "")}</code></div>${configFieldHelpHtml(field)}</div><div class='cfgEditPane'><label class='cfgValueLabel' for='${cfgHtml(configFieldInputId(field.id))}'>Current value</label>${renderConfigValueInput(field)}</div></div>`;
+      const overridesInSec = fields.filter((f) => !!f?.is_album_override).length;
+      if (section.id === "startup.quick") {
+        const st = ensureTab(
+          "startup",
+          "Startup",
+          "Startup Quick Settings",
+          "Choose your PDF renderer (Native PDF or AlbumEasy) and frequently-used startup settings",
+          "startup",
+        );
+        st.sections.push(section);
+        st.totalFields += fields.length;
+        st.overrideCount += overridesInSec;
+        return;
+      }
+      const targetTab =
+        currentTab ||
+        ensureTab(
+          item.groupId || "additional",
+          "Additional",
+          "Additional & Preserved Settings",
+          "Custom or preserved sections from your config file",
+          item.groupId || "additional",
+        );
+      targetTab.sections.push(section);
+      targetTab.totalFields += fields.length;
+      targetTab.overrideCount += overridesInSec;
+    });
+
+    if (tabsBar) {
+      tabsBar.innerHTML = tabs
+        .map((tab) => {
+          const overrideDot =
+            tab.overrideCount > 0
+              ? `<span class='cfgTabOverrideDot' title='${tab.overrideCount} album override(s) in this category'></span>`
+              : "";
+          return `<button type='button' class='cfgTabBtn' role='tab' aria-selected='false' data-tab-id='${cfgHtml(tab.id)}' data-group-id='${cfgHtml(tab.groupId)}' data-total-fields='${tab.totalFields}' onclick='switchConfigEditorTab(${JSON.stringify(tab.id)})'>${overrideDot}<span>${cfgHtml(tab.tabLabel)}</span><span class='cfgTabCount'>${tab.totalFields}</span></button>`;
         })
         .join("");
-      return `<section class='cfgSection${collapsedClass}' data-section-id='${sectionId}'${groupAttr} data-default-open='${defaultOpen ? "1" : "0"}'><div class='cfgSectionHead' onclick='toggleConfigSection(this.closest(".cfgSection"))'><div style='display:flex;align-items:center;gap:8px;'><button class='cfgSectionToggle' tabindex='-1' aria-label='Toggle section'>▼</button><div><h4>${cfgHtml(section.title || "Section")}</h4>${sectionComments}</div></div><span class='badge'>Fields: ${fields.length}</span></div><div class='cfgSectionBody'>${rows}</div></section>`;
-    })
-    .join("");
+      tabsBar.classList.toggle("cfgHidden", tabs.length === 0);
+    }
+
+    host.innerHTML = tabs
+      .map((tab) => {
+        const groupHeading =
+          tab.groupId !== "startup"
+            ? `<div class='cfgGroupHeading' data-group-id='${cfgHtml(tab.groupId)}'><span>${cfgHtml(tab.title)}</span><span class='cfgGroupSub'>${cfgHtml(tab.subtitle || "")}</span></div>`
+            : "";
+        const sectionsHtml = tab.sections
+          .map((section, idx) =>
+            renderConfigSectionHtml(
+              section,
+              tab.groupId === "startup" ? "" : tab.groupId,
+              idx === 0 || !!section.__defaultOpen,
+            ),
+          )
+          .join("");
+        return `<div class='cfgTabPane' role='tabpanel' data-tab-id='${cfgHtml(tab.id)}' data-group-id='${cfgHtml(tab.groupId)}'>${groupHeading}${sectionsHtml}</div>`;
+      })
+      .join("");
+
+    const preferredTab =
+      configEditorState.activeTabId &&
+      tabs.some((t) => t.id === configEditorState.activeTabId)
+        ? configEditorState.activeTabId
+        : tabs[0]?.id || "";
+    if (preferredTab) switchConfigEditorTab(preferredTab, false);
+  } else {
+    if (tabsBar) {
+      tabsBar.innerHTML = "";
+      tabsBar.classList.add("cfgHidden");
+    }
+    host.innerHTML = renderItems
+      .map((item) => {
+        if (item.kind === "group") {
+          const g = item.group;
+          return `<div class='cfgGroupHeading' data-group-id='${cfgHtml(g.id)}'><span>${cfgHtml(g.title)}</span><span class='cfgGroupSub'>${cfgHtml(g.subtitle || "")}</span></div>`;
+        }
+        const section = item.section;
+        const fields = Array.isArray(section.fields) ? section.fields : [];
+        fieldCount += fields.length;
+        return renderConfigSectionHtml(
+          section,
+          item.groupId || "",
+          !!section.__defaultOpen,
+        );
+      })
+      .join("");
+  }
 
   const badge = configEditorFieldCountBadge();
   if (badge) badge.innerText = `Fields: ${fieldCount}`;
@@ -771,7 +953,7 @@ function toggleConfigSection(sectionEl) {
 function collectConfigEditorValues() {
   const values = {};
   document.querySelectorAll(".cfgValueInput[data-field-id]").forEach((el) => {
-    values[el.getAttribute("data-field-id")] = String(el.value ?? "");
+    values[el.getAttribute("data-field-id")] = readConfigInputElementValue(el);
   });
   return values;
 }
@@ -825,15 +1007,16 @@ async function openConfigEditor() {
     configEditorState.albumName = String(payload.album_name || "");
     configEditorState.hasAlbumOverride = !!payload.has_album_override;
     configEditorState.showOverridesOnly = false;
+    configEditorState.activeTabId = "";
     configEditorState.saveTarget = configEditorState.albumName
       ? "album"
       : "global";
     hideConfigEditorLoading();
+    const searchInput = configEditorSearchInput();
+    if (searchInput) searchInput.value = "";
     renderConfigEditorSections();
     configEditorState.originalValues = collectConfigEditorValues();
     refreshConfigEditorModeUi();
-    const searchInput = configEditorSearchInput();
-    if (searchInput) searchInput.value = "";
     setConfigEditorStatus("Config editor ready");
   } catch (error) {
     showConfigEditorLoading("Failed to load config editor: " + error);
@@ -847,20 +1030,30 @@ function filterConfigEditorFields() {
     .trim()
     .toLowerCase();
   const overridesOnly = configEditorState.showOverridesOnly;
+  const filtering = Boolean(query || overridesOnly);
   const sections = document.querySelectorAll(".cfgSection");
   const visibleGroups = new Set();
+  const tabMatchCounts = new Map();
+  let totalMatches = 0;
+
   sections.forEach((section) => {
     const rows = section.querySelectorAll(".cfgFieldRow[data-config-search]");
     const groupId = section.getAttribute("data-group-id");
-    if (!query && !overridesOnly) {
+    const pane = section.closest(".cfgTabPane[data-tab-id]");
+    const tabId = pane ? pane.getAttribute("data-tab-id") : null;
+    if (!filtering) {
       section.classList.remove("cfgHidden");
       rows.forEach((row) => row.classList.remove("cfgHidden"));
       const isDefaultOpen = section.getAttribute("data-default-open") === "1";
       section.classList.toggle("collapsed", !isDefaultOpen);
       if (groupId) visibleGroups.add(groupId);
+      totalMatches += rows.length;
+      if (tabId) {
+        tabMatchCounts.set(tabId, (tabMatchCounts.get(tabId) || 0) + rows.length);
+      }
       return;
     }
-    let anyVisible = false;
+    let matchedInSection = 0;
     rows.forEach((row) => {
       const corpus = String(row.getAttribute("data-config-search") || "");
       const matchesQuery = !query || corpus.includes(query);
@@ -868,25 +1061,56 @@ function filterConfigEditorFields() {
         !overridesOnly || row.getAttribute("data-album-override") === "1";
       const hidden = !matchesQuery || !matchesOverride;
       row.classList.toggle("cfgHidden", hidden);
-      if (!hidden) anyVisible = true;
+      if (!hidden) matchedInSection += 1;
     });
+    const anyVisible = matchedInSection > 0;
     section.classList.toggle("cfgHidden", !anyVisible);
     if (anyVisible) {
       section.classList.remove("collapsed");
       if (groupId) visibleGroups.add(groupId);
+      totalMatches += matchedInSection;
+      if (tabId) {
+        tabMatchCounts.set(
+          tabId,
+          (tabMatchCounts.get(tabId) || 0) + matchedInSection,
+        );
+      }
     } else {
       section.classList.add("collapsed");
     }
   });
+
   document
     .querySelectorAll(".cfgGroupHeading[data-group-id]")
     .forEach((heading) => {
       const gid = heading.getAttribute("data-group-id");
-      heading.classList.toggle(
-        "cfgHidden",
-        (query || overridesOnly) && !visibleGroups.has(gid),
-      );
+      heading.classList.toggle("cfgHidden", filtering && !visibleGroups.has(gid));
     });
+
+  const tabsBar = configEditorTabsBar();
+  if (tabsBar && !tabsBar.classList.contains("cfgHidden")) {
+    const tabBtns = Array.from(tabsBar.querySelectorAll(".cfgTabBtn[data-tab-id]"));
+    let firstMatchingTab = "";
+    let activeTabMatches = 0;
+    tabBtns.forEach((btn) => {
+      const tid = btn.getAttribute("data-tab-id");
+      const totalFields = Number(btn.getAttribute("data-total-fields") || 0);
+      const count = filtering ? tabMatchCounts.get(tid) || 0 : totalFields;
+      const countEl = btn.querySelector(".cfgTabCount");
+      if (countEl) countEl.textContent = String(count);
+      btn.classList.toggle("is-empty-match", filtering && count === 0);
+      if (count > 0 && !firstMatchingTab) firstMatchingTab = tid;
+      if (tid === configEditorState.activeTabId) activeTabMatches = count;
+    });
+    if (filtering && activeTabMatches === 0 && firstMatchingTab) {
+      switchConfigEditorTab(firstMatchingTab, false);
+    }
+  }
+
+  const emptyNotice = configEditorEmptySearchNotice();
+  if (emptyNotice) {
+    emptyNotice.classList.toggle("cfgHidden", !filtering || totalMatches > 0);
+  }
 }
 function toggleConfigEditorOverrideFilter() {
   if (!configEditorState.hasAlbumOverride) return;

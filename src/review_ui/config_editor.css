@@ -85,7 +85,9 @@
 }
 
 .cfgToolbar input {
-    min-width: 260px;
+    min-width: 340px;
+    flex: 1 1 340px;
+    max-width: 520px;
     padding: 8px 12px;
     background: #ffffff;
     border: 1px solid #bfd0dd;
@@ -611,6 +613,7 @@
     --cfgGroupText: #0d4b60;
 }
 
+.cfgTabBtn[data-group-id="colnect_fields"],
 .cfgGroupHeading[data-group-id="colnect_fields"],
 .cfgSection[data-group-id="colnect_fields"] {
     --cfgGroupAccent: #0f766e;
@@ -621,6 +624,7 @@
     --cfgGroupText: #115e59;
 }
 
+.cfgTabBtn[data-group-id="page_borders"],
 .cfgGroupHeading[data-group-id="page_borders"],
 .cfgSection[data-group-id="page_borders"] {
     --cfgGroupAccent: #3730a3;
@@ -631,6 +635,7 @@
     --cfgGroupText: #312e81;
 }
 
+.cfgTabBtn[data-group-id="title_header"],
 .cfgGroupHeading[data-group-id="title_header"],
 .cfgSection[data-group-id="title_header"] {
     --cfgGroupAccent: #7e22ce;
@@ -641,6 +646,7 @@
     --cfgGroupText: #581c87;
 }
 
+.cfgTabBtn[data-group-id="footer"],
 .cfgGroupHeading[data-group-id="footer"],
 .cfgSection[data-group-id="footer"] {
     --cfgGroupAccent: #b45309;
@@ -651,6 +657,7 @@
     --cfgGroupText: #78350f;
 }
 
+.cfgTabBtn[data-group-id="stamps_layout"],
 .cfgGroupHeading[data-group-id="stamps_layout"],
 .cfgSection[data-group-id="stamps_layout"] {
     --cfgGroupAccent: #be123c;
@@ -661,6 +668,7 @@
     --cfgGroupText: #881337;
 }
 
+.cfgTabBtn[data-group-id="cover_templates"],
 .cfgGroupHeading[data-group-id="cover_templates"],
 .cfgSection[data-group-id="cover_templates"] {
     --cfgGroupAccent: #0369a1;
@@ -671,6 +679,7 @@
     --cfgGroupText: #0c4a6e;
 }
 
+.cfgTabBtn[data-group-id="sources_app"],
 .cfgGroupHeading[data-group-id="sources_app"],
 .cfgSection[data-group-id="sources_app"] {
     --cfgGroupAccent: #334155;
@@ -681,6 +690,7 @@
     --cfgGroupText: #1e293b;
 }
 
+.cfgTabBtn[data-group-id="additional"],
 .cfgGroupHeading[data-group-id="additional"],
 .cfgSection[data-group-id="additional"] {
     --cfgGroupAccent: #57534e;
@@ -727,4 +737,194 @@
 .cfgSection[data-group-id] .cfgSectionToggle,
 .cfgSection[data-section-id="startup.quick"] .cfgSectionToggle {
     color: var(--cfgGroupText, #163a4d);
+}
+
+/* Startup tab color scheme */
+.cfgTabBtn[data-group-id="startup"] {
+    --cfgGroupAccent: #0b6a87;
+    --cfgGroupBg: #eef8fb;
+    --cfgGroupBgEnd: #e0f2f8;
+    --cfgGroupHover: #d6edf5;
+    --cfgGroupBorder: #9fd0e0;
+    --cfgGroupText: #0d4b60;
+}
+
+/* Horizontal category tabs bar pinned above .cfgBody */
+.cfgTabsBar {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    background: #f8fbfe;
+    border-bottom: 1px solid #d3e0ea;
+    flex: 0 0 auto;
+}
+
+button.cfgTabBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--cfgGroupBorder, #cbd5e1);
+    border-top: 3px solid var(--cfgGroupAccent, #0b6a87);
+    background: #ffffff;
+    color: var(--cfgGroupText, #1e3a5f);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
+    white-space: nowrap;
+}
+
+button.cfgTabBtn:hover {
+    background: var(--cfgGroupBg, #eef6fb);
+}
+
+button.cfgTabBtn.is-active {
+    background: var(--cfgGroupAccent, #0b6a87);
+    border-color: var(--cfgGroupAccent, #0b6a87);
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
+}
+
+button.cfgTabBtn.is-empty-match {
+    opacity: 0.42;
+}
+
+.cfgTabCount {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--cfgGroupBgEnd, #e2e8f0);
+    color: var(--cfgGroupText, #334155);
+}
+
+button.cfgTabBtn.is-active .cfgTabCount {
+    background: rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+}
+
+.cfgTabOverrideDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #d97706;
+    display: inline-block;
+    flex: 0 0 auto;
+}
+
+button.cfgTabBtn.is-active .cfgTabOverrideDot {
+    background: #fde68a;
+}
+
+.cfgTabPane {
+    display: none;
+}
+
+.cfgTabPane.is-active {
+    display: block;
+}
+
+.cfgEmptySearchNotice {
+    padding: 20px 14px;
+    border-radius: 10px;
+    border: 1px dashed #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+    font-size: 13.5px;
+    text-align: center;
+    margin-bottom: 12px;
+}
+
+/* Clickable On/Off toggle switch for boolean config fields */
+.cfgBoolSwitch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    min-height: 38px;
+    padding: 6px 14px 6px 10px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cfgBoolSwitch:hover {
+    border-color: #94a3b8;
+    background: #f1f5f9;
+}
+
+.cfgBoolSwitch.is-on {
+    background: #ecfdf5;
+    border-color: #6ee7b7;
+    color: #065f46;
+}
+
+.cfgBoolSwitch.is-on:hover {
+    background: #d1fae5;
+    border-color: #34d399;
+}
+
+.cfgBoolInput {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    pointer-events: none;
+}
+
+.cfgBoolTrack {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 42px;
+    height: 24px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    transition: background-color 150ms ease;
+    flex: 0 0 auto;
+}
+
+.cfgBoolSwitch.is-on .cfgBoolTrack {
+    background: #0f766e;
+}
+
+.cfgBoolInput:focus-visible + .cfgBoolTrack {
+    outline: 3px solid rgba(11, 106, 135, 0.35);
+    outline-offset: 2px;
+}
+
+.cfgBoolThumb {
+    position: absolute;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
+    transition: transform 150ms ease;
+}
+
+.cfgBoolSwitch.is-on .cfgBoolThumb {
+    transform: translateX(18px);
+}
+
+.cfgBoolStateText {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1px;
 }

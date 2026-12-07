@@ -343,3 +343,48 @@ fn compare_html_fit_indicator_does_not_promise_unavailable_height_autofit() {
     assert!(html.contains("if (exceedsHeightAfterWidthFit && !canAutoFitHeight)"));
     assert!(html.contains("Native PDF will not auto-fit height without Dedicated Showcase Row"));
 }
+
+#[test]
+fn compare_html_renders_tabbed_edit_stamp_modal_with_live_preview_and_print_toggles() {
+    let html = render_html(&minimal_payload());
+    assert!(html.contains("id='leTabBtn_base'"));
+    assert!(html.contains("id='leTabBtn_colnect'"));
+    assert!(html.contains("id='leTabBtn_dims'"));
+    assert!(html.contains("id='leTabBtn_image'"));
+    assert!(html.contains("Live Album Text Stream"));
+    assert!(html.contains("id='leftEditorPrevSeries'"));
+    assert!(html.contains("id='leftEditorPrevHeading'"));
+    assert!(html.contains("id='leftEditorPrevCaptionCentre'"));
+    assert!(html.contains("data-vis-key='catalog_numbers'"));
+    assert!(html.contains("data-vis-key='series'"));
+    assert!(html.contains("data-vis-key='colnect.paper'"));
+    assert!(html.contains("id='leftEditorApplySeriesVisBtn'"));
+    assert!(html.contains("Reset Print Toggles to Config"));
+    assert!(html.contains("/api/stamp-live-preview"));
+    assert!(html.contains("/save-stamp-field-visibility"));
+    assert!(html.contains("data-vis-key='stamp_name'"));
+    assert!(html.contains("data-vis-key='colnect.name'"));
+    assert!(html.contains("function updateLeftEditorApplySeriesBtnState()"));
+    assert!(html.contains("Array.isArray(data.updated_styles)"));
+    assert!(html.contains("function hasUnsavedLeftEditorSeriesOrYear("));
+    assert!(html.contains("leftEditorLoadedVisibilityKeys"));
+    assert!(
+        html.contains(
+            "if (applyLeftEditorCatalogSearchChoice()) scheduleLeftEditorLivePreview(40);"
+        )
+    );
+}
+
+#[test]
+fn config_editor_uses_horizontal_tabs_and_clickable_boolean_switches() {
+    let html = render_html(&minimal_payload());
+    assert!(html.contains("id=\"cfgTabsBar\""));
+    assert!(html.contains("function switchConfigEditorTab("));
+    assert!(html.contains("class='cfgTabPane'"));
+    assert!(html.contains("class='cfgBoolSwitch"));
+    assert!(html.contains("role='switch'"));
+    assert!(html.contains("function onConfigBoolToggleChanged("));
+    assert!(html.contains("function readConfigInputElementValue("));
+    assert!(html.contains("is-empty-match"));
+    assert!(html.contains("id=\"cfgEmptySearchNotice\""));
+}

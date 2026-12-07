@@ -2295,6 +2295,7 @@ function render(options) {
   const leftImg = b(l.image_abs) ? `/image?path=${encodeURIComponent(l.image_abs)}` : l.stampworld_image_url;
   const leftStyleObj = parseStampNativeStyle(l.native_style_json);
   const leftStylePills = summarizeStampStylePills(leftStyleObj);
+  const leftVisOverrideCount = Object.keys(leftStyleObj.field_visibility || {}).length;
   document.getElementById('leftPos').innerText = `Left ${leftIdx + 1}/${left.length} (rowid=${l.rowid})`;
   document.getElementById('leftActionBanner').innerHTML = `
         <div class='leftActionTop'>
@@ -2306,7 +2307,7 @@ function render(options) {
         </div>
         <p class='leftActionText'>Use these when the StampWorld base row is wrong, when a watermark/reference image should live on the left, or when a Colnect import landed on the wrong base row.${showImagelessLeftRowsDefault ? ' Image-less rows are visible in this session.' : ' New left items need an image to remain visible here.'}</p>
         <div class='leftActionBtns'>
-            <button class='btn-info EditCurrentBaseStamp' onclick='openLeftEditor("edit")'>Edit Current</button>
+            <button class='btn-info EditCurrentBaseStamp' onclick='openLeftEditor("edit")' title='Edit stamp details, toggle per-field print visibility, and preview live album text'>Edit Current${leftVisOverrideCount ? `<span class='stampStyleBtnBadge' title='${leftVisOverrideCount} per-stamp print override(s)'>${leftVisOverrideCount}</span>` : ''}</button>
             <button id='stampStyleOpenBtn' class='btn-config' onclick='openStampStyleModal()' title='Customize per-stamp Native PDF frame, background, side/image labels, and image display (saved in SQLite)'>&#x1F3A8; Stamp Style&#8230;${leftStylePills.length ? `<span class='stampStyleBtnBadge'>${leftStylePills.length}</span>` : ''}</button>
             <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
             <button class='warn' onclick='clearCurrentLeftColnectLink()' ${b(l.colnect_id) ? '' : 'disabled'}>Clear Colnect Link</button>
@@ -2941,19 +2942,23 @@ function populateLeftEditorCatalogSearchSuggestions(items) {
 
 function applyLeftEditorCatalogSearchChoice() {
     const searchEl = document.getElementById('leftEditorCatalogCodeSearch');
-    if (!searchEl) return;
+    if (!searchEl) return false;
     const code = parseCatalogCodeFromSearchValue(searchEl.value);
-    if (!code) return;
+    if (!code) return false;
     rebuildLeftEditorCatalogTypeOptions(code);
+    scheduleLeftEditorLivePreview(40);
+    return true;
 }
 
 function tryApplyLeftEditorCatalogSearchChoice() {
     // Called on blur: silently try to extract and apply catalog code if possible
     const searchEl = document.getElementById('leftEditorCatalogCodeSearch');
-    if (!searchEl || !searchEl.value.trim()) return;
+    if (!searchEl || !searchEl.value.trim()) return false;
     const code = parseCatalogCodeFromSearchValue(searchEl.value);
-    if (!code) return; // Silently ignore if parsing fails
+    if (!code) return false; // Silently ignore if parsing fails
     rebuildLeftEditorCatalogTypeOptions(code);
+    scheduleLeftEditorLivePreview(40);
+    return true;
 }
 
 function rebuildLeftEditorCatalogTypeOptions(selectedCode) {
@@ -2963,11 +2968,17 @@ function rebuildLeftEditorCatalogTypeOptions(selectedCode) {
     if (!selectEl || !customEl) return;
 
     const query = String(searchEl?.value || '').trim().toLowerCase();
+    const normalizedSelected = normalizeCatalogCodeForUi(selectedCode);
+    const parsedQueryCode = normalizeCatalogCodeForUi(parseCatalogCodeFromSearchValue(searchEl?.value || ''));
     const suggested = new Set(leftEditorSuggestedCatalogCodes(window.__leftEditorCatalogBase || null));
     const visible = reviewCatalogFamilies.filter(item => {
         if (!query) return true;
-        return String(item.code || '').toLowerCase().includes(query)
-            || String(item.label || '').toLowerCase().includes(query);
+        const itemCode = String(item.code || '').toLowerCase();
+        const itemLabel = String(item.label || '').toLowerCase();
+        return itemCode.includes(query)
+            || itemLabel.includes(query)
+            || (parsedQueryCode && itemCode === parsedQueryCode)
+            || (normalizedSelected && itemCode === normalizedSelected);
     });
     const suggestedItems = visible.filter(item => suggested.has(item.code));
     const otherItems = visible.filter(item => !suggested.has(item.code));
@@ -3005,8 +3016,22 @@ function rebuildLeftEditorCatalogTypeOptions(selectedCode) {
 }
 
 function filterLeftEditorCatalogTypeOptions() {
+    const searchEl = document.getElementById('leftEditorCatalogCodeSearch');
+    const rawSearch = String(searchEl?.value || '').trim();
     const current = getLeftEditorCatalogCodeValue();
+    // Selecting an entry from the datalist sets "Label [CODE]" and fires oninput immediately.
+    if (/\[[^\]]+\]\s*$/.test(rawSearch)) {
+        const parsed = parseCatalogCodeFromSearchValue(rawSearch);
+        if (parsed) {
+            rebuildLeftEditorCatalogTypeOptions(parsed);
+            scheduleLeftEditorLivePreview(40);
+            return;
+        }
+    }
     rebuildLeftEditorCatalogTypeOptions(current);
+    if (getLeftEditorCatalogCodeValue() !== current) {
+        scheduleLeftEditorLivePreview(40);
+    }
 }
 
 function setLeftEditorCatalogCodeValue(code) {
@@ -3022,6 +3047,420 @@ function getLeftEditorCatalogCodeValue() {
     return String(selectEl?.value || '').trim().toLowerCase();
 }
 
+let leftEditorActiveTab = 'base';
+let leftEditorConfigDefaults = {};
+let leftEditorFieldVisibility = {};
+let leftEditorLoadedVisibilityKeys = new Set();
+let leftEditorPreviewTimer = null;
+let leftEditorPreviewSeq = 0;
+
+const LEFT_EDITOR_VIS_LABELS = {
+    series: 'Series Header',
+    date: 'Date / Year',
+    watermark: 'Watermark',
+    design: 'Design',
+    engraving: 'Engraving',
+    perforation: 'Perforation',
+    catalog_numbers: 'Catalog #',
+    stamp_name: 'Stamp Name (Heading)',
+    description: 'Description',
+    denomination: 'Denomination',
+    color: 'Stamp Color',
+    stamps_issued: 'Stamps Issued / Print Run',
+    mint_unused: 'Mint / Unused',
+    used: 'Used',
+    'colnect.name': 'Colnect Name (Caption)',
+    'colnect.description': 'Colnect Description',
+    'colnect.country': 'Colnect Country',
+    'colnect.catalog_codes': 'Catalog Codes',
+    'colnect.colnect_link': 'Colnect Page URL',
+    'colnect.designers': 'Designers',
+    'colnect.printers': 'Printers',
+    'colnect.watermark': 'Colnect Watermark',
+    'colnect.issued_on': 'Issued Date',
+    'colnect.expiry_date': 'Expiry Date',
+    'colnect.width': 'Colnect Width',
+    'colnect.height': 'Colnect Height',
+    'colnect.size': 'Combined Size',
+    'colnect.format': 'Format',
+    'colnect.emission': 'Emission',
+    'colnect.printing': 'Printing',
+    'colnect.paper': 'Paper',
+    'colnect.gum': 'Gum',
+    'colnect.face_value': 'Face Value',
+    'colnect.currency': 'Currency',
+    'colnect.colors': 'Colors',
+    'colnect.themes': 'Themes',
+    'colnect.ord_mi': 'Ord MI',
+    'colnect.ord_sn': 'Ord SN',
+    'colnect.ord_yt': 'Ord YT',
+    'colnect.ord_sg': 'Ord Catalog',
+    'colnect.parent_item': 'Parent Item',
+    'colnect.variant': 'Variant',
+    'colnect.overprint_variant': 'Overprint Variant',
+    'colnect.score': 'Score',
+    'colnect.accuracy': 'Accuracy',
+    'colnect.list': 'List',
+    'colnect.quantity': 'Quantity',
+    'colnect.condition': 'Condition',
+    'colnect.public_note': 'Public Note',
+    'colnect.private_note': 'Private Note',
+};
+
+function normalizeLeftEditorFieldVisibility(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+        const key = String(k || '').trim();
+        if (!key || typeof v !== 'boolean') continue;
+        out[key] = v;
+    }
+    return out;
+}
+
+function setLeftEditorStatus(message, kind = '') {
+    const el = document.getElementById('leftEditorModalStatus');
+    if (!el) return;
+    el.textContent = String(message || '');
+    el.classList.remove('is-ok', 'is-error');
+    if (kind === 'ok') el.classList.add('is-ok');
+    else if (kind === 'error') el.classList.add('is-error');
+}
+
+function switchLeftEditorTab(tabKey) {
+    const validTabs = ['base', 'colnect', 'dims', 'image'];
+    const target = validTabs.includes(tabKey) ? tabKey : 'base';
+    leftEditorActiveTab = target;
+    for (const key of validTabs) {
+        const active = key === target;
+        const btn = document.getElementById(`leTabBtn_${key}`);
+        const pane = document.getElementById(`leftEditTab_${key}`);
+        if (btn) {
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+        if (pane) {
+            pane.classList.toggle('is-active', active);
+        }
+    }
+}
+
+function effectiveLeftEditorVis(key) {
+    if (Object.prototype.hasOwnProperty.call(leftEditorFieldVisibility, key)) {
+        return Boolean(leftEditorFieldVisibility[key]);
+    }
+    if (Object.prototype.hasOwnProperty.call(leftEditorConfigDefaults, key)) {
+        return Boolean(leftEditorConfigDefaults[key]);
+    }
+    return true;
+}
+
+function pruneRedundantLeftEditorVisibilityOverrides() {
+    for (const key of Object.keys(leftEditorFieldVisibility)) {
+        if (leftEditorLoadedVisibilityKeys.has(key)) {
+            continue;
+        }
+        if (
+            Object.prototype.hasOwnProperty.call(leftEditorConfigDefaults, key) &&
+            Boolean(leftEditorConfigDefaults[key]) === Boolean(leftEditorFieldVisibility[key])
+        ) {
+            delete leftEditorFieldVisibility[key];
+        }
+    }
+}
+
+function clearSingleLeftEditorVisibilityOverride(key) {
+    if (!key) return;
+    leftEditorLoadedVisibilityKeys.delete(key);
+    delete leftEditorFieldVisibility[key];
+    syncLeftEditorVisibilityCheckboxes();
+    scheduleLeftEditorLivePreview(40);
+}
+
+function syncLeftEditorVisibilityCheckboxes() {
+    const root = document.getElementById('leftEditorBackdrop');
+    if (!root) return;
+    const boxes = root.querySelectorAll('.leftEditorVisCb[data-vis-key]');
+    boxes.forEach(cb => {
+        const key = String(cb.getAttribute('data-vis-key') || '').trim();
+        if (!key) return;
+        const effective = effectiveLeftEditorVis(key);
+        cb.checked = effective;
+        const hasOverride = Object.prototype.hasOwnProperty.call(leftEditorFieldVisibility, key);
+        const wrap = cb.closest('.leftEditorPrintToggle, .leftEditorPrintChip');
+        if (wrap) {
+            wrap.classList.toggle('is-override', hasOverride && effective);
+            wrap.classList.toggle('is-override-off', hasOverride && !effective);
+        }
+    });
+
+    const overrideEntries = Object.entries(leftEditorFieldVisibility).sort((a, b) => a[0].localeCompare(b[0]));
+    const badge = document.getElementById('leftEditorOverrideBadge');
+    if (badge) {
+        if (overrideEntries.length > 0) {
+            badge.textContent = `${overrideEntries.length} Print Override${overrideEntries.length === 1 ? '' : 's'}`;
+            badge.classList.add('has-overrides');
+        } else {
+            badge.textContent = 'Using config.toml Defaults';
+            badge.classList.remove('has-overrides');
+        }
+    }
+
+    const pills = document.getElementById('leftEditorOverridePills');
+    if (pills) {
+        if (!overrideEntries.length) {
+            pills.innerHTML = `<span class='leftEditorPreviewHint'>No per-stamp print overrides yet — all fields follow config.toml.</span>`;
+        } else {
+            pills.innerHTML = overrideEntries
+                .map(([key, val]) => {
+                    const label = LEFT_EDITOR_VIS_LABELS[key] || key;
+                    const cls = val ? 'is-on' : 'is-off';
+                    const prefix = val ? '&#10003;' : '&#10005;';
+                    return `<button type='button' class='leftEditorOverridePill ${cls}' onclick='clearSingleLeftEditorVisibilityOverride(${JSON.stringify(key)})' title='Click to reset "${html(label)}" back to config.toml default'>${prefix} ${html(label)}</button>`;
+                })
+                .join('');
+        }
+    }
+}
+
+function onLeftEditorVisibilityChange(cb) {
+    if (!cb) return;
+    const key = String(cb.getAttribute('data-vis-key') || '').trim();
+    if (!key) return;
+    leftEditorLoadedVisibilityKeys.delete(key);
+    const checked = Boolean(cb.checked);
+    if (
+        Object.prototype.hasOwnProperty.call(leftEditorConfigDefaults, key) &&
+        Boolean(leftEditorConfigDefaults[key]) === checked
+    ) {
+        delete leftEditorFieldVisibility[key];
+    } else {
+        leftEditorFieldVisibility[key] = checked;
+    }
+    syncLeftEditorVisibilityCheckboxes();
+    scheduleLeftEditorLivePreview(40);
+}
+
+function resetLeftEditorFieldVisibility() {
+    leftEditorLoadedVisibilityKeys.clear();
+    leftEditorFieldVisibility = {};
+    syncLeftEditorVisibilityCheckboxes();
+    setLeftEditorStatus('Print toggles reset to config.toml defaults (click Save Stamp to persist).', 'ok');
+    refreshLeftEditorLivePreview();
+}
+
+function setAllColnectFieldVisibility(enablePrint) {
+    const root = document.getElementById('leftEditorBackdrop');
+    const pane = document.getElementById('leftEditTab_colnect');
+    if (!root && !pane) return;
+    const seen = new Set();
+    const candidates = (root || pane).querySelectorAll('.leftEditorVisCb[data-vis-key]');
+    candidates.forEach(cb => {
+        const key = String(cb.getAttribute('data-vis-key') || '').trim();
+        if (!key || seen.has(key)) return;
+        const inColnectPane = Boolean(pane && pane.contains(cb));
+        if (!inColnectPane && !key.startsWith('colnect.')) return;
+        seen.add(key);
+        leftEditorLoadedVisibilityKeys.delete(key);
+        const val = Boolean(enablePrint);
+        if (
+            Object.prototype.hasOwnProperty.call(leftEditorConfigDefaults, key) &&
+            Boolean(leftEditorConfigDefaults[key]) === val
+        ) {
+            delete leftEditorFieldVisibility[key];
+        } else {
+            leftEditorFieldVisibility[key] = val;
+        }
+    });
+    syncLeftEditorVisibilityCheckboxes();
+    scheduleLeftEditorLivePreview(40);
+}
+
+function filterLeftEditorColnectFields() {
+    const pane = document.getElementById('leftEditTab_colnect');
+    if (!pane) return;
+    const query = String(document.getElementById('leftEditorColnectFilter')?.value || '').trim().toLowerCase();
+    const populatedOnly = Boolean(document.getElementById('leftEditorColnectPopulatedOnly')?.checked);
+    pane.querySelectorAll('.leftEditorField[data-colnect-label]').forEach(fieldEl => {
+        const label = String(fieldEl.getAttribute('data-colnect-label') || '').toLowerCase();
+        const inputId = fieldEl.getAttribute('data-input-id') || '';
+        const inputEl = inputId ? document.getElementById(inputId) : fieldEl.querySelector('input, textarea');
+        const val = String(inputEl?.value || '').trim();
+        const matchesQuery = !query || label.includes(query) || val.toLowerCase().includes(query);
+        const matchesPopulated = !populatedOnly || val.length > 0;
+        fieldEl.classList.toggle('is-hidden', !(matchesQuery && matchesPopulated));
+    });
+}
+
+function hasUnsavedLeftEditorSeriesOrYear(currentLeft) {
+    if (!currentLeft) return false;
+    const savedSeries = String(currentLeft.series || '').trim();
+    const draftSeries = String(document.getElementById('leftEditorSeries')?.value || '').trim();
+    const savedYear = Number(currentLeft.year || 0);
+    const rawDraftYear = String(document.getElementById('leftEditorYear')?.value || '').trim();
+    const draftYear = rawDraftYear === '' ? 0 : Number(rawDraftYear);
+    return (
+        draftSeries !== savedSeries ||
+        !Number.isFinite(draftYear) ||
+        draftYear !== savedYear
+    );
+}
+
+function updateLeftEditorApplySeriesBtnState() {
+    const seriesVisBtn = document.getElementById('leftEditorApplySeriesVisBtn');
+    if (!seriesVisBtn) return;
+    const currentLeft = leftEditorMode === 'edit' ? (left[leftIdx] || null) : null;
+    const visible = leftEditorMode === 'edit' && Boolean(currentLeft);
+    seriesVisBtn.style.display = visible ? 'inline-flex' : 'none';
+    if (!visible) return;
+    const savedSeries = String(currentLeft?.series || '').trim();
+    const draftSeries = String(document.getElementById('leftEditorSeries')?.value || '').trim();
+    const unsavedSeriesOrYear = hasUnsavedLeftEditorSeriesOrYear(currentLeft);
+    const disabled = !savedSeries || !draftSeries || unsavedSeriesOrYear;
+    seriesVisBtn.disabled = disabled;
+    if (!savedSeries || !draftSeries) {
+        seriesVisBtn.title = 'Assign and save a series name before applying print toggles across a series.';
+    } else if (unsavedSeriesOrYear) {
+        seriesVisBtn.title = 'Save your Series or Year edits first before applying print toggles across a series.';
+    } else {
+        seriesVisBtn.title = 'Apply the current print visibility toggles to every stamp in this series.';
+    }
+}
+
+function updateLeftEditorPreviewIdentity() {
+    updateLeftEditorApplySeriesBtnState();
+    const idEl = document.getElementById('leftEditorPreviewIdentity');
+    if (!idEl) return;
+    const sg = String(document.getElementById('leftEditorSg')?.value || '').trim();
+    const cat = String(getLeftEditorCatalogCodeValue() || '').toUpperCase();
+    const yr = String(document.getElementById('leftEditorYear')?.value || '').trim();
+    const series = String(document.getElementById('leftEditorSeries')?.value || '').trim();
+    const parts = [];
+    if (cat || sg) parts.push(`${cat ? cat + ' ' : ''}${sg || '(no #)'}`);
+    if (yr) parts.push(yr);
+    idEl.innerHTML = `<strong>${html(parts.join(' · ') || 'New Stamp Draft')}</strong>${series ? `<br/><span>${html(series)}</span>` : ''}`;
+}
+
+function collectLeftEditorDraftPayload() {
+    const yearValue = Number(document.getElementById('leftEditorYear')?.value || 0);
+    const currentLeft = leftEditorMode === 'edit' ? (left[leftIdx] || null) : null;
+    return {
+        rowid: currentLeft ? Number(currentLeft.rowid) : null,
+        sg_number: document.getElementById('leftEditorSg')?.value || '',
+        catalog_code: getLeftEditorCatalogCodeValue(),
+        year: Number.isFinite(yearValue) ? yearValue : 0,
+        series: document.getElementById('leftEditorSeries')?.value || '',
+        description: document.getElementById('leftEditorDescription')?.value || '',
+        watermark: document.getElementById('leftEditorWatermark')?.value || '',
+        design: document.getElementById('leftEditorDesign')?.value || '',
+        engraving: document.getElementById('leftEditorEngraving')?.value || '',
+        perforation: document.getElementById('leftEditorPerforation')?.value || '',
+        context: document.getElementById('leftEditorContext')?.value || '',
+        width: document.getElementById('leftEditorWidth')?.value || '',
+        height: document.getElementById('leftEditorHeight')?.value || '',
+        colnect_id: document.getElementById('leftEditorColnectId')?.value || '',
+        colnect_page_url: document.getElementById('leftEditorColnectPageUrl')?.value || '',
+        colnect_name: document.getElementById('leftEditorColnectName')?.value || '',
+        colnect_catalog_codes: document.getElementById('leftEditorColnectCatalogCodes')?.value || '',
+        colnect_country: document.getElementById('leftEditorColnectCountry')?.value || '',
+        colnect_width: document.getElementById('leftEditorColnectWidth')?.value || '',
+        colnect_height: document.getElementById('leftEditorColnectHeight')?.value || '',
+        colnect_format: document.getElementById('leftEditorColnectFormat')?.value || '',
+        colnect_emission: document.getElementById('leftEditorColnectEmission')?.value || '',
+        colnect_printing: document.getElementById('leftEditorColnectPrinting')?.value || '',
+        colnect_paper: document.getElementById('leftEditorColnectPaper')?.value || '',
+        colnect_gum: document.getElementById('leftEditorColnectGum')?.value || '',
+        colnect_ord_mi: document.getElementById('leftEditorColnectOrdMi')?.value || '',
+        colnect_ord_sn: document.getElementById('leftEditorColnectOrdSn')?.value || '',
+        colnect_ord_yt: document.getElementById('leftEditorColnectOrdYt')?.value || '',
+        colnect_face_value: document.getElementById('leftEditorColnectFaceValue')?.value || '',
+        colnect_currency: document.getElementById('leftEditorColnectCurrency')?.value || '',
+        colnect_ord_sg: document.getElementById('leftEditorColnectOrdSg')?.value || '',
+        colnect_expiry_date: document.getElementById('leftEditorColnectExpiryDate')?.value || '',
+        colnect_print_run: document.getElementById('leftEditorColnectPrintRun')?.value || '',
+        colnect_colors: document.getElementById('leftEditorColnectColors')?.value || '',
+        colnect_parent_item: document.getElementById('leftEditorColnectParentItem')?.value || '',
+        colnect_variant: document.getElementById('leftEditorColnectVariant')?.value || '',
+        colnect_overprint_variant: document.getElementById('leftEditorColnectOverprintVariant')?.value || '',
+        colnect_score: document.getElementById('leftEditorColnectScore')?.value || '',
+        colnect_accuracy: document.getElementById('leftEditorColnectAccuracy')?.value || '',
+        colnect_list: document.getElementById('leftEditorColnectList')?.value || '',
+        colnect_quantity: document.getElementById('leftEditorColnectQuantity')?.value || '',
+        colnect_condition: document.getElementById('leftEditorColnectCondition')?.value || '',
+        colnect_public_note: document.getElementById('leftEditorColnectPublicNote')?.value || '',
+        colnect_private_note: document.getElementById('leftEditorColnectPrivateNote')?.value || '',
+        field_visibility: { ...leftEditorFieldVisibility },
+    };
+}
+
+function setLeftEditorPreviewBox(elId, text, emptyFallback) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const clean = String(text || '').trim();
+    if (clean) {
+        el.textContent = clean;
+        el.classList.remove('is-empty');
+    } else {
+        el.textContent = emptyFallback;
+        el.classList.add('is-empty');
+    }
+}
+
+function renderLeftEditorLivePreview(preview) {
+    const seriesLines = Array.isArray(preview?.series_header_lines)
+        ? preview.series_header_lines.filter(line => String(line || '').trim().length > 0)
+        : [];
+    setLeftEditorPreviewBox('leftEditorPrevSeries', seriesLines.join('\n'), '(no series header lines printed)');
+    setLeftEditorPreviewBox('leftEditorPrevHeading', preview?.heading || '', '(no heading above stamp)');
+    setLeftEditorPreviewBox('leftEditorPrevCaptionLeft', preview?.left || '', '—');
+    setLeftEditorPreviewBox('leftEditorPrevCaptionCentre', preview?.centre || '', '—');
+    setLeftEditorPreviewBox('leftEditorPrevCaptionRight', preview?.right || '', '—');
+}
+
+function scheduleLeftEditorLivePreview(delayMs = 140) {
+    updateLeftEditorPreviewIdentity();
+    if (leftEditorPreviewTimer) {
+        clearTimeout(leftEditorPreviewTimer);
+        leftEditorPreviewTimer = null;
+    }
+    leftEditorPreviewTimer = setTimeout(() => {
+        leftEditorPreviewTimer = null;
+        refreshLeftEditorLivePreview();
+    }, delayMs);
+}
+
+async function refreshLeftEditorLivePreview() {
+    updateLeftEditorPreviewIdentity();
+    const seq = ++leftEditorPreviewSeq;
+    const statusEl = document.getElementById('leftEditorPreviewStatus');
+    if (statusEl) statusEl.textContent = 'Updating…';
+    try {
+        const response = await fetch('/api/stamp-live-preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(collectLeftEditorDraftPayload()),
+        });
+        const payload = await response.json();
+        if (seq !== leftEditorPreviewSeq) return;
+        if (!payload?.ok || !payload?.preview) {
+            if (statusEl) statusEl.textContent = payload?.message || 'Preview unavailable';
+            return;
+        }
+        const pv = payload.preview;
+        if (pv.config_defaults && typeof pv.config_defaults === 'object') {
+            leftEditorConfigDefaults = normalizeLeftEditorFieldVisibility(pv.config_defaults);
+            pruneRedundantLeftEditorVisibilityOverrides();
+            syncLeftEditorVisibilityCheckboxes();
+        }
+        renderLeftEditorLivePreview(pv);
+        if (statusEl) statusEl.textContent = 'Live';
+    } catch (_) {
+        if (seq === leftEditorPreviewSeq && statusEl) {
+            statusEl.textContent = 'Preview offline';
+        }
+    }
+}
+
 function openLeftEditor(mode) {
     leftEditorMode = mode === 'add' ? 'add' : 'edit';
     const currentLeft = left[leftIdx] || null;
@@ -3031,8 +3470,8 @@ function openLeftEditor(mode) {
     const hint = document.getElementById('leftEditorHint');
     if (title) title.innerText = leftEditorMode === 'add' ? 'Add Base / Watermark Item' : 'Edit Base Stamp';
     if (hint) hint.innerText = leftEditorMode === 'add'
-        ? 'Create a left-side reference row for a missing base stamp or watermark image. Use a short reference code such as WM-1 when this is not a true stamp number.'
-        : 'Correct the current StampWorld base row without leaving the review page.';
+        ? 'Create a left-side reference row for a missing base stamp or watermark image, choose which fields print, and watch the live album text.'
+        : 'Edit stamp details, toggle which fields print on the album page, and preview the exact album text live.';
 
     const base = leftEditorMode === 'edit'
         ? currentLeft
@@ -3080,7 +3519,8 @@ function openLeftEditor(mode) {
             colnect_quantity: '',
             colnect_condition: '',
             colnect_public_note: '',
-            colnect_private_note: ''
+            colnect_private_note: '',
+            native_style_json: '',
         };
 
     window.__leftEditorCatalogBase = base;
@@ -3145,18 +3585,119 @@ function openLeftEditor(mode) {
     const uploadInput = document.getElementById('leftEditorUploadFile');
     if (uploadInput) uploadInput.value = '';
     toggleLeftEditorImageOptions();
+
+    const thumbEl = document.getElementById('leftEditorPreviewThumb');
+    if (thumbEl) {
+        const thumbSrc = leftEditorMode === 'edit' && currentLeft
+            ? (b(currentLeft.image_abs) ? `/image?path=${encodeURIComponent(currentLeft.image_abs)}` : (currentLeft.stampworld_image_url || ''))
+            : '';
+        if (thumbSrc) {
+            thumbEl.src = thumbSrc;
+            thumbEl.style.display = 'block';
+        } else {
+            thumbEl.removeAttribute('src');
+            thumbEl.style.display = 'none';
+        }
+    }
+
+    const parsedStyle = leftEditorMode === 'edit'
+        ? parseStampNativeStyle(base?.native_style_json)
+        : defaultStampNativeStyle();
+    leftEditorFieldVisibility = normalizeLeftEditorFieldVisibility(parsedStyle.field_visibility);
+    leftEditorLoadedVisibilityKeys = new Set(Object.keys(leftEditorFieldVisibility));
+
+    const colnectFilter = document.getElementById('leftEditorColnectFilter');
+    if (colnectFilter) colnectFilter.value = '';
+    const colnectPop = document.getElementById('leftEditorColnectPopulatedOnly');
+    if (colnectPop) colnectPop.checked = false;
+    filterLeftEditorColnectFields();
+
+    updateLeftEditorApplySeriesBtnState();
+    const saveBtn = document.getElementById('leftEditorSaveBtn');
+    if (saveBtn) {
+        saveBtn.textContent = leftEditorMode === 'add' ? 'Add Stamp' : 'Save Stamp';
+    }
+
+    switchLeftEditorTab('base');
+    syncLeftEditorVisibilityCheckboxes();
+    setLeftEditorStatus('Ready');
     document.getElementById('leftEditorBackdrop').style.display = 'flex';
+    refreshLeftEditorLivePreview();
 }
 
 function closeLeftEditor() {
+    if (leftEditorPreviewTimer) {
+        clearTimeout(leftEditorPreviewTimer);
+        leftEditorPreviewTimer = null;
+    }
     const backdrop = document.getElementById('leftEditorBackdrop');
     if (backdrop) backdrop.style.display = 'none';
+}
+
+async function applyLeftEditorFieldVisibilityToSeries() {
+    if (leftEditorMode !== 'edit') return;
+    const currentLeft = left[leftIdx];
+    if (!currentLeft) {
+        setLeftEditorStatus('No current stamp selected.', 'error');
+        return;
+    }
+    if (!String(currentLeft.series || '').trim()) {
+        setLeftEditorStatus('Cannot apply print toggles to series: this stamp has no series name.', 'error');
+        return;
+    }
+    if (hasUnsavedLeftEditorSeriesOrYear(currentLeft)) {
+        setLeftEditorStatus('Save your Series or Year edits before applying print toggles to the series.', 'error');
+        return;
+    }
+    pruneRedundantLeftEditorVisibilityOverrides();
+    setLeftEditorStatus('Applying print toggles to entire series…');
+    try {
+        const response = await fetch('/save-stamp-field-visibility', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                rowid: Number(currentLeft.rowid),
+                field_visibility: { ...leftEditorFieldVisibility },
+                apply_to_series: true,
+            }),
+        });
+        const payload = await response.json();
+        if (!payload?.ok) {
+            setLeftEditorStatus(payload?.message || 'Failed to apply print toggles to series.', 'error');
+            if (payload?.upgrade_required) {
+                alert(payload.message || 'Database upgrade required to save per-stamp print toggles.');
+            }
+            return;
+        }
+        const styleMap = new Map(
+            Array.isArray(payload.updated_styles)
+                ? payload.updated_styles.map(pair => [Number(pair[0]), String(pair[1] || '')])
+                : []
+        );
+        for (const item of left) {
+            const rid = Number(item.rowid);
+            if (styleMap.has(rid)) {
+                item.native_style_json = styleMap.get(rid);
+            }
+        }
+        leftEditorLoadedVisibilityKeys = new Set(Object.keys(leftEditorFieldVisibility));
+        syncLeftEditorVisibilityCheckboxes();
+        const msg = payload.message || `Applied print toggles to ${payload.updated_count || 0} stamp(s) in series.`;
+        setLeftEditorStatus(msg, 'ok');
+        const statusBanner = document.getElementById('status');
+        if (statusBanner) statusBanner.innerText = msg;
+        render();
+        refreshLeftEditorLivePreview();
+    } catch (error) {
+        setLeftEditorStatus(`Failed to apply print toggles: ${String(error)}`, 'error');
+    }
 }
 
 async function submitLeftEditor() {
     const sgNumber = document.getElementById('leftEditorSg')?.value || '';
     if (!sgNumber.trim()) {
         alert('Enter a catalog number / reference code before saving.');
+        switchLeftEditorTab('base');
         return;
     }
 
@@ -3168,6 +3709,7 @@ async function submitLeftEditor() {
         const file = document.getElementById('leftEditorUploadFile')?.files?.[0];
         if (!file) {
             alert('Choose an image file to upload.');
+            switchLeftEditorTab('image');
             return;
         }
         try {
@@ -3178,6 +3720,9 @@ async function submitLeftEditor() {
             return;
         }
     }
+
+    pruneRedundantLeftEditorVisibilityOverrides();
+    setLeftEditorStatus('Saving stamp…');
 
     const body = {
         sg_number: sgNumber,
@@ -3226,7 +3771,8 @@ async function submitLeftEditor() {
         colnect_private_note: document.getElementById('leftEditorColnectPrivateNote')?.value || '',
         image_mode: mode,
         upload_data_url: uploadDataUrl,
-        upload_filename: uploadFilename
+        upload_filename: uploadFilename,
+        field_visibility: { ...leftEditorFieldVisibility },
     };
 
     let endpoint = '/save-left-stamp';
@@ -3249,6 +3795,7 @@ async function submitLeftEditor() {
     });
     const payload = await response.json();
     if (!payload.ok) {
+        setLeftEditorStatus(payload.message || 'Left-side save failed', 'error');
         alert(payload.message || 'Left-side save failed');
         return;
     }
@@ -4620,6 +5167,7 @@ function defaultStampNativeStyle() {
         footer_text_pad_mm: null,
         image_rotation_deg: null,
         rotation_adjust_dimensions: true,
+        field_visibility: {},
     };
 }
 
@@ -4681,6 +5229,7 @@ function parseStampNativeStyle(raw) {
             label_below: { ...defaultStampLabelStyle(), ...(obj.label_below || {}) },
             label_left: { ...defaultStampLabelStyle(), ...(obj.label_left || {}) },
             label_right: { ...defaultStampLabelStyle(), ...(obj.label_right || {}) },
+            field_visibility: normalizeLeftEditorFieldVisibility(obj.field_visibility),
         };
     } catch (_) {
         return base;
@@ -5550,11 +6099,19 @@ async function saveStampStyle(applyToSeries) {
             setStampStyleStatus(data.message || 'Failed to save stamp style.', 'error');
             return;
         }
+        const styleMap = new Map(
+            Array.isArray(data.updated_styles)
+                ? data.updated_styles.map(pair => [String(pair[0]), String(pair[1] || '')])
+                : []
+        );
         const affected = new Set((data.affected_rowids || [l.rowid]).map(id => String(id)));
-        const nextJson = String(data.native_style_json || '');
+        const fallbackJson = String(data.native_style_json || '');
         for (const item of left) {
-            if (affected.has(String(item.rowid))) {
-                item.native_style_json = nextJson;
+            const key = String(item.rowid);
+            if (styleMap.has(key)) {
+                item.native_style_json = styleMap.get(key);
+            } else if (affected.has(key)) {
+                item.native_style_json = fallbackJson;
             }
         }
         const statusEl = document.getElementById('status');

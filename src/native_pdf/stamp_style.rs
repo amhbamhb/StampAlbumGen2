@@ -3,6 +3,7 @@
 
 use super::colour::NamedColour;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Comment marker emitted into `.txt` immediately before a styled stamp so `.txt`
 /// remains parseable by classic AlbumEasy (which safely ignores `#` comments) while
@@ -53,6 +54,183 @@ pub const VALID_FOOTER_TEXT_ALIGNS: &[&str] =
 pub const VALID_FONT_TOKENS: &[&str] = &[
     "HN", "HB", "HI", "HS", "TN", "TB", "TI", "TS", "CN", "CB", "CI", "CS",
 ];
+
+/// Canonical keys supported by per-stamp / per-series `field_visibility` overrides.
+pub const VALID_FIELD_VISIBILITY_KEYS: &[&str] = &[
+    // Series header fields
+    "series",
+    "date",
+    "watermark",
+    "perforation",
+    "engraving",
+    "design",
+    // Stamp heading & core caption fields
+    "catalog_numbers",
+    "stamp_name",
+    "denomination",
+    "description",
+    "color",
+    "stamps_issued",
+    "mint_unused",
+    "used",
+    // Colnect detail fields ([colnect.fields])
+    "colnect.name",
+    "colnect.catalog_codes",
+    "colnect.country",
+    "colnect.colnect_link",
+    "colnect.description",
+    "colnect.themes",
+    "colnect.printing",
+    "colnect.format",
+    "colnect.emission",
+    "colnect.paper",
+    "colnect.gum",
+    "colnect.designers",
+    "colnect.printers",
+    "colnect.colors",
+    "colnect.watermark",
+    "colnect.issued_on",
+    "colnect.expiry_date",
+    "colnect.size",
+    "colnect.width",
+    "colnect.height",
+    "colnect.face_value",
+    "colnect.currency",
+    "colnect.score",
+    "colnect.accuracy",
+    "colnect.ord_mi",
+    "colnect.ord_sn",
+    "colnect.ord_yt",
+    "colnect.ord_sg",
+    "colnect.parent_item",
+    "colnect.variant",
+    "colnect.overprint_variant",
+    "colnect.list",
+    "colnect.quantity",
+    "colnect.condition",
+    "colnect.public_note",
+    "colnect.private_note",
+];
+
+/// Series-header visibility keys that control the series title/metadata block.
+pub const SERIES_HEADER_VISIBILITY_KEYS: &[&str] = &[
+    "series",
+    "date",
+    "watermark",
+    "perforation",
+    "engraving",
+    "design",
+];
+
+/// Normalize a raw `field_visibility` override map, keeping only recognized canonical keys.
+pub fn normalize_field_visibility_map(raw: &BTreeMap<String, bool>) -> BTreeMap<String, bool> {
+    let mut out = BTreeMap::new();
+    for (k, &v) in raw {
+        let mut norm = k.trim().to_ascii_lowercase();
+        if norm == "colnect.printing_type" {
+            norm = "colnect.printing".to_string();
+        }
+        if VALID_FIELD_VISIBILITY_KEYS.contains(&norm.as_str()) {
+            out.insert(norm, v);
+        }
+    }
+    out
+}
+
+/// Extract the per-stamp `field_visibility` map from a raw `native_style_json` string.
+pub fn field_visibility_from_json(raw: &str) -> BTreeMap<String, bool> {
+    StampNativeStyle::from_json_str(raw)
+        .map(|s| s.field_visibility)
+        .unwrap_or_default()
+}
+
+/// Resolve an effective boolean visibility setting by checking per-stamp overrides first
+/// and falling back to `config_default`.
+pub fn resolve_field_visibility(
+    overrides: &BTreeMap<String, bool>,
+    key: &str,
+    config_default: bool,
+) -> bool {
+    overrides.get(key).copied().unwrap_or(config_default)
+}
+
+/// Merge a new `field_visibility` map into an existing `native_style_json` string while
+/// preserving every visual style property already saved on that stamp.
+pub fn merge_field_visibility_into_json(
+    existing_json: &str,
+    overrides: &BTreeMap<String, bool>,
+) -> String {
+    let mut style = StampNativeStyle::from_json_str(existing_json).unwrap_or_default();
+    style.field_visibility = normalize_field_visibility_map(overrides);
+    style.to_json_string()
+}
+
+/// Compute the active `config.toml` default visibility (`true`/`false`) for every
+/// canonical field in [`VALID_FIELD_VISIBILITY_KEYS`].
+pub fn config_field_visibility_defaults(config: &crate::config::Config) -> BTreeMap<String, bool> {
+    let mut map = BTreeMap::new();
+    map.insert("series".to_string(), config.include_series.unwrap_or(true));
+    map.insert("date".to_string(), config.include_date.unwrap_or(true));
+    map.insert(
+        "watermark".to_string(),
+        config.include_watermark.unwrap_or(true),
+    );
+    map.insert(
+        "perforation".to_string(),
+        config.include_perforation.unwrap_or(true),
+    );
+    map.insert(
+        "engraving".to_string(),
+        config.include_engraving.unwrap_or(true),
+    );
+    map.insert("design".to_string(), config.include_design.unwrap_or(true));
+    map.insert(
+        "catalog_numbers".to_string(),
+        config.include_catalog_numbers.unwrap_or(true),
+    );
+    map.insert("stamp_name".to_string(), true);
+    map.insert(
+        "denomination".to_string(),
+        config.include_denomination.unwrap_or(true),
+    );
+    let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
+    let is_minimal = detail_layout == "minimal";
+    map.insert(
+        "description".to_string(),
+        !is_minimal && config.include_description.unwrap_or(true),
+    );
+    map.insert(
+        "color".to_string(),
+        !is_minimal && config.include_color.unwrap_or(true),
+    );
+    map.insert(
+        "stamps_issued".to_string(),
+        config.include_stamps_issued.unwrap_or(true),
+    );
+    map.insert(
+        "mint_unused".to_string(),
+        config.include_mint_unused.unwrap_or(true),
+    );
+    map.insert("used".to_string(), config.include_used.unwrap_or(true));
+
+    let colnect_enabled = config.colnect_details_enabled();
+    let enabled_fields = if colnect_enabled && detail_layout != "minimal" {
+        config.effective_colnect_detail_field_set()
+    } else {
+        std::collections::HashSet::new()
+    };
+    for &key in VALID_FIELD_VISIBILITY_KEYS {
+        if let Some(cf) = key.strip_prefix("colnect.") {
+            let active = if cf == "printing" {
+                enabled_fields.contains("printing") || enabled_fields.contains("printing_type")
+            } else {
+                enabled_fields.contains(cf)
+            };
+            map.insert(key.to_string(), active);
+        }
+    }
+    map
+}
 
 /// Extract the per-stamp `box_size_adjust_mm` delta from a raw `native_style_json`
 /// string, returning `0.0` when absent or invalid.
@@ -228,6 +406,10 @@ pub struct StampNativeStyle {
     pub image_rotation_deg: Option<f64>,
     #[serde(default = "default_true")]
     pub rotation_adjust_dimensions: bool,
+
+    // Per-stamp / per-series text field print visibility overrides (Edit Stamp dialog).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub field_visibility: BTreeMap<String, bool>,
 }
 
 impl Default for StampNativeStyle {
@@ -262,6 +444,7 @@ impl Default for StampNativeStyle {
             footer_text_pad_mm: None,
             image_rotation_deg: None,
             rotation_adjust_dimensions: true,
+            field_visibility: BTreeMap::new(),
         }
     }
 }
@@ -465,6 +648,7 @@ impl StampNativeStyle {
                 .and_then(normalize_rotation_deg)
                 .map(|_| self.rotation_adjust_dimensions)
                 .unwrap_or(true),
+            field_visibility: normalize_field_visibility_map(&self.field_visibility),
         };
         if !out.inner_border_enabled {
             out.inner_border_offset_mm = None;

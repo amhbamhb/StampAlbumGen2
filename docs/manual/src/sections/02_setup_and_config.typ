@@ -391,15 +391,15 @@ The side-by-side visual guide below walks through the *Configuration* card and e
 )
 
 #config_row(
-  "Config Editor Top Bar & Startup Quick Settings",
-  "Figure 2.7f: Editor toolbar, live Filter search box, and Startup Quick Settings.",
+  "Tabbed Config Editor Top Bar & Startup Tab",
+  "Figure 2.7f: Horizontal color-coded category tabs, cross-tab live search box, and Startup Quick Settings.",
   "../images/fig2_7f_config_startup.png",
   img_width: 48%,
   [
-    - *Live Status Badges:* Shows the total editable fields (*Fields: 353*), active rendering mode (*Mode: Native PDF*), and whether an *Album override active* file is currently loaded.
-    - *Delete Album Override:* Removes this country's local override file so it falls back to your main `config.toml` defaults.
-    - *Filter Box:* Type any word (such as `margin`, `border`, `watermark`, `footer`, or `date`) to narrow all 353 settings down instantly.
-    - *Startup Quick Settings (`[runtime]`):* Choose between the built-in *Native PDF* engine (`native_pdf`, default—no external software needed) or the optional external *AlbumEasy CLI* (`albumeasy`), and optionally set `albumeasy_cli_path` if using classic AlbumEasy. Every section group below uses its own distinct color scheme for effortless scanning, with *Colnect & Stamp Fields* placed right below *Startup Quick Settings* for fast access.
+    - *Horizontal Color-Coded Category Tabs:* Settings are organized into clean category tabs (*Startup*, *Colnect & Fields*, *Page & Borders*, *Title & Header*, *Footer*, *Stamps & Layout*, *Cover & Templates*, *Sources & App*, and *Additional*), each showing its field count badge and an amber dot whenever that tab contains country-specific overrides.
+    - *One-Click On/Off Toggle Switches:* Every true/false option uses a single-click *On (true)* / *Off (false)* switch instead of a dropdown so you can enable or disable album features in one click.
+    - *Cross-Tab Search Box:* Type any keyword (such as `margin`, `border`, `watermark`, `footer`, or `date`) to filter across every tab at once—tab badges update to show match counts per tab, empty tabs dim automatically, and the editor jumps straight to the first matching tab if needed.
+    - *Status Badges & Startup Tab (`[runtime]`):* Displays total editable fields, active mode (*Mode: Native PDF*), active album override, and *Delete Album Override*. Pick between built-in *Native PDF* (`native_pdf`, default—no external software needed) or optional external *AlbumEasy CLI* (`albumeasy`).
   ],
 )
 
@@ -473,29 +473,27 @@ The side-by-side visual guide below walks through the *Configuration* card and e
 )
 
 #config_row(
-  "Data Sources & Application (Part 1: Sources & Colnect Fields)",
-  "Figure 2.7l: Wikipedia sources, StampWorld/Colnect options, and per-field Colnect toggles.",
+  "Colnect & Fields Tab (Per-Field On/Off Switches)",
+  "Figure 2.7l: Colnect & Fields tab with one-click On/Off switches for every printed Colnect metadata field.",
   "../images/fig2_7l_config_data_sources_1.png",
   img_width: 48%,
   [
-    - *Data Sources (`[data_sources]`, 7 fields):* Enable or disable optional Wikipedia fetch/caching, control fallback Wikipedia entry ingest, and choose how grouped stamp ranges are handled (`placeholders`, `expand`, or `keep`).
-    - *Stampworld (`[stampworld]`, 2 fields) & Colnect (`[colnect]`, 4 fields):* Optional account login settings (never share passwords), the master `include_details` switch to show/hide all Colnect captions, and the fallback comma-separated `detail_fields` list.
-    - *Colnect / Fields (`[colnect.fields]`, 39 fields):* Individual on/off checkboxes for every Colnect metadata field printed under each stamp—catalog codes, issue & expiry dates, size, themes, printing, paper, gum, designers, printers, colors, watermark, format, emission, perforation, face value, print run, score, and description. Setting toggles here takes priority over `detail_fields`.
-    - *Colnect / Fields / Layout (2) & Runtime (5):* Compatibility row-height, date-format, and diagnostic switches preserved from earlier config files.
+    - *Colnect / Fields (`[colnect.fields]`, 39 fields):* Dedicated tab placed right next to *Startup* for fast access. Flip individual one-click *On (true)* / *Off (false)* switches for every Colnect detail printed beneath stamps—catalog codes, issue & expiry dates, size, themes, printing, paper, gum, designers, printers, colors, watermark, format, emission, perforation, face value, print run, score, and description. Toggles here take priority over `detail_fields`.
+    - *Colnect (`[colnect]`, 4 fields):* Master `include_details` switch to show/hide all Colnect captions at once, fallback comma-separated `detail_fields` list, and Colnect matching options.
+    - *Per-Stamp Override Tip:* Need to hide or show a specific field for just one stamp or series without changing the whole album? Open *Edit Stamp* on that stamp and use its per-field *Print* checkboxes.
   ],
 )
 
 #config_row(
-  "Data Sources & Application (Part 2: Review UI, Runtime & Proof)",
-  "Figure 2.7m: Review UI appearance, runtime paths, diagnostics, updates, and proof guides.",
+  "Sources & App Tab (Data Sources, Review UI, Runtime & Updates)",
+  "Figure 2.7m: Sources & App tab covering Data Sources, StampWorld, Review UI, Runtime, Diagnostics, Updates, and Proof.",
   "../images/fig2_7m_config_data_sources_2.png",
   img_width: 48%,
   [
-    - *Review Ui (`[review_ui]`, 19 fields):* Alternating table row and column colors for the side-by-side comparison workspace, initial `default_sort_mode` (`year_series_date_catalog`, `catalog`, etc.), which metadata checkboxes start ticked on load, and the `catalog_family_options` list powering the catalog dropdowns.
-    - *Runtime (`[runtime]`, 6 fields):* Terminal progress indicator, default `colnect_inbox_path`, optional `bootstrap_albums_root_path` override, AlbumEasy auto-PDF toggle and timeout, and `pdf_dx_logging` for troubleshooting PDF issues.
-    - *Diagnostics (`[diagnostics]`, 4 fields):* Optional verbose page-fit and placeholder trace logs plus a printer DPI `calibration_csv` path (leave off for normal use).
-    - *Updates (`[updates]`, 1 field):* `check_on_startup` controls whether Stamp Album Generator 2 checks GitHub for newer releases on launch.
-    - *Native Pdf / Proof (`[native_pdf.proof]`, 4 fields):* Alignment-guide settings used only for internal layout self-tests (not printed on regular album pages).
+    - *Data Sources (`[data_sources]`, 7 fields) & Stampworld (`[stampworld]`, 2 fields):* Toggle optional Wikipedia fetch/caching, fallback Wikipedia ingest, grouped stamp range handling (`placeholders`, `expand`, or `keep`), and optional account settings (never share passwords).
+    - *Review Ui (`[review_ui]`, 19 fields):* Alternating table row and column colors for the side-by-side comparison workspace, initial `default_sort_mode` (`year_series_date_catalog`, `catalog`, etc.), which metadata checkboxes start ticked on load, and the `catalog_family_options` list powering catalog dropdowns.
+    - *Runtime (`[runtime]`, 6 fields) & Diagnostics (`[diagnostics]`, 4 fields):* Terminal progress indicator, default `colnect_inbox_path`, optional `bootstrap_albums_root_path` override, AlbumEasy auto-PDF toggle and timeout, `pdf_dx_logging`, and optional verbose trace logs or printer DPI `calibration_csv`.
+    - *Updates (`[updates]`, 1 field) & Native Pdf / Proof (`[native_pdf.proof]`, 4 fields):* `check_on_startup` toggles automatic release checks on launch, and proof guides are used only for internal layout self-tests.
   ],
 )
 
@@ -926,40 +924,42 @@ At the top-left of the workspace, the *Candidate Management* bar lets you promot
 
 Directly above the Left stamp card, the *Manual Base Stamp Tools* bar gives you full hands-on control over your country's album database:
 
-- *`Edit Current` (Blue):* Opens the complete Base Stamp Editor modal (shown in Figures 2.9a and 2.9b below) to edit any field, physical measurement, Colnect metadata value, or attached stamp image.
+- *`Edit Current` (Blue):* Opens the tabbed *Edit Base Stamp* dialog (shown in Figures 2.9a and 2.9b below) with a real-time *Live Album Text Stream*, per-field *Print* checkboxes, physical dimensions, Colnect metadata, and image tools. When a stamp has custom per-field print overrides saved, a small badge count appears right on the button.
 - *`Stamp Style…` (Purple):* Opens the per-stamp *Native PDF* styling editor—complete with a live mini-preview, border and background styles, side labels, and one-click *Apply to Entire Series*. The badge number on the button (for example `Stamp Style… 9`) tells you how many custom style overrides are active on the current stamp. See *Section 2.6* for a complete step-by-step walkthrough.
 - *`Add Base / Watermark Item` (Teal):* Opens the editor in *Add* mode so you can create a brand-new stamp, souvenir sheet, or special watermark/perforation variety completely from scratch—even if it does not appear in Colnect or StampWorld.
 - *`Clear Colnect Link` (Amber):* Safely removes a previously saved Colnect link from the current Left stamp so you can re-match it to a different candidate.
 - *`Delete Current` (Red):* Permanently removes the current Left-hand stamp from this country's SQLite database. *(Tip: Remember you can always take a quick one-click safety snapshot in Section 2.3.2.4 Database Backups before doing major cleanup!)*
 
-=== 2.5.1 Base Stamp Details (Catalog \#, Series, Watermark & Perforation)
+=== 2.5.1 Tab 1: Stamp & Series Details, Per-Field Print Toggles & Live Album Text Stream
 
 #ui_box(
-  "Figure 2.9a: Edit Current Modal — Base Stamp Details",
-  "Figure 2.9a: Top half of the Edit Current dialog showing Catalog # / Ref Code, searchable Catalog Type dropdown, Year, Series, Description, Watermark, Design, Engraving, Perforation, and Themes / Context.",
+  "Figure 2.9a: Edit Base Stamp — Tab 1 (Stamp & Series) with Live Album Text Stream",
+  "Figure 2.9a: The tabbed Edit Base Stamp dialog showing the real-time Live Album Text Stream on the left (Series Header, Stamp Heading, Left/Centre/Right Caption, and clickable override pills) alongside Tab 1 fields and inline Print checkboxes.",
   image_path: "../images/fig2_9a_edit_current_details.png",
   width_val: 94%,
 )
 
-- *Catalog \# / Ref Code & Searchable Catalog Type:* Edit the stamp's reference number directly, and use the *Catalog Type Search* box to quickly filter and select the matching catalog family (e.g., *StampWorld (SW)*, *Stanley Gibbons (SG)*, *Scott (SN)*, *Michel (MI)*, or your own custom reference).
-- *Core Album Caption Fields:* Update *Year*, *Series*, *Description*, *Watermark*, *Design*, *Engraving*, *Perforation*, and *Themes / Context* anytime. Changes are saved straight into your country's SQLite database and appear immediately on your next PDF generation.
+- *Left Column — Always-On Live Album Text Stream:* As you type in any field or click any *Print* checkbox across Tabs 1–4, the left preview updates live with the exact *Series Header* (top of series), *Stamp Heading* (above frame), and *Left / Centre / Right Stamp Caption* (below frame) that will print in your album—working for both *Native PDF* and classic *AlbumEasy* output.
+- *Smart Per-Field `Print` Checkboxes:* Every printable field starts pre-filled from your active `config.toml` settings. Uncheck *Print* on a single field (such as *Watermark* or *Paper*) to hide it for this stamp, or check *Print* on a normally hidden field (such as *Catalog \#*) to show it just for this stamp. Only the fields you toggle differently from `config.toml` are saved as per-stamp overrides—shown as color-coded pills below the preview—so future `config.toml` changes still flow cleanly to untouched fields. Click any pill to reset that single field, or click *Reset Print Toggles to Config* to clear all print overrides.
+- *`Apply Print Toggles to Series` vs. `Save Stamp`:* Click *Save Stamp* to save both your text edits and print checkboxes for the current stamp. Want the same *Print* checkboxes across the entire series without overwriting each stamp's unique text or face value? Click *Apply Print Toggles to Series*!
+- *Catalog \# / Ref Code, Catalog Type & Core Fields:* Edit *Catalog \# / Ref Code*, search and pick the *Catalog Type* family, and update *Year*, *Series*, *Description*, *Watermark*, *Design*, *Engraving*, *Perforation*, and *Themes / Context*. Use the bottom *Additional Stamp Caption Print Toggles* strip to toggle *Denomination / Face Value*, *Stamp Color*, *Stamps Issued / Print Run*, *Mint / Unused*, and *Used*.
 
 #pagebreak()
-=== 2.5.2 Stamp Dimensions, Mount Clearances, Colnect Metadata & Images
+=== 2.5.2 Tabs 2–4: Colnect Metadata, Physical Dimensions & Image Handling
 
-Scrolling down inside the *Edit Current* modal reveals the physical measurement controls, every extended Colnect metadata field, and image replacement tools:
+Switch across Tabs 2, 3, and 4 inside the *Edit Base Stamp* modal while keeping the *Live Album Text Stream* pinned on the left:
 
 #ui_box(
-  "Figure 2.9b: Edit Current Modal — Dimensions, Colnect Metadata & Image Handling",
-  "Figure 2.9b: Bottom half of Edit Current showing exact Width/Height in mm, all Colnect/User-Created metadata fields (including Emission, Format, Paper, Gum, Notes), and Image Handling.",
+  "Figure 2.9b: Edit Base Stamp — Tab 2 (Colnect Metadata) with Filter & Print Toggles",
+  "Figure 2.9b: Tab 2 (Colnect Metadata) showing the live field filter, Populated only toggle, Print All / Hide All quick buttons, and per-field Print checkboxes with live caption updates on the left.",
   image_path: "../images/fig2_9b_edit_current_dimensions_meta.png",
-  width_val: 74%,
+  width_val: 94%,
 )
 
-- *Physical Dimensions & Mount Clearances (`Width`, `Height`, `Colnect Width`, `Colnect Height`):* Enter exact stamp measurements in millimetres (such as `25` × `36`). Every collector using *Showgard*, *Hawid*, or *Scott* mounts knows a frame needs breathing room—typically around `3 mm` larger than the stamp paper so the mount slides in cleanly. Keep your stamp's true physical measurements here and let your album's global stamp-box padding (Section 2.3.2.1) or per-stamp *Box Size Adjust* (Section 2.6.2) add consistent mount clearance automatically!
-- *Extended Colnect & Collector Metadata:* Edit *Format*, *Emission*, *Printing*, *Paper*, *Gum*, *Face Value*, *Currency*, cross-catalog sort keys (*Ord MI/SN/YT/Catalog*), *Expiry Date*, *Print Run*, *Colors*, *Parent Item*, *Variant*, *Overprint Variant*, *Score*, *Accuracy*, *List*, *Quantity*, *Condition*, *Public Note*, and *Private Note*.
+- *Tab 2 — Colnect Metadata (`Filter`, `Populated only`, `Print All` / `Hide All`):* Quickly filter all Colnect fields by name or value, check *Populated only* to focus strictly on fields that have data for this stamp, or click *Print All* / *Hide All* to bulk-toggle Colnect caption fields. Every printable field (*Colnect Name*, *Catalog Codes*, *Format*, *Emission*, *Printing*, *Paper*, *Gum*, *Face Value*, *Currency*, *Ord MI/SN/YT/Catalog*, *Expiry Date*, *Print Run*, *Colors*, *Variant*, *Notes*, and more) has its own inline *Print* checkbox.
   - *Collector Tip:* Adding a new label in *Emission* or *Format* here immediately makes it available as a selectable PDF filter category in *Section 2.3.3 (Album & PDF Generation)*!
-- *Image Handling (`Keep current image` / `Upload image`):* Leave *Keep current image* selected to preserve your existing stamp photo, or switch to upload your own scanned stamp image directly into this country's album folder. Click *Save* to update the database or *Cancel* to discard edits.
+- *Tab 3 — Dimensions (`Width`, `Height`, `Colnect Width`, `Colnect Height`):* Enter exact stamp measurements in millimetres (such as `25` × `36`) and optionally toggle whether *Colnect Width*, *Colnect Height*, or *Combined Size (W × H mm)* print in the caption. Keep your stamp's true physical measurements here and let your album's global stamp-box padding (Section 2.3.2.1) or per-stamp *Box Size Adjust* (Section 2.6.2) add consistent mount clearance automatically for *Showgard*, *Hawid*, or *Scott* mounts!
+- *Tab 4 — Image (`Keep current image` / `Upload image`):* Leave *Keep current image* selected to preserve your existing stamp photo, or switch to *Upload image* to attach your own scanned stamp image directly into this country's album folder.
 
 #pagebreak()
 == 2.6 Per-Stamp Native PDF Styling ("Stamp Style…")

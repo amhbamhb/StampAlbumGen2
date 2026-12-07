@@ -234,11 +234,19 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
     //         <h4 id='leftEditorTitle' class='leftEditorTitle'>123 Edit Base Stamp for <span id='currentReviewSessionCountry'>Unknown</span></h4>
     //         <p id='leftEditorHint' class='leftEditorHint'>Use this for StampWorld corrections, watermark/reference images, or fixing a bad Colnect placement.</p>
     //     </div>";
-    let edit_based_page_fields = "<label>Catalog # / Ref Code <input id='leftEditorSg' type='text' /></label>
-<label>Catalog Type Search <input id='leftEditorCatalogCodeSearch' type='text' list='leftEditorCatalogCodeSearchList'
+    let edit_based_page_fields = "<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorSg'>Catalog # / Ref Code</label><label class='leftEditorPrintToggle' title='Show or hide the catalog number heading above this stamp'><input type='checkbox' class='leftEditorVisCb' data-vis-key='catalog_numbers' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+    <input id='leftEditorSg' type='text' oninput='scheduleLeftEditorLivePreview()' />
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorCatalogCodeSearch'>Catalog Type Search</label></div>
+    <input id='leftEditorCatalogCodeSearch' type='text' list='leftEditorCatalogCodeSearchList'
         placeholder='Type to filter catalogs...' oninput='filterLeftEditorCatalogTypeOptions()'
-        onchange='applyLeftEditorCatalogSearchChoice()' onblur='tryApplyLeftEditorCatalogSearchChoice()' /></label>
-<label>Catalog Type <select id='leftEditorCatalogCodeSelect' onchange='toggleLeftEditorCatalogCodeCustom()'>
+        onchange='if (applyLeftEditorCatalogSearchChoice()) scheduleLeftEditorLivePreview(40);' onblur='if (tryApplyLeftEditorCatalogSearchChoice()) scheduleLeftEditorLivePreview(40);' />
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorCatalogCodeSelect'>Catalog Type</label></div>
+    <select id='leftEditorCatalogCodeSelect' onchange='toggleLeftEditorCatalogCodeCustom(); scheduleLeftEditorLivePreview();'>
         <option value='sg'>Stanley Gibbons (SG)</option>
         <option value='sw'>StampWorld (SW)</option>
         <option value='sn'>Scott Number (SN)</option>
@@ -249,41 +257,70 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
         <option value='un'>Unificato (UN)</option>
         <option value='col'>Colnect (COL)</option>
         <option value='custom'>Custom...</option>
-    </select></label>
-<label id='leftEditorCatalogCodeCustomWrap' style='display: none;'>Custom Catalog Type Code <input
-        id='leftEditorCatalogCodeCustom' type='text' placeholder='e.g. zz' /></label>
-<label>Year <input id='leftEditorYear' type='number' /></label>
-<label>Series <input id='leftEditorSeries' type='text' /></label>
-<label>Description <textarea id='leftEditorDescription'></textarea></label>
-<label>Watermark <textarea id='leftEditorWatermark'></textarea></label>
-<label>Design <textarea id='leftEditorDesign'></textarea></label>
-<label>Engraving <textarea id='leftEditorEngraving'></textarea></label>
-<label>Perforation <textarea id='leftEditorPerforation'></textarea></label>
-<label>Themes / Context <textarea id='leftEditorContext'></textarea></label>";
+    </select>
+</div>
+<div id='leftEditorCatalogCodeCustomWrap' class='leftEditorField' style='display: none;'>
+    <div class='leftEditorFieldHead'><label for='leftEditorCatalogCodeCustom'>Custom Catalog Type Code</label></div>
+    <input id='leftEditorCatalogCodeCustom' type='text' placeholder='e.g. zz' oninput='scheduleLeftEditorLivePreview()' />
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorYear'>Year</label><label class='leftEditorPrintToggle' title='Show or hide the Date / Year line in the Series Header'><input type='checkbox' class='leftEditorVisCb' data-vis-key='date' onchange='onLeftEditorVisibilityChange(this)' /> Print Date</label></div>
+    <input id='leftEditorYear' type='number' oninput='scheduleLeftEditorLivePreview()' />
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorSeries'>Series</label><label class='leftEditorPrintToggle' title='Show or hide the Series title line in the Series Header'><input type='checkbox' class='leftEditorVisCb' data-vis-key='series' onchange='onLeftEditorVisibilityChange(this)' /> Print Series</label></div>
+    <input id='leftEditorSeries' type='text' oninput='scheduleLeftEditorLivePreview()' />
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorDescription'>Description</label><label class='leftEditorPrintToggle' title='Show or hide Description under this stamp'><input type='checkbox' class='leftEditorVisCb' data-vis-key='description' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+    <textarea id='leftEditorDescription' oninput='scheduleLeftEditorLivePreview()'></textarea>
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorWatermark'>Watermark</label><label class='leftEditorPrintToggle' title='Show or hide Watermark in the Series Header'><input type='checkbox' class='leftEditorVisCb' data-vis-key='watermark' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+    <textarea id='leftEditorWatermark' oninput='scheduleLeftEditorLivePreview()'></textarea>
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorDesign'>Design</label><label class='leftEditorPrintToggle' title='Show or hide Design in the Series Header'><input type='checkbox' class='leftEditorVisCb' data-vis-key='design' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+    <textarea id='leftEditorDesign' oninput='scheduleLeftEditorLivePreview()'></textarea>
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorEngraving'>Engraving</label><label class='leftEditorPrintToggle' title='Show or hide Engraving in the Series Header'><input type='checkbox' class='leftEditorVisCb' data-vis-key='engraving' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+    <textarea id='leftEditorEngraving' oninput='scheduleLeftEditorLivePreview()'></textarea>
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorPerforation'>Perforation</label><label class='leftEditorPrintToggle' title='Show or hide Perforation in the Series Header and Stamp Heading'><input type='checkbox' class='leftEditorVisCb' data-vis-key='perforation' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+    <textarea id='leftEditorPerforation' oninput='scheduleLeftEditorLivePreview()'></textarea>
+</div>
+<div class='leftEditorField'>
+    <div class='leftEditorFieldHead'><label for='leftEditorContext'>Themes / Context</label><label class='leftEditorPrintToggle' title='Show or hide Themes under this stamp'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.themes' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+    <textarea id='leftEditorContext' oninput='scheduleLeftEditorLivePreview()'></textarea>
+</div>";
 
-    let edit_based_page_dimensions =" <div class='leftEditorSectionDimensions'>
-    <div class='leftEditorDimsGrid' style='color: black;'>
-        <label style='display: block;'>
-            Width
-            <input id='leftEditorWidth' type='text' placeholder='e.g. 25'
-                style='display: block; width: 75%; margin-top: 0.25em;' />
-        </label>
-
-        <label style='display: block;'>
-            Height
-            <input id='leftEditorHeight' type='text' placeholder='e.g. 30'
-                style='display: block; width: 75%; margin-top: 0.25em;' />
-        </label>
-
-        <label style='display: block;'>
-            Colnect Width
-            <input id='leftEditorColnectWidth' type='text' style='display: block; width: 75%; margin-top: 0.25em;' />
-        </label>
-
-        <label style='display: block;'>
-            Colnect Height
-            <input id='leftEditorColnectHeight' type='text' style='display: block; width: 75%; margin-top: 0.25em;' />
-        </label>
+    let edit_based_page_dimensions = "<div class='leftEditorSectionDimensions'>
+    <p class='leftEditorHint' style='margin:0 0 10px 0;'>Stamp dimensions in millimeters (mm) determine the printed mount box size. Use the Print checkboxes below to show or hide Colnect dimension captions beneath this stamp.</p>
+    <div class='leftEditorDimsGrid'>
+        <div class='leftEditorField'>
+            <div class='leftEditorFieldHead'><label for='leftEditorWidth'>Width (mm)</label><span class='leftEditorMetaOnly'>Box size</span></div>
+            <input id='leftEditorWidth' type='text' placeholder='e.g. 25' oninput='scheduleLeftEditorLivePreview()' />
+        </div>
+        <div class='leftEditorField'>
+            <div class='leftEditorFieldHead'><label for='leftEditorHeight'>Height (mm)</label><span class='leftEditorMetaOnly'>Box size</span></div>
+            <input id='leftEditorHeight' type='text' placeholder='e.g. 30' oninput='scheduleLeftEditorLivePreview()' />
+        </div>
+        <div class='leftEditorField'>
+            <div class='leftEditorFieldHead'><label for='leftEditorColnectWidth'>Colnect Width (mm)</label><label class='leftEditorPrintToggle'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.width' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+            <input id='leftEditorColnectWidth' type='text' placeholder='e.g. 25' oninput='scheduleLeftEditorLivePreview()' />
+        </div>
+        <div class='leftEditorField'>
+            <div class='leftEditorFieldHead'><label for='leftEditorColnectHeight'>Colnect Height (mm)</label><label class='leftEditorPrintToggle'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.height' onchange='onLeftEditorVisibilityChange(this)' /> Print</label></div>
+            <input id='leftEditorColnectHeight' type='text' placeholder='e.g. 30' oninput='scheduleLeftEditorLivePreview()' />
+        </div>
+    </div>
+    <div class='leftEditorExtraTogglesBox' style='margin-top:12px;'>
+        <div class='leftEditorExtraTogglesTitle'>Combined Size Caption</div>
+        <div class='leftEditorExtraTogglesGrid'>
+            <label class='leftEditorPrintChip'><input type='checkbox' class='leftEditorVisCb' data-vis-key='colnect.size' onchange='onLeftEditorVisibilityChange(this)' /> Print Combined Size (W &times; H mm)</label>
+        </div>
     </div>
 </div>";
     let compare_script_html = format!(

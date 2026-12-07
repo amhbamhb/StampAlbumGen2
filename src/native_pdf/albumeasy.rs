@@ -997,13 +997,16 @@ pub fn convert_txt_to_stampalbum(
                 if !pre.is_empty() {
                     lines.extend(pre);
                 }
-                changes.push(ConversionChange {
-                    line: index + 1,
-                    kind: "expanded_stamp_style".to_string(),
-                    before: None,
-                    after: format!("Applied {cmd_total} per-stamp Native PDF style command(s)"),
-                    note: "Expanded per-stamp Native PDF style overrides from SQLite".to_string(),
-                });
+                if cmd_total > 0 {
+                    changes.push(ConversionChange {
+                        line: index + 1,
+                        kind: "expanded_stamp_style".to_string(),
+                        before: None,
+                        after: format!("Applied {cmd_total} per-stamp Native PDF style command(s)"),
+                        note: "Expanded per-stamp Native PDF style overrides from SQLite"
+                            .to_string(),
+                    });
+                }
             }
             if let Some((native_name, upgraded)) =
                 upgrade_command_to_native(&cmd_name, trimmed_upper, raw)

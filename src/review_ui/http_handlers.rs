@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
-use crate::review_ui::matcher_service::save_stamp_native_style;
+use crate::review_ui::matcher_service::{save_stamp_field_visibility, save_stamp_native_style};
 use crate::review_ui::pdf_generation::review_pdf_error;
 use crate::review_ui::ui_state::{BootstrapHandlersState, ReviewHandlersState};
 
@@ -2719,6 +2719,72 @@ pub(super) fn serve_review_requests(
             continue;
         }
 
+        if method == Method::Post && req_url == "/api/stamp-live-preview" {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                let _ = request.respond(Response::empty(StatusCode(400)));
+                continue;
+            }
+            let parsed: Result<crate::album_globals::generator::StampDraftPreviewRequest, _> =
+                serde_json::from_str(&body);
+            let resp_json = match parsed {
+                Ok(req) => match crate::album_globals::generator::preview_stamp_draft_for_edit(
+                    &input.conn,
+                    &input.db_path,
+                    &input.album_name,
+                    &req,
+                ) {
+                    Ok(preview) => {
+                        serde_json::json!({ "ok": true, "preview": preview }).to_string()
+                    }
+                    Err(e) => serde_json::json!({ "ok": false, "message": e }).to_string(),
+                },
+                Err(e) => serde_json::json!({
+                    "ok": false,
+                    "message": format!("invalid preview request: {}", e)
+                })
+                .to_string(),
+            };
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/save-stamp-field-visibility" {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                let _ = request.respond(Response::empty(StatusCode(400)));
+                continue;
+            }
+            let parsed: Result<SaveFieldVisibilityRequest, _> = serde_json::from_str(&body);
+            let resp_json = match parsed {
+                Ok(req) => serde_json::to_string(&save_stamp_field_visibility(&input.conn, req))
+                    .unwrap_or_else(|_| {
+                        r#"{"ok":false,"message":"serialization failed","updated_count":0,"affected_rowids":[],"updated_styles":[],"upgrade_required":false}"#.to_string()
+                    }),
+                Err(e) => serde_json::to_string(&SaveFieldVisibilityResponse {
+                    ok: false,
+                    message: format!("invalid request: {}", e),
+                    updated_count: 0,
+                    affected_rowids: Vec::new(),
+                    updated_styles: Vec::new(),
+                    upgrade_required: false,
+                })
+                .unwrap_or_else(|_| {
+                    r#"{"ok":false,"message":"invalid request","updated_count":0,"affected_rowids":[],"updated_styles":[],"upgrade_required":false}"#.to_string()
+                }),
+            };
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
         if method == Method::Post && req_url == "/save-stamp-style" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
@@ -2738,6 +2804,7 @@ pub(super) fn serve_review_requests(
                     updated_count: 0,
                     native_style_json: String::new(),
                     affected_rowids: Vec::new(),
+                    updated_styles: Vec::new(),
                     upgrade_required: false,
                 })
                 .unwrap_or_else(|_| {
