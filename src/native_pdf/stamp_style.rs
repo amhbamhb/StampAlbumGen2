@@ -193,11 +193,16 @@ pub fn config_field_visibility_defaults(config: &crate::config::Config) -> BTree
         "denomination".to_string(),
         config.include_denomination.unwrap_or(true),
     );
+    let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
+    let is_minimal = detail_layout == "minimal";
     map.insert(
         "description".to_string(),
-        config.include_description.unwrap_or(true),
+        !is_minimal && config.include_description.unwrap_or(true),
     );
-    map.insert("color".to_string(), config.include_color.unwrap_or(true));
+    map.insert(
+        "color".to_string(),
+        !is_minimal && config.include_color.unwrap_or(true),
+    );
     map.insert(
         "stamps_issued".to_string(),
         config.include_stamps_issued.unwrap_or(true),
@@ -209,7 +214,6 @@ pub fn config_field_visibility_defaults(config: &crate::config::Config) -> BTree
     map.insert("used".to_string(), config.include_used.unwrap_or(true));
 
     let colnect_enabled = config.colnect_details_enabled();
-    let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
     let enabled_fields = if colnect_enabled && detail_layout != "minimal" {
         config.effective_colnect_detail_field_set()
     } else {

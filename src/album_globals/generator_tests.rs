@@ -532,6 +532,9 @@ accuracy = true
 fn minimal_layout_honors_explicit_description_and_color_overrides() {
     let mut cfg = rich_config();
     cfg.stamp_detail_layout = Some("minimal".to_string());
+    let minimal_defaults = crate::native_pdf::stamp_style::config_field_visibility_defaults(&cfg);
+    assert_eq!(minimal_defaults.get("description"), Some(&false));
+    assert_eq!(minimal_defaults.get("color"), Some(&false));
     let mut stamp = rich_stamp();
 
     let base = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
