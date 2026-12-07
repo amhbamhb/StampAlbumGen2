@@ -140,11 +140,11 @@ pub fn suggest_for_unsupported_command(cmd_name: &str) -> String {
     } else if upper.starts_with("ROW_START_") {
         "Supported row commands are ROW_START_ES, ROW_START_FS, and ROW_START_JS. Change this row command to one of those modes."
             .to_string()
-    } else if upper.starts_with("PAGE_TEXT") {
-        "Supported page text commands are PAGE_TEXT, PAGE_TEXT_CENTRE, PAGE_TEXT_RIGHT, and PAGE_TEXT_PARAGRAPH_START / PAGE_TEXT_PARAGRAPH_END."
+    } else if upper.starts_with("PAGE_TEXT") || upper.starts_with("NATIVE_TEXT_BLOCK") {
+        "Supported page text commands are PAGE_TEXT, PAGE_TEXT_CENTRE, PAGE_TEXT_RIGHT, PAGE_TEXT_PARAGRAPH_START / PAGE_TEXT_PARAGRAPH_END, and NATIVE_TEXT_BLOCK_START / NATIVE_TEXT_BLOCK_END."
             .to_string()
     } else if upper.starts_with("COLOR_") || upper.starts_with("COLOUR_") {
-        "Supported color commands include COLOR_ALBUM_BORDER, COLOR_ALBUM_TITLE, COLOR_ALBUM_HEADER, COLOR_ALBUM_FOOTER, COLOR_STAMP_BORDER, COLOR_STAMP_TEXT, COLOR_STAMP_HEADING, and COLOR_STAMP_BACKGROUND (both COLOR_ and COLOUR_ spellings work)."
+        "Supported color commands include COLOR_ALBUM_BORDER, COLOR_ALBUM_TITLE, COLOR_ALBUM_HEADER, COLOR_ALBUM_FOOTER, COLOR_PAGE_TEXT, COLOR_STAMP_BORDER, COLOR_STAMP_TEXT, COLOR_STAMP_HEADING, and COLOR_STAMP_BACKGROUND (both COLOR_ and COLOUR_ spellings work)."
             .to_string()
     } else if upper.contains("BORDER") {
         "Check ALBUM_PAGES_BORDER, STAMP_BORDER_STYLE, STAMP_INNER_BORDER, or [native_pdf.border_colours] / [native_pdf.stamp_border] in Config Editor."
@@ -196,6 +196,9 @@ pub fn suggest_for_validation_error(err: &str) -> ConversionIssue {
         || lower.contains("no text width")
     {
         "A stamp row, text block, or image is larger than the printable page area. Reduce stamp/font size, increase page width/height, or reduce page margins in Config Editor."
+            .to_string()
+    } else if lower.contains("native_text_block") {
+        "Make sure every NATIVE_TEXT_BLOCK_START has a matching NATIVE_TEXT_BLOCK_END on its own line and all key=value options are valid."
             .to_string()
     } else if lower.contains("page_text_paragraph") {
         "Make sure every PAGE_TEXT_PARAGRAPH_START has a matching PAGE_TEXT_PARAGRAPH_END on its own line."
@@ -338,18 +341,19 @@ fn is_auto_page_banner_line(raw: &str) -> bool {
 fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
     let mut page_starts: Vec<usize> = Vec::new();
     let mut page_has_override: Vec<bool> = Vec::new();
-    let mut in_paragraph = false;
+    let mut in_block_end: Option<&'static str> = None;
     let mut rotation_deg = 0.0_f64;
     let mut auto_expand = false;
     let mut saved_stack: Vec<(f64, bool)> = Vec::new();
     for (idx, line) in lines.iter().enumerate() {
-        let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
-        if in_paragraph {
-            if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
-                in_paragraph = false;
+        if let Some(end_marker) = in_block_end {
+            let raw_trim = line.trim().trim_end_matches(';').trim();
+            if raw_trim.eq_ignore_ascii_case(end_marker) {
+                in_block_end = None;
             }
             continue;
         }
+        let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
         if trimmed.is_empty() {
             continue;
         }
@@ -360,7 +364,11 @@ fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
             .trim()
             .to_ascii_uppercase();
         if cmd == "PAGE_TEXT_PARAGRAPH_START" {
-            in_paragraph = true;
+            in_block_end = Some("PAGE_TEXT_PARAGRAPH_END");
+            continue;
+        }
+        if cmd == "NATIVE_TEXT_BLOCK_START" {
+            in_block_end = Some("NATIVE_TEXT_BLOCK_END");
             continue;
         }
         if is_page_start_statement(line) {
@@ -421,19 +429,20 @@ fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
         }
         let end_idx = page_starts.get(p_idx + 1).copied().unwrap_or(lines.len());
         let mut idx = start_idx;
-        let mut in_para = false;
+        let mut in_block_end: Option<&'static str> = None;
         while idx < end_idx {
-            let trimmed = strip_comment(&lines[idx])
-                .trim()
-                .trim_end_matches(';')
-                .trim();
-            if in_para {
-                if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
-                    in_para = false;
+            if let Some(end_marker) = in_block_end {
+                let raw_trim = lines[idx].trim().trim_end_matches(';').trim();
+                if raw_trim.eq_ignore_ascii_case(end_marker) {
+                    in_block_end = None;
                 }
                 idx += 1;
                 continue;
             }
+            let trimmed = strip_comment(&lines[idx])
+                .trim()
+                .trim_end_matches(';')
+                .trim();
             let cmd = trimmed
                 .split('(')
                 .next()
@@ -441,7 +450,12 @@ fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
                 .trim()
                 .to_ascii_uppercase();
             if cmd == "PAGE_TEXT_PARAGRAPH_START" {
-                in_para = true;
+                in_block_end = Some("PAGE_TEXT_PARAGRAPH_END");
+                idx += 1;
+                continue;
+            }
+            if cmd == "NATIVE_TEXT_BLOCK_START" {
+                in_block_end = Some("NATIVE_TEXT_BLOCK_END");
                 idx += 1;
                 continue;
             }
@@ -479,15 +493,16 @@ fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
 /// and emit fresh, uniform `####` + `### Page N - <Series> ###` banners for every page.
 fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
     let mut page_starts: Vec<usize> = Vec::new();
-    let mut in_paragraph = false;
+    let mut in_block_end: Option<&'static str> = None;
     for (idx, line) in lines.iter().enumerate() {
-        let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
-        if in_paragraph {
-            if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
-                in_paragraph = false;
+        if let Some(end_marker) = in_block_end {
+            let raw_trim = line.trim().trim_end_matches(';').trim();
+            if raw_trim.eq_ignore_ascii_case(end_marker) {
+                in_block_end = None;
             }
             continue;
         }
+        let trimmed = strip_comment(line).trim().trim_end_matches(';').trim();
         let cmd = trimmed
             .split('(')
             .next()
@@ -495,7 +510,11 @@ fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
             .trim()
             .to_ascii_uppercase();
         if cmd == "PAGE_TEXT_PARAGRAPH_START" {
-            in_paragraph = true;
+            in_block_end = Some("PAGE_TEXT_PARAGRAPH_END");
+            continue;
+        }
+        if cmd == "NATIVE_TEXT_BLOCK_START" {
+            in_block_end = Some("NATIVE_TEXT_BLOCK_END");
             continue;
         }
         if is_page_start_statement(line) {
@@ -626,7 +645,7 @@ pub fn convert_txt_to_stampalbum(
     let mut lines = Vec::new();
     let mut changes = Vec::new();
     let mut issues = Vec::new();
-    let mut in_paragraph = false;
+    let mut in_block_end: Option<&'static str> = None;
     let raw_lines: Vec<&str> = source.lines().collect();
     let is_hash_banner_rule = |raw: &str| {
         let t = raw.trim();
@@ -902,16 +921,17 @@ pub fn convert_txt_to_stampalbum(
     }
 
     for (index, &raw) in raw_lines.iter().enumerate() {
-        let trimmed_upper = strip_comment(raw).trim().trim_end_matches(';').trim();
-        if in_paragraph {
+        if let Some(end_marker) = in_block_end {
             flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
             lines.push(raw.trim_end().to_string());
-            if trimmed_upper.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
-                in_paragraph = false;
+            let raw_trim = raw.trim().trim_end_matches(';').trim();
+            if raw_trim.eq_ignore_ascii_case(end_marker) {
+                in_block_end = None;
                 supported_commands += 1;
             }
             continue;
         }
+        let trimmed_upper = strip_comment(raw).trim().trim_end_matches(';').trim();
         if trimmed_upper.is_empty() {
             let trimmed_raw = raw.trim();
             if let Some(dims_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_PHYSICAL_DIMS_MARKER) {
@@ -968,7 +988,14 @@ pub fn convert_txt_to_stampalbum(
             .to_ascii_uppercase();
         if cmd_name == "PAGE_TEXT_PARAGRAPH_START" {
             pending_physical_dims = None;
-            in_paragraph = true;
+            in_block_end = Some("PAGE_TEXT_PARAGRAPH_END");
+            supported_commands += 1;
+            lines.push(raw.trim_end().to_string());
+            continue;
+        }
+        if cmd_name == "NATIVE_TEXT_BLOCK_START" {
+            pending_physical_dims = None;
+            in_block_end = Some("NATIVE_TEXT_BLOCK_END");
             supported_commands += 1;
             lines.push(raw.trim_end().to_string());
             continue;
@@ -1095,18 +1122,30 @@ pub fn convert_txt_to_stampalbum(
 pub fn commented_test_source(source: &str) -> Result<(String, Vec<UnsupportedCommand>)> {
     let mut unsupported = Vec::new();
     let mut lines = Vec::new();
-    let mut in_paragraph = false;
+    let mut in_block_end: Option<&'static str> = None;
     for (index, raw) in source.lines().enumerate() {
-        let line = strip_comment(raw).trim().trim_end_matches(';').trim();
-        if in_paragraph {
+        if let Some(end_marker) = in_block_end {
             lines.push(raw.trim_end().to_string());
-            if line.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
-                in_paragraph = false;
+            let raw_trim = raw.trim().trim_end_matches(';').trim();
+            if raw_trim.eq_ignore_ascii_case(end_marker) {
+                in_block_end = None;
             }
             continue;
         }
-        if line.is_empty() {
+        let line = strip_comment(raw).trim().trim_end_matches(';').trim();
+        if line.is_empty() || line.eq_ignore_ascii_case("STAMPALBUM 1") {
             lines.push(raw.to_string());
+            continue;
+        }
+        let head = line
+            .split('(')
+            .next()
+            .unwrap_or(line)
+            .trim()
+            .to_ascii_uppercase();
+        if head == "NATIVE_TEXT_BLOCK_START" {
+            in_block_end = Some("NATIVE_TEXT_BLOCK_END");
+            lines.push(raw.trim_end().to_string());
             continue;
         }
         let command = command(line, index + 1)?;
@@ -1114,7 +1153,7 @@ pub fn commented_test_source(source: &str) -> Result<(String, Vec<UnsupportedCom
             .name
             .eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_START")
         {
-            in_paragraph = true;
+            in_block_end = Some("PAGE_TEXT_PARAGRAPH_END");
             lines.push(raw.trim_end().to_string());
             continue;
         }
@@ -1188,6 +1227,8 @@ fn supported(name: &str) -> bool {
             | "COLOUR_ALBUM_TITLE"
             | "COLOR_STAMP_BORDER"
             | "COLOUR_STAMP_BORDER"
+            | "COLOR_PAGE_TEXT"
+            | "COLOUR_PAGE_TEXT"
             | "COLOR_STAMP_TEXT"
             | "COLOUR_STAMP_TEXT"
             | "COLOR_STAMP_HEADING"
@@ -1233,6 +1274,8 @@ fn supported(name: &str) -> bool {
             | "PAGE_TEXT_RIGHT"
             | "PAGE_TEXT_PARAGRAPH_START"
             | "PAGE_TEXT_PARAGRAPH_END"
+            | "NATIVE_TEXT_BLOCK_START"
+            | "NATIVE_TEXT_BLOCK_END"
             | "ROW_START_ES"
             | "ROW_START_FS"
             | "ROW_START_JS"
@@ -1310,6 +1353,17 @@ fn expand_group_line(template: &str, args: &[Argument]) -> Result<String> {
     Ok(expanded)
 }
 
+fn extract_raw_header_options(line: &str, line_number: usize) -> Result<String> {
+    let Some(open) = line.find('(') else {
+        return Ok(String::new());
+    };
+    let rest = line[open + 1..].trim();
+    let inner = rest.strip_suffix(')').ok_or_else(|| {
+        format!("Line {line_number}: NATIVE_TEXT_BLOCK_START options must end with `)`")
+    })?;
+    Ok(inner.trim().to_string())
+}
+
 fn input_commands(source: &str) -> Result<Vec<Command>> {
     let mut commands = Vec::new();
     let mut group: Option<Vec<(usize, String)>> = None;
@@ -1317,8 +1371,41 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
     let mut page_seen = false;
     let mut first_statement_seen = false;
     let mut open_paragraph: Option<(Command, Vec<String>)> = None;
+    let mut open_text_block: Option<(usize, String, Vec<String>)> = None;
     for (index, raw) in source.lines().enumerate() {
         let line_number = index + 1;
+        if let Some((start_line, raw_options, mut body_lines)) = open_text_block.take() {
+            let raw_trimmed = raw.trim().trim_end_matches(';').trim();
+            if raw_trimmed.eq_ignore_ascii_case("NATIVE_TEXT_BLOCK_END") {
+                commands.push(Command {
+                    name: "NATIVE_TEXT_BLOCK_START".to_string(),
+                    args: vec![
+                        Argument {
+                            value: raw_options,
+                            quoted: false,
+                        },
+                        Argument {
+                            value: body_lines.join("\n"),
+                            quoted: true,
+                        },
+                    ],
+                    line: start_line,
+                    invocation_line: None,
+                });
+            } else {
+                let line_clean = raw.trim_end();
+                if let Some(rest) = line_clean
+                    .trim_start()
+                    .strip_prefix("\\NATIVE_TEXT_BLOCK_END")
+                {
+                    body_lines.push(format!("NATIVE_TEXT_BLOCK_END{rest}"));
+                } else {
+                    body_lines.push(line_clean.to_string());
+                }
+                open_text_block = Some((start_line, raw_options, body_lines));
+            }
+            continue;
+        }
         if let Some((mut para_cmd, mut body_lines)) = open_paragraph.take() {
             let trimmed = strip_comment(raw).trim().trim_end_matches(';').trim();
             if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
@@ -1384,6 +1471,16 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
         if name == "PAGE_TEXT_PARAGRAPH_END" {
             return Err(format!(
                 "Line {line_number}: PAGE_TEXT_PARAGRAPH_END without matching PAGE_TEXT_PARAGRAPH_START"
+            ));
+        }
+        if name == "NATIVE_TEXT_BLOCK_START" {
+            let raw_options = extract_raw_header_options(line, line_number)?;
+            open_text_block = Some((line_number, raw_options, Vec::new()));
+            continue;
+        }
+        if name == "NATIVE_TEXT_BLOCK_END" {
+            return Err(format!(
+                "Line {line_number}: NATIVE_TEXT_BLOCK_END without matching NATIVE_TEXT_BLOCK_START"
             ));
         }
         match name {
@@ -1484,6 +1581,11 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
                 }
             }
         }
+    }
+    if let Some((start_line, _, _)) = open_text_block {
+        return Err(format!(
+            "Line {start_line}: Unclosed NATIVE_TEXT_BLOCK_START: expected NATIVE_TEXT_BLOCK_END"
+        ));
     }
     if let Some((para_cmd, _)) = open_paragraph {
         return Err(format!(
@@ -2648,44 +2750,57 @@ pub fn render(source: &str, assets: &Path, output: &Path) -> Result<usize> {
     render_with_config(source, assets, output, None)
 }
 
-fn sanitize_for_winansi(text: &str) -> String {
-    use oxidize_pdf::text::TextEncoding;
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        if ch == '\n' || ch == '\r' {
-            out.push('\n');
-            continue;
-        }
-        if ch.is_control() {
-            out.push(' ');
-            continue;
-        }
-        let s = ch.to_string();
-        if TextEncoding::WinAnsiEncoding.encode_strict(&s).is_ok() {
-            out.push(ch);
-        } else {
-            let replacement = match ch {
-                '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2212}' => "-",
-                '\u{00A0}' | '\u{2009}' | '\u{202F}' => " ",
-                '\u{2032}' => "'",
-                '\u{2033}' => "\"",
-                '\u{00D7}' => "x",
-                _ => "?",
-            };
-            out.push_str(replacement);
-        }
-    }
-    out
-}
-
 fn measure_paragraph_text(font: &str, size_pt: f64, text: &str) -> Result<MeasuredText> {
     match MeasuredText::new(font, size_pt, text) {
         Ok(m) => Ok(m),
         Err(_) => {
-            let cleaned = sanitize_for_winansi(text);
+            let cleaned = super::text_block::sanitize_for_winansi_text(text);
             MeasuredText::new(font, size_pt, &cleaned)
         }
     }
+}
+
+fn apply_text_block_layout(
+    pages: &mut Vec<ImportedPdfPage>,
+    top: &mut f64,
+    page_settings: &PageSettings,
+    total: usize,
+    generation_date: Option<chrono::NaiveDate>,
+    layout: super::text_block::TextBlockLayout,
+) -> Result<()> {
+    if layout.slices.is_empty() {
+        return Ok(());
+    }
+    for (slice_idx, slice) in layout.slices.into_iter().enumerate() {
+        if slice_idx > 0 || layout.starts_on_new_page {
+            let new_page_num = pages.len() + 1;
+            let resolved = page_settings.resolve_with_context(
+                new_page_num,
+                total.max(new_page_num),
+                generation_date,
+            )?;
+            pages.push(ImportedPdfPage {
+                settings: page_settings.clone(),
+                layout: resolved,
+                images: Vec::new(),
+                text: Vec::new(),
+                frames: Vec::new(),
+                backgrounds: Vec::new(),
+                inner_borders: Vec::new(),
+                rules: Vec::new(),
+                had_native_flow_override: false,
+            });
+        }
+        let page = pages
+            .last_mut()
+            .ok_or("Text block layout requires an active page")?;
+        page.backgrounds.extend(slice.backgrounds);
+        page.text.extend(slice.text);
+        page.frames.extend(slice.frames);
+        page.rules.extend(slice.rules);
+    }
+    *top = layout.final_cursor_y_mm;
+    Ok(())
 }
 
 fn is_builtin_font_token(token: &str) -> bool {
@@ -3143,6 +3258,7 @@ fn build_pages_with_config(
     let mut background = None;
     let mut stamp_colour = NamedColour::parse("black")?;
     let mut text_colour = stamp_colour;
+    let mut page_text_colour = stamp_colour;
     let mut heading_colour = stamp_colour;
     let mut saved_stamp_settings = None;
     let mut inner_dimensions = (0.0, 0.0);
@@ -3277,6 +3393,8 @@ fn build_pages_with_config(
                 | "COLOUR_STAMP_BORDER"
                 | "COLOR_STAMP_TEXT"
                 | "COLOUR_STAMP_TEXT"
+                | "COLOR_PAGE_TEXT"
+                | "COLOUR_PAGE_TEXT"
                 | "COLOR_STAMP_HEADING"
                 | "COLOUR_STAMP_HEADING" => {
                     count(c, 1, 1)?;
@@ -3284,6 +3402,7 @@ fn build_pages_with_config(
                     match c.name.to_uppercase().as_str() {
                         "COLOR_STAMP_BORDER" | "COLOUR_STAMP_BORDER" => stamp_colour = colour,
                         "COLOR_STAMP_TEXT" | "COLOUR_STAMP_TEXT" => text_colour = colour,
+                        "COLOR_PAGE_TEXT" | "COLOUR_PAGE_TEXT" => page_text_colour = colour,
                         _ => heading_colour = colour,
                     }
                 }
@@ -4055,6 +4174,45 @@ fn build_pages_with_config(
                         return Err("PAGE_RULE_H exceeds content bounds".into());
                     }
                 }
+                "NATIVE_TEXT_BLOCK_START" => {
+                    if c.args.len() != 2 {
+                        return Err("NATIVE_TEXT_BLOCK_START requires options and body".into());
+                    }
+                    if pages.is_empty() {
+                        return Err("NATIVE_TEXT_BLOCK_START requires PAGE_START".into());
+                    }
+                    flush_onto_pages(
+                        &mut row,
+                        &mut pages,
+                        &mut top,
+                        &page_settings,
+                        total,
+                        generation_date,
+                    )?;
+                    let content_bounds = pages
+                        .last()
+                        .ok_or("NATIVE_TEXT_BLOCK_START requires PAGE_START")?
+                        .layout
+                        .content_bounds;
+                    let style = super::text_block::parse_header_options(
+                        &c.args[0].value,
+                        page_text_colour,
+                    )?;
+                    let layout = super::text_block::layout_text_block(
+                        &style,
+                        &c.args[1].value,
+                        content_bounds,
+                        top,
+                    )?;
+                    apply_text_block_layout(
+                        &mut pages,
+                        &mut top,
+                        &page_settings,
+                        total,
+                        generation_date,
+                        layout,
+                    )?;
+                }
                 "PAGE_TEXT_PARAGRAPH_START" => {
                     // Last argument is the collected paragraph body attached by input_commands().
                     if c.args.len() < 3 {
@@ -4073,69 +4231,70 @@ fn build_pages_with_config(
                         total,
                         generation_date,
                     )?;
-                    let page = pages
-                        .last_mut()
-                        .ok_or("PAGE_TEXT_PARAGRAPH_START requires PAGE_START")?;
+                    let content_bounds = pages
+                        .last()
+                        .ok_or("PAGE_TEXT_PARAGRAPH_START requires PAGE_START")?
+                        .layout
+                        .content_bounds;
                     let body = c.args.last().map(|a| a.value.as_str()).unwrap_or("");
                     let header_len = c.args.len() - 1;
                     let font = &c.args[0].value;
                     let size_pt = n(c, 1)?;
+                    let parse_para_align = |raw: &str| match raw.to_ascii_uppercase().as_str() {
+                        "CENTRE" | "CENTER" => super::text_block::TextBlockAlign::Center,
+                        "RIGHT" => super::text_block::TextBlockAlign::Right,
+                        "JUSTIFIED" | "JUSTIFY" => super::text_block::TextBlockAlign::Justified,
+                        _ => super::text_block::TextBlockAlign::Left,
+                    };
                     let (align, left_pad, vspace, right_pad) = if header_len == 2 {
-                        (0usize, 0.0, 2.0, 0.0)
+                        (super::text_block::TextBlockAlign::Left, 0.0, 2.0, 0.0)
                     } else if n(c, 2).is_ok() {
                         // Official AlbumEasy order: (font size vspace [align [left_pad [right_pad]]])
                         let vs = n(c, 2)?;
                         let al = if header_len > 3 {
-                            match c.args[3].value.to_ascii_uppercase().as_str() {
-                                "CENTRE" | "CENTER" => 1,
-                                "RIGHT" => 2,
-                                _ => 0,
-                            }
+                            parse_para_align(&c.args[3].value)
                         } else {
-                            0
+                            super::text_block::TextBlockAlign::Left
                         };
                         let lp = if header_len > 4 { n(c, 4)? } else { 0.0 };
                         let rp = if header_len > 5 { n(c, 5)? } else { lp };
                         (al, lp, vs, rp)
                     } else {
                         // Generator/Wikipedia order: (font size ALIGN [left_pad [vspace [right_pad]]])
-                        let al = match c.args[2].value.to_ascii_uppercase().as_str() {
-                            "CENTRE" | "CENTER" => 1,
-                            "RIGHT" => 2,
-                            _ => 0,
-                        };
+                        let al = parse_para_align(&c.args[2].value);
                         let lp = if header_len > 3 { n(c, 3)? } else { 0.0 };
                         let vs = if header_len > 4 { n(c, 4)? } else { 2.0 };
                         let rp = if header_len > 5 { n(c, 5)? } else { lp };
                         (al, lp, vs, rp)
                     };
                     if !body.trim().is_empty() {
-                        let content_w =
-                            page.layout.content_bounds.right - page.layout.content_bounds.left;
+                        let content_w = content_bounds.right - content_bounds.left;
                         let para_w = content_w - left_pad - right_pad;
                         if para_w <= 2.0 {
                             return Err(
                                 "PAGE_TEXT_PARAGRAPH_START padding leaves no text width".into()
                             );
                         }
-                        let raw_measured = measure_paragraph_text(font, size_pt, body)?;
-                        let wrapped = raw_measured.wrapped_to_width(para_w)?;
-                        let block = positioned(
-                            wrapped,
-                            page.layout.content_bounds.left + left_pad,
-                            top,
-                            para_w,
+                        let layout = super::text_block::layout_legacy_paragraph(
+                            font,
+                            size_pt,
                             align,
-                            text_colour,
-                        );
-                        top = block.bounds.bottom - vspace;
-                        page.text.push(block);
-                        if !top.is_finite()
-                            || top < page.layout.content_bounds.bottom
-                            || top > page.layout.content_bounds.top
-                        {
-                            return Err("PAGE_TEXT_PARAGRAPH_START exceeds content bounds".into());
-                        }
+                            page_text_colour,
+                            left_pad,
+                            right_pad,
+                            vspace,
+                            body,
+                            content_bounds,
+                            top,
+                        )?;
+                        apply_text_block_layout(
+                            &mut pages,
+                            &mut top,
+                            &page_settings,
+                            total,
+                            generation_date,
+                            layout,
+                        )?;
                     }
                 }
                 "PAGE_VSPACE" | "PAGE_TEXT" | "PAGE_TEXT_CENTRE" | "PAGE_TEXT_RIGHT" => {
@@ -4191,7 +4350,7 @@ fn build_pages_with_config(
                                 top,
                                 width,
                                 align,
-                                text_colour,
+                                page_text_colour,
                             );
                             let at_page_top = top >= page.layout.content_bounds.top - 1.0;
                             page.had_native_flow_override
@@ -4234,7 +4393,7 @@ fn build_pages_with_config(
                             top,
                             width,
                             align,
-                            text_colour,
+                            page_text_colour,
                         );
                         top = block.bounds.bottom - vspace;
                         page.text.push(block);

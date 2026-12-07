@@ -1,0 +1,37 @@
+STAMPALBUM 1
+# Variation 3: Two-Column Balanced Postal History with Spanned H1 Title & Vertical Rule (US Letter)
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (6.0 6.0)
+NATIVE_PAGE_BORDER (0.8 0.2 0.0 1.2)
+NATIVE_BORDER_COLOR (#1E4A7A)
+ALBUM_PAGES_TITLE (TB 14 "TWO-COLUMN BALANCED POSTAL HISTORY" 4)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+NATIVE_PAGE_START
+NATIVE_TEXT_BLOCK_START (font=TN size=10.5 align=JUSTIFIED pad_l=2.0 pad_r=2.0 vspace=6.0 columns=2 column_gap=7.0 column_flow=balanced column_rule=0.15 column_rule_color=lightgrey title_span=true)
+# Postal History of Helvetia (1843–1862)
+
+Before the establishment of the Swiss federal postal administration in 1849, postal communication across Switzerland was managed independently by individual cantons. Three cantons — **Zürich**, **Geneva**, and **Basel** — issued adhesive postage stamps during this pioneering era, making Switzerland one of the earliest nations in the world to adopt prepaid postage.
+
+## Federal Unification (1849–1850)
+
+Following adoption of the 1848 Federal Constitution, all cantonal postal monopolies were merged into a single national service. To meet urgent demand while definitive plates were prepared, the administration issued the *Orts-Post*, *Poste Locale*, and *Rayon* lithographs printed by Carl Durheim in Bern.
+
+- **Rayon I (5 Rappen)**: Local and short-distance domestic letters.
+- **Rayon II (10 Rappen)**: Standard inland letter rate across cantons.
+- **Rayon III (15 Rappen)**: Longer-distance domestic and frontier mail.
+
+## The Sitting Helvetia Imperforates
+
+In 1854, Switzerland introduced its first unified definitive design — the embossed *Strubel* (Sitting Helvetia) printed on silk-thread paper. Variations in thread colour (`green`, `red`, `blue`, `black`) distinguished each denomination and print batch, offering rich study material for classic album pages.
+
+> Collector note: Balanced column flow automatically equalises the left and right column heights so space below the article remains clean for a featured stamp row.
+NATIVE_TEXT_BLOCK_END
+
+PAGE_RULE_H (0.25 4.0 4.0)
+ROW_ALIGN_MIDDLE
+ROW_START_ES (HN 7 0.2)
+STAMP_ADD (28.0 34.0 "5 Rp" "Rayon I" "1850" "Blue")
+STAMP_ADD (28.0 34.0 "10 Rp" "Rayon II" "1850" "Yellow")
+STAMP_ADD (28.0 34.0 "15 Rp" "Rayon III" "1852" "Rose")

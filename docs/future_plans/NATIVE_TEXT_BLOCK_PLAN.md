@@ -1,6 +1,6 @@
 # Planning Document: Native PDF Rich Text Blocks, Columns & Review UI Authoring
 
-**Status:** Planned (Design Approved — Ready for Issue Creation & Phased Implementation)  
+**Status:** In Progress — Phase 1A Implemented (#191); Phases 1B–4 Planned  
 **Target Version:** Post-v1.16.3 (`STAMPALBUM 1` extension)  
 **Related Trackers:** [`ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md`](../guides/ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md), [`NATIVE_PDF_COMMAND_CHECKLIST.md`](../guides/NATIVE_PDF_COMMAND_CHECKLIST.md)
 
@@ -288,7 +288,7 @@ Two-pane modal matching the tabbed **Edit Stamp** and **Stamp Style** dialogs:
 
 Each phase uses its own GitHub issue and `feature/issue-<num>-<short-name>` branch (`AGENTS.md §4`):
 
-### Phase 1A: Native PDF Unified Text Block Engine (`NATIVE_TEXT_BLOCK_START/END`)
+### Phase 1A: Native PDF Unified Text Block Engine (`NATIVE_TEXT_BLOCK_START/END`) — **IMPLEMENTED (#191)**
 
 - Add `src/native_pdf/text_block.rs` + `src/native_pdf/text_block_tests.rs`:
   - Practical Markdown parser (headings, bold/italic/bold-italic/code spans, lists, blockquotes, horizontal rules, `:::column` splits).

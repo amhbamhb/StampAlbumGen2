@@ -19,6 +19,7 @@ pub mod stamp_rows;
 pub mod stamp_style;
 pub mod stamp_text;
 pub mod text;
+pub mod text_block;
 pub mod units;
 
 pub type Result<T> = std::result::Result<T, String>;

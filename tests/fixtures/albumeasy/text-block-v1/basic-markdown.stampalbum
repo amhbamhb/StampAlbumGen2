@@ -1,0 +1,32 @@
+STAMPALBUM 1
+# Variation 1: Basic Practical Markdown Formatting (US Letter)
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (6.0 6.0)
+NATIVE_PAGE_BORDER (0.8 0.2 0.0 1.2)
+NATIVE_BORDER_COLOR (#1E4A7A)
+ALBUM_PAGES_TITLE (TB 14 "NATIVE TEXT BLOCK - BASIC MARKDOWN" 4)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+NATIVE_PAGE_START
+NATIVE_TEXT_BLOCK_START (font=TN size=11 align=LEFT pad_l=4.0 pad_r=4.0 vspace=5.0)
+# Postal History of Switzerland
+
+Before 1849, each Swiss canton operated its own postal system. The earliest cantonal issues — **Zürich 4 & 6 Rappen** (1843), *Double Geneva* (1843), and the ***Basel Dove*** (1845) — remain among the world's most celebrated philatelic classics, catalogued with archival marks such as `Zumstein #1` and escaped literals like \*imperforate\*.
+
+---
+
+## Key Philatelic Milestones
+
+- **1843**: First cantonal stamps issued in Zürich and Genève.
+- **1849**: Federal postal administration established (`Post- und Telegraphenverwaltung`).
+- **1850**: First federal series (*Orts-Post*, *Poste Locale*, and *Rayon I & II*).
+
+### Collecting Checklist
+
+1. Examine paper thickness and early silk-thread security fibres.
+2. Verify framed vs. unframed federal cross types on Rayon issues.
+3. Record cancel clarity (federal grid vs. cantonal rosette).
+
+> Collector note: Early *Rayon* issues exist both with and without framed crosses; crisp **Zürich** or **Genève** cancellations command significant philatelic interest.
+NATIVE_TEXT_BLOCK_END
