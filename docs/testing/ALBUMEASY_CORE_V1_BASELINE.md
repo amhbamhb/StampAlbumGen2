@@ -80,13 +80,13 @@ include their own frozen non-sensitive config.
 ## Exact renderer and inspection commands executed
 
 Linux render working directory:
-`/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/albumeasy-core-v1-run`
+`<session-temp>/albumeasy-core-v1-run`
 
 The source was copied there from the fixture directory. Start/end:
 **2026-11-03 08:59:22 -06:00**; exit **0**, success.
 
 ```bash
-QT_QPA_PLATFORM=offscreen timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt >renderer.stdout.log 2>renderer.stderr.log
+QT_QPA_PLATFORM=offscreen timeout 60s <albumeasy-cli> -c album.txt >renderer.stdout.log 2>renderer.stderr.log
 pdfinfo album.pdf
 pdftotext -layout album.pdf extracted.txt
 mutool draw -q -F trace -o trace.xml album.pdf
@@ -97,7 +97,7 @@ pdftoppm -r 144 -png -singlefile -f 2 -l 2 album.pdf page-2 >>raster.stdout.log 
 A second copy of the input was rendered in the `repeat` subdirectory:
 
 ```bash
-QT_QPA_PLATFORM=offscreen timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt >renderer.stdout.log 2>renderer.stderr.log
+QT_QPA_PLATFORM=offscreen timeout 60s <albumeasy-cli> -c album.txt >renderer.stdout.log 2>renderer.stderr.log
 mutool draw -q -F trace -o trace.xml album.pdf
 ```
 
@@ -209,21 +209,21 @@ tests, measured reference and two fresh candidate comparisons passed.
 |---|---|---|
 | `cargo test --test albumeasy_baseline --test external_album_backend -- --nocapture` | 0 | Baseline 3 / 0 / 2; imported-album regression 23 / 0 / 3 |
 | `cargo test --test albumeasy_baseline reference_geometry_text_and_negative_controls -- --ignored --nocapture` | 0 | 1 / 0 / 0 |
-| Each `QT_QPA_PLATFORM=offscreen timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt` | 0 | Fresh renders in `first` and `repeat` both succeeded |
+| Each `QT_QPA_PLATFORM=offscreen timeout 60s <albumeasy-cli> -c album.txt` | 0 | Fresh renders in `first` and `repeat` both succeeded |
 | Each candidate command below | 0 | 1 / 0 / 0, twice; full page traces match the reference |
 | Final combined checker command below | 0 | 5 / 0 / 0; includes both external-tool tests |
 | `cargo clippy --test albumeasy_baseline` | 0 | No checker warnings; existing application warnings unchanged |
 | `rustfmt --edition 2021 --check tests/albumeasy_baseline.rs` and `git diff --check` | 0 | Formatting/whitespace passed |
 
 Isolated run root:
-`/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG`
+`<session-temp>/t003-core-verification-6RHMrG`
 
 Exact candidate commands (run from the repository):
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline candidate_matches_reference_strictly -- --ignored --nocapture
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/repeat/album.pdf cargo test --test albumeasy_baseline candidate_matches_reference_strictly -- --ignored --nocapture
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline candidate_matches_reference_strictly -- --ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/repeat/album.pdf cargo test --test albumeasy_baseline candidate_matches_reference_strictly -- --ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
 ```
 
 Filesystem impact: created only isolated `first`/`repeat` directories, each with
@@ -270,7 +270,7 @@ report **4 passed / 0 failed / 2 ignored**; the explicit complete run reports
 Exact complete verification command (exit 0):
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
 ```
 
 Start/end: frozen reference and existing fresh AlbumEasy candidate both pass

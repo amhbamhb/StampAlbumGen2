@@ -34,7 +34,7 @@ In [`docs/manual/src/sections/02_setup_and_config.typ`](src/sections/02_setup_an
 ## 2. Cross-Platform & Style Guidelines
 
 1. **Platform-Neutral Descriptions:**
-   - Avoid host-specific bang paths (e.g. `/media/ray/...`).
+   - Avoid host-specific bang paths (e.g. `/media/<user>/...`).
    - Use neutral, user-friendly examples that work across Windows, Linux, and macOS:
      - `Documents/StampAlbumGen2/Albums` (Linux/macOS)
      - `Documents\StampAlbumGen2\Albums` (Windows)

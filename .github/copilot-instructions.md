@@ -101,7 +101,7 @@ For Colnect inbox tests, include a country-by-country table with:
 
 When creating temporary or one-off helper scripts, always save them under:
 
-- `/media/ray/320G-2020-06-Program/Rust/Various Scripts/`
+- `<local-scripts-dir>/`
 
 Requirements:
 
@@ -112,7 +112,7 @@ Requirements:
 
 The project now includes a baseline logic diagram at:
 
-- `/media/ray/program/Rust/StampAlbumGen2/refactor-plans/diagrams/app-logic-before.drawio`
+- `<repo-root>/refactor-plans/diagrams/app-logic-before.drawio`
 
 Requirements:
 

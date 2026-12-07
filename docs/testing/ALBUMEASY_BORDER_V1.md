@@ -72,11 +72,11 @@ content occupancy. The two quantities are deliberately separate.
 
 Reference run: each `name` in the table was copied as `album.txt` into its own
 fresh directory under
-`/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-border/NAME/`.
+`<session-temp>/native-border/NAME/`.
 The same commands were repeated in each case's `repeat/` directory:
 
 ```bash
-QT_QPA_PLATFORM=offscreen timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt >stdout.log 2>stderr.log
+QT_QPA_PLATFORM=offscreen timeout 60s <albumeasy-cli> -c album.txt >stdout.log 2>stderr.log
 mutool draw -F trace -o trace.xml album.pdf
 ```
 
@@ -96,12 +96,12 @@ Native tests first failed to compile because the new border module/state API did
 not yet exist (`E0432`, `E0599`, `E0061`). After implementation:
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test native_pdf_page_border --test native_pdf_page_settings --test albumeasy_baseline -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test native_pdf_page_border --test native_pdf_page_settings --test albumeasy_baseline -- --include-ignored --nocapture
 cargo test --test external_album_backend -- --nocapture
 cargo clippy --test native_pdf_page_border --test native_pdf_page_settings --example native_pdf_page_settings
 cargo check --lib --example native_pdf_page_settings --target x86_64-pc-windows-gnu --no-default-features
-cargo run --example native_pdf_page_settings -- /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-border/native-border-proof.pdf
-mutool draw -F trace -o /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-border/native-border-proof.trace.xml /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-border/native-border-proof.pdf
+cargo run --example native_pdf_page_settings -- <session-temp>/native-border/native-border-proof.pdf
+mutool draw -F trace -o <session-temp>/native-border/native-border-proof.trace.xml <session-temp>/native-border/native-border-proof.pdf
 ```
 
 - Border tests: **4 passed**; existing native settings: **6 passed**; core:
@@ -126,7 +126,7 @@ mutool draw -F trace -o /home/ray/.copilot/session-state/80e32404-199a-4106-9649
 The first wider command accidentally enabled all opt-in external-album tests:
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline --test external_album_backend -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline --test external_album_backend -- --include-ignored --nocapture
 ```
 
 Core: 6 passed. External: 25 passed, 1 failed. Initial exact error:
@@ -138,7 +138,7 @@ Set ALBUMEASY_TEST_CLI to the real AlbumEasy executable or launcher: NotPresent
 Retry with the required environment:
 
 ```bash
-QT_QPA_PLATFORM=offscreen ALBUMEASY_TEST_CLI=/home/ray/work/AlbumEasy/AlbumEasy.sh cargo test --test external_album_backend brazil_real_albumeasy_import_approval_and_page_edit -- --ignored --nocapture
+QT_QPA_PLATFORM=offscreen ALBUMEASY_TEST_CLI=<albumeasy-cli> cargo test --test external_album_backend brazil_real_albumeasy_import_approval_and_page_edit -- --ignored --nocapture
 ```
 
 The retry compared **85 identical full-colour raster pages at 72 DPI**, then failed
@@ -281,7 +281,7 @@ For each fixture name, `album.txt` was copied into fresh session directories
 `files/native-colour/NAME/final/` and `repeat/`. Both runs execute:
 
 ```bash
-QT_QPA_PLATFORM=offscreen timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt >stdout.log 2>stderr.log
+QT_QPA_PLATFORM=offscreen timeout 60s <albumeasy-cli> -c album.txt >stdout.log 2>stderr.log
 mutool draw -q -F trace -o trace.xml album.pdf
 ```
 
@@ -290,14 +290,14 @@ empty AlbumEasy stderr. Page subtrees are compared independently before PDFs
 and checksummed measurements are frozen.
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test native_pdf_border_colour --test native_pdf_config --test native_pdf_page_settings --test native_pdf_page_border --test albumeasy_baseline -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test native_pdf_border_colour --test native_pdf_config --test native_pdf_page_settings --test native_pdf_page_border --test albumeasy_baseline -- --include-ignored --nocapture
 cargo test --lib config::tests -- --nocapture
 cargo test --test external_album_backend -- --nocapture
 cargo clippy --test native_pdf_border_colour --test native_pdf_config --test native_pdf_page_settings --test native_pdf_page_border --example native_pdf_page_settings
 cargo check --lib --example native_pdf_page_settings --target x86_64-pc-windows-gnu --no-default-features
-cargo run --example native_pdf_page_settings -- /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-colour/darkblue-proof.pdf
-cargo run --example native_pdf_page_settings -- /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-colour/green-proof.pdf /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-colour/green.toml
-cargo run --example native_pdf_page_settings -- /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-colour/invalid-output.pdf /home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/native-colour/invalid.toml
+cargo run --example native_pdf_page_settings -- <session-temp>/native-colour/darkblue-proof.pdf
+cargo run --example native_pdf_page_settings -- <session-temp>/native-colour/green-proof.pdf <session-temp>/native-colour/green.toml
+cargo run --example native_pdf_page_settings -- <session-temp>/native-colour/invalid-output.pdf <session-temp>/native-colour/invalid.toml
 ```
 
 Results: **60 passed**, no failed tests; three unrelated opt-in tests remain
@@ -359,7 +359,7 @@ all other 84 unchanged. No production renderer behavior was modified.
 Exact command:
 
 ```bash
-QT_QPA_PLATFORM=offscreen ALBUMEASY_TEST_CLI=/home/ray/work/AlbumEasy/AlbumEasy.sh cargo test --test external_album_backend -- --include-ignored --nocapture
+QT_QPA_PLATFORM=offscreen ALBUMEASY_TEST_CLI=<albumeasy-cli> cargo test --test external_album_backend -- --include-ignored --nocapture
 ```
 
 Result: **26 passed, 0 failed, 0 ignored**. DB evidence:

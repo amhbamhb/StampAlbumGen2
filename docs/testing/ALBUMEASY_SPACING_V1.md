@@ -116,7 +116,7 @@ Linux, from the repository root:
 work=$(mktemp -d /tmp/albumeasy-spacing-XXXXXX)
 cp tests/fixtures/albumeasy/spacing-v1/combined.txt "$work/album.txt"
 (cd "$work" && QT_QPA_PLATFORM=offscreen timeout 60s \
-  /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt \
+  <albumeasy-cli> -c album.txt \
   >renderer.stdout.log 2>renderer.stderr.log)
 cat "$work/renderer.stdout.log" "$work/renderer.stderr.log"
 test -s "$work/album.pdf" &&
@@ -140,12 +140,12 @@ into it**. Generalized command-fixture automation is a separate increment.
 ## Execution evidence and filesystem impact
 
 Run root:
-`/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/spacing-v1-PDqUpJ`
+`<session-temp>/spacing-v1-PDqUpJ`
 
 Each initial case used exactly:
 
 ```bash
-QT_QPA_PLATFORM=offscreen timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt >renderer.stdout.log 2>renderer.stderr.log
+QT_QPA_PLATFORM=offscreen timeout 60s <albumeasy-cli> -c album.txt >renderer.stdout.log 2>renderer.stderr.log
 mutool draw -q -F trace -o trace.xml album.pdf
 ```
 
@@ -176,7 +176,7 @@ Final unchanged core-baseline acceptance (exit 0; **6 passed, 0 failed,
 0 ignored**):
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
 ```
 
 Filesystem impact: six case directories and four repeat directories, ten input

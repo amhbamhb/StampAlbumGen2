@@ -11,7 +11,7 @@ $ManualPdf = Join-Path $ManualDir "StampAlbumGenerator2HelpManual.pdf"
 $RootPdf = Join-Path $RepoRoot "StampAlbumGenerator2HelpManual.pdf"
 
 $TypstCmd = "typst"
-$WingetTypst = "C:\Users\ray1\AppData\Local\Microsoft\WinGet\Packages\Typst.Typst_Microsoft.Winget.Source_8wekyb3d8bbwe\typst-x86_64-pc-windows-msvc\typst.exe"
+$WingetTypst = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Typst.Typst_Microsoft.Winget.Source_8wekyb3d8bbwe\typst-x86_64-pc-windows-msvc\typst.exe"
 if (Test-Path $WingetTypst) {
     $TypstCmd = $WingetTypst
 }

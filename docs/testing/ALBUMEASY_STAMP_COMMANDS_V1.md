@@ -23,16 +23,16 @@ The generated PDFs contain AlbumEasy 4.5.0 creator metadata.
 
 The renderer wrapper and help archive used for the run were:
 
-- `/home/ray/work/AlbumEasy/AlbumEasy.sh` — SHA-256:
+- `<albumeasy-cli>` — SHA-256:
   `76122bc30566a6daf86312e2b5110f02b1531bdef0a47a96846f0a9684ce3336`
-- `/home/ray/work/AlbumEasy/AlbumEasy45.0.qch` — SHA-256:
+- `<albumeasy-dir>/AlbumEasy45.0.qch` — SHA-256:
   `8b81707d861aacceb798b9f38efbbfdc3ea86fa49a57b7e343c3a25d5964d5be`
 
 Commands executed:
 
 ```sh
-(cd tests/fixtures/albumeasy/stamp-shapes-v1 && xvfb-run -a -s '-screen 0 1280x1024x24' env QT_QPA_PLATFORM=xcb timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt)
-(cd tests/fixtures/albumeasy/stamp-image-overloads-v1 && xvfb-run -a -s '-screen 0 1280x1024x24' env QT_QPA_PLATFORM=xcb timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt)
+(cd tests/fixtures/albumeasy/stamp-shapes-v1 && xvfb-run -a -s '-screen 0 1280x1024x24' env QT_QPA_PLATFORM=xcb timeout 60s <albumeasy-cli> -c album.txt)
+(cd tests/fixtures/albumeasy/stamp-image-overloads-v1 && xvfb-run -a -s '-screen 0 1280x1024x24' env QT_QPA_PLATFORM=xcb timeout 60s <albumeasy-cli> -c album.txt)
 ```
 
 Both commands exited successfully. Renderer output identified `AlbumEasy
@@ -108,7 +108,7 @@ v1 input and assets were not changed.
 The external AlbumEasy 4.5.0 reference run completed successfully:
 
 ```sh
-(cd tests/fixtures/albumeasy/stamp-image-overloads-v2 && xvfb-run -a -s '-screen 0 1280x1024x24' env QT_QPA_PLATFORM=xcb timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt)
+(cd tests/fixtures/albumeasy/stamp-image-overloads-v2 && xvfb-run -a -s '-screen 0 1280x1024x24' env QT_QPA_PLATFORM=xcb timeout 60s <albumeasy-cli> -c album.txt)
 ```
 
 `pdfinfo` confirmed one US Letter page (612 x 792 pt), and

@@ -707,76 +707,40 @@ by these migrations.
 
 ## Documentation
 
-- Main docs index: [docs/README.md](docs/README.md)
-- Cross-platform/build index: [docs/DOCUMENTATION_INDEX.md](docs/DOCUMENTATION_INDEX.md)
+- User manual (PDF): [StampAlbumGenerator2HelpManual.pdf](StampAlbumGenerator2HelpManual.pdf) (Typst source: [docs/manual/src/manual.typ](docs/manual/src/manual.typ))
 - Development workflow: [DEVELOPMENT.md](DEVELOPMENT.md)
 - Release history: [RELEASE_NOTES.md](RELEASE_NOTES.md)
 - Contribution policy: [CONTRIBUTING.md](CONTRIBUTING.md)
+- CLI usage reference: [docs/CLI_USAGE.md](docs/CLI_USAGE.md)
+- Release signing: [docs/release_signing.md](docs/release_signing.md)
 
-### Top-Level Docs
+### Active Guides (`docs/guides/`)
 
-- User manual source: [StampAlbumGenerator2HelpManual.sla](StampAlbumGenerator2HelpManual.sla)
-  (open in Scribus; replace the screenshot placeholders before exporting the PDF)
-- [docs/CLI_USAGE.md](docs/CLI_USAGE.md)
-- [docs/ALBUM_STAMP_IMG_NEW_SETTING_PARAMETERS.md](docs/ALBUM_STAMP_IMG_NEW_SETTING_PARAMETERS.md)
-- [docs/AUTOMATION_SETUP.md](docs/AUTOMATION_SETUP.md)
-- [docs/AUTOMATION_QUICK_REFERENCE.md](docs/AUTOMATION_QUICK_REFERENCE.md)
-- [docs/AUTOMATION_SYSTEM_DOCUMENTATION.md](docs/AUTOMATION_SYSTEM_DOCUMENTATION.md)
-- [docs/CONFIG_REINTEGRATION_REPORT.md](docs/CONFIG_REINTEGRATION_REPORT.md)
-- [docs/COPILOT_AGENT_INSTRUCTIONS.md](docs/COPILOT_AGENT_INSTRUCTIONS.md)
-- [docs/REEXPORTS.md](docs/REEXPORTS.md)
-- [docs/RELEASE_FLOW.md](docs/RELEASE_FLOW.md)
-- [docs/migration_phase1_plan.md](docs/migration_phase1_plan.md)
+- [AlbumEasy vs Native-PDF Command Comparison](docs/guides/ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md)
+- [AlbumEasy & Native-PDF Command Checklist](docs/guides/NATIVE_PDF_COMMAND_CHECKLIST.md)
+- [Configuration Parameters Inventory](docs/guides/CONFIG_PARAMETERS_INVENTORY.md)
+- [External AlbumEasy Import & Editing](docs/guides/ALBUMEASY_EXTERNAL_IMPORT.md)
+- [User-Defined CSV Import Guide](docs/guides/USER_DEFINED_CSV_IMPORT.md)
 
-### Guides
+### Active Reports & Workflows (`docs/reports/`)
 
-- [docs/guides/API_DOCUMENTATION.md](docs/guides/API_DOCUMENTATION.md)
-- [docs/guides/ALBUMEASY_COMPATIBILITY.md](docs/guides/ALBUMEASY_COMPATIBILITY.md)
-- [docs/guides/CLI_OPTIONS_INVENTORY.md](docs/guides/CLI_OPTIONS_INVENTORY.md)
-- [docs/guides/COLNECT_DIMENSION_ADJUSTMENT.md](docs/guides/COLNECT_DIMENSION_ADJUSTMENT.md)
-- [docs/guides/COLNECT_SEPARATE_ADJUSTMENTS.md](docs/guides/COLNECT_SEPARATE_ADJUSTMENTS.md)
-- [docs/guides/COMMEMORATIVE_FORMAT_INTEGRATION.md](docs/guides/COMMEMORATIVE_FORMAT_INTEGRATION.md)
-- [docs/guides/CONFIG_FORMAT_BOTH_TYPES.md](docs/guides/CONFIG_FORMAT_BOTH_TYPES.md)
-- [docs/guides/CONFIG_PARAMETERS_INVENTORY.md](docs/guides/CONFIG_PARAMETERS_INVENTORY.md)
-- [docs/guides/CROSS_PLATFORM_BUILD.md](docs/guides/CROSS_PLATFORM_BUILD.md)
-- [docs/guides/FORMATTING.md](docs/guides/FORMATTING.md)
-- [docs/guides/PROGRESS_INDICATOR_IMPLEMENTATION.md](docs/guides/PROGRESS_INDICATOR_IMPLEMENTATION.md)
-- [docs/guides/QUICK_BUILD_COMMANDS.md](docs/guides/QUICK_BUILD_COMMANDS.md)
-- [docs/guides/TASKS_COLNECT_INTEGRATION.md](docs/guides/TASKS_COLNECT_INTEGRATION.md)
-- [docs/guides/WINDOWS_BUILD_CLARIFICATION.md](docs/guides/WINDOWS_BUILD_CLARIFICATION.md)
+- [Native PDF Color Commands & Fixture Audit](docs/reports/NATIVE_PDF_COLOR_COMMANDS_AUDIT.md)
+- [Stamp Physical Sizing Analysis](docs/reports/STAMP_PHYSICAL_SIZING_ANALYSIS.md)
+- [Native PDF Fixture Workflow](docs/reports/NATIVE_PDF_FIXTURE_WORKFLOW.md)
+- [Native PDF Country Comparison Workflow](docs/reports/NATIVE_PDF_COUNTRY_COMPARISON_WORKFLOW.md)
 
-### Reports
+### Future Plans & Historical Archive
 
-- [docs/reports/AUDIT_COMPLETE.md](docs/reports/AUDIT_COMPLETE.md)
-- [docs/reports/AUDIT_RESULTS_2025-11-29.md](docs/reports/AUDIT_RESULTS_2025-11-29.md)
-- [docs/reports/BUILD_SUMMARY.md](docs/reports/BUILD_SUMMARY.md)
-- [docs/reports/COLLECTOR_FIX_SUMMARY.md](docs/reports/COLLECTOR_FIX_SUMMARY.md)
-- [docs/reports/CROSS_PLATFORM_STATUS.md](docs/reports/CROSS_PLATFORM_STATUS.md)
-- [docs/reports/DATA_EXTRACTION_ANALYSIS.md](docs/reports/DATA_EXTRACTION_ANALYSIS.md)
-- [docs/reports/LINKING_REPORT.md](docs/reports/LINKING_REPORT.md)
-- [docs/reports/PLATFORM_FIXES_DETAILED.md](docs/reports/PLATFORM_FIXES_DETAILED.md)
-- [docs/reports/PLATFORM_SPECIFIC_CODE_FIXES.md](docs/reports/PLATFORM_SPECIFIC_CODE_FIXES.md)
-- [docs/reports/SESSION_SUMMARY.md](docs/reports/SESSION_SUMMARY.md)
-- [docs/reports/TESTING_AND_DOCUMENTATION_PLAN.md](docs/reports/TESTING_AND_DOCUMENTATION_PLAN.md)
-- [docs/reports/refactor_inventory.md](docs/reports/refactor_inventory.md)
+- Upcoming features & backlog: [docs/future_plans/README.md](docs/future_plans/README.md)
+- Historical / superseded docs archive: [docs/archive/README.md](docs/archive/README.md)
 
-### Testing Docs
+### Testing Docs & Reference Assets
 
 - [docs/testing/CLI_TESTING_MATRIX.md](docs/testing/CLI_TESTING_MATRIX.md)
 - [docs/testing/CONFIG_TESTING_MATRIX.md](docs/testing/CONFIG_TESTING_MATRIX.md)
-- [docs/testing/1955_TEST_RESULTS.md](docs/testing/1955_TEST_RESULTS.md)
-- [docs/testing/TEST_RUN_COLNECT_INBOX_2026-03-15.md](docs/testing/TEST_RUN_COLNECT_INBOX_2026-03-15.md)
-- [docs/testing/TEST_SUMMARY.txt](docs/testing/TEST_SUMMARY.txt)
-- [docs/testing/1955_COMMEMORATIVE_TEST_RESULTS.txt](docs/testing/1955_COMMEMORATIVE_TEST_RESULTS.txt)
-
-### Versioned Backups and Reference Assets
-
-- Versioned docs archive: [docs/versions/README.md](docs/versions/README.md)
-- Full backup folder: [docs/versions/](docs/versions/)
 - AlbumEasy manual (PDF): [docs/AlbumEasy_4.2.1.pdf](docs/AlbumEasy_4.2.1.pdf)
 - US1847 catalog reference (PDF): [docs/U.S. Stamps Catalog and Identifier of classic and modern stamps 1847usa.pdf](docs/U.S.%20Stamps%20Catalog%20and%20Identifier%20of%20classic%20and%20modern%20stamps%201847usa.pdf)
-- AlbumEasy reference files: [docs/easy/](docs/easy/)
-- Command breakdown references: [docs/breakdown/](docs/breakdown/)
+- AlbumEasy reference scripts: [docs/easy/](docs/easy/)
 
 ## License
 
