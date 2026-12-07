@@ -3250,12 +3250,16 @@ function resetLeftEditorFieldVisibility() {
 }
 
 function setAllColnectFieldVisibility(enablePrint) {
+    const root = document.getElementById('leftEditorBackdrop');
     const pane = document.getElementById('leftEditTab_colnect');
-    if (!pane) return;
+    if (!root && !pane) return;
     const seen = new Set();
-    pane.querySelectorAll('.leftEditorVisCb[data-vis-key]').forEach(cb => {
+    const candidates = (root || pane).querySelectorAll('.leftEditorVisCb[data-vis-key]');
+    candidates.forEach(cb => {
         const key = String(cb.getAttribute('data-vis-key') || '').trim();
         if (!key || seen.has(key)) return;
+        const inColnectPane = Boolean(pane && pane.contains(cb));
+        if (!inColnectPane && !key.startsWith('colnect.')) return;
         seen.add(key);
         leftEditorLoadedVisibilityKeys.delete(key);
         const val = Boolean(enablePrint);

@@ -527,3 +527,159 @@ accuracy = true
         accuracy_hidden.centre
     );
 }
+
+#[test]
+fn minimal_layout_honors_explicit_description_and_color_overrides() {
+    let mut cfg = rich_config();
+    cfg.stamp_detail_layout = Some("minimal".to_string());
+    let mut stamp = rich_stamp();
+
+    let base = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        !base.centre.contains("Isabel II") && !base.centre.contains("rose"),
+        "minimal layout without explicit overrides must suppress description and color, got: {}",
+        base.centre
+    );
+
+    stamp.attrs.set(
+        "native_style_json",
+        r#"{"field_visibility":{"description":true,"color":true}}"#,
+    );
+    let overridden = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        overridden.centre.contains("Isabel II"),
+        "explicit description=true override must print in minimal layout, got: {}",
+        overridden.centre
+    );
+    assert!(
+        overridden.centre.contains("rose"),
+        "explicit color=true override must print in minimal layout, got: {}",
+        overridden.centre
+    );
+}
+
+#[test]
+fn face_value_caption_respects_currency_visibility_toggle() {
+    let cfg: crate::config::Config = toml::from_str(
+        r#"
+stamp_detail_layout = "separate_rows"
+[colnect]
+include_details = true
+[colnect.fields]
+face_value = true
+currency = true
+"#,
+    )
+    .expect("face_value/currency test config");
+    let mut stamp = rich_stamp();
+    stamp.attrs.set("colnect_face_value", "50");
+    stamp.attrs.set("colnect_currency", "Pfennig");
+
+    let both_on = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        both_on.centre.contains("Face value: 50 Pfennig"),
+        "Face value should include currency when both are enabled, got: {}",
+        both_on.centre
+    );
+
+    stamp.attrs.set(
+        "native_style_json",
+        r#"{"field_visibility":{"colnect.currency":false}}"#,
+    );
+    let currency_hidden = build_stamp_text(&stamp, &cfg, 40.0, 30.0);
+    assert!(
+        currency_hidden.centre.contains("Face value: 50"),
+        "Face value should still print when only currency is hidden, got: {}",
+        currency_hidden.centre
+    );
+    assert!(
+        !currency_hidden.centre.contains("Pfennig"),
+        "Hiding colnect.currency must omit currency from Face value caption too, got: {}",
+        currency_hidden.centre
+    );
+}
+
+#[test]
+fn draft_preview_applies_series_header_template_and_keeps_heading_fields_without_catalog_number() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("template_and_heading.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    let cfg: crate::config::Config = toml::from_str(
+        r#"
+stamp_detail_layout = "separate_rows"
+series_page_text_centre_format_enabled = true
+series_page_text_centre_format = 'PAGE_TEXT_CENTRE (HB 9 "Series: {}" 1.0)'
+"#,
+    )
+    .expect("template test config");
+
+    let mut req = StampDraftPreviewRequest {
+        sg_number: "10".to_string(),
+        catalog_code: "sg".to_string(),
+        year: 1970,
+        series: "Royal Issue".to_string(),
+        perforation: "14 x 13.5".to_string(),
+        colnect_name: "Crown Portrait".to_string(),
+        ..Default::default()
+    };
+    req.field_visibility
+        .insert("catalog_numbers".to_string(), false);
+
+    let pv = preview_stamp_draft_with_config(&conn, "Netherlands", &cfg, &req).expect("preview");
+    assert!(
+        pv.series_header_lines
+            .iter()
+            .any(|l| l == "Series: Royal Issue"),
+        "preview must apply configured series header template, got: {:?}",
+        pv.series_header_lines
+    );
+    assert!(
+        !pv.heading.contains("10"),
+        "catalog_numbers=false must suppress catalog number line, got: {}",
+        pv.heading
+    );
+    assert!(
+        pv.heading.contains("Crown Portrait"),
+        "stamp_name must remain visible when catalog_numbers=false, got: {}",
+        pv.heading
+    );
+    let heading_flat = pv.heading.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        heading_flat.contains("Perforation: 14 x 13.5"),
+        "perforation must remain visible when catalog_numbers=false, got: {}",
+        pv.heading
+    );
+
+    // Also verify emit_stamp emits STAMP_HEADING_VA when sh_label is empty but stamp_name/perforation are present
+    let mut emitted = Vec::new();
+    let ctx = crate::album_globals::generator_new::emit::EmitContext {
+        emit_width: 35.0,
+        emit_height: 40.0,
+        image_path: "images/10.jpg",
+        left: "",
+        centre: "",
+        right: "",
+        sh_font: "HN",
+        sh_size: 6,
+        sh_label: "",
+        sgnum: "10",
+        stamp_name: Some("Crown Portrait"),
+        perforation: Some("14 x 13.5"),
+        include_perforation: true,
+    };
+    crate::album_globals::generator_new::emit::emit_stamp(&mut emitted, true, &ctx)
+        .expect("emit stamp");
+    let emitted_str = String::from_utf8(emitted).expect("utf8");
+    let emitted_flat = emitted_str
+        .replace("\\n", " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        emitted_str.contains("STAMP_HEADING_VA")
+            && emitted_flat.contains("Crown Portrait")
+            && emitted_flat.contains("Perforation: 14 x 13.5"),
+        "emit_stamp must still emit heading for stamp_name and perforation when catalog label is suppressed: {}",
+        emitted_str
+    );
+}

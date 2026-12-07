@@ -728,7 +728,9 @@ fn build_stamp_text(
         if enabled_fields.contains("face_value")
             && let Some(v) = stamp.attrs.get("colnect_face_value")
         {
-            if let Some(cur) = stamp.attrs.get("colnect_currency") {
+            if enabled_fields.contains("currency")
+                && let Some(cur) = stamp.attrs.get("colnect_currency")
+            {
                 colnect_parts.push(ColnectPart::Labeled("Face value", format!("{} {}", v, cur)));
             } else {
                 colnect_parts.push(ColnectPart::Labeled("Face value", v.clone()));
@@ -842,9 +844,27 @@ fn build_stamp_text(
     // Build centre text based on layout mode, keeping stamps_issued at the top.
     let centre_body = match detail_layout {
         "minimal" => {
-            // Minimal: suppress global Colnect defaults (excluded above), but
-            // honor any Colnect fields explicitly toggled on for this stamp.
-            wrapped_colnect.clone()
+            // Minimal: suppress unmodified defaults, but honor any core or
+            // Colnect fields explicitly toggled on for this stamp.
+            let explicit_desc = vis.get("description").copied() == Some(true);
+            let explicit_color = vis.get("color").copied() == Some(true);
+            let mut blocks: Vec<String> = Vec::new();
+            if explicit_desc && !wrapped_desc.is_empty() {
+                blocks.push(wrapped_desc.clone());
+            }
+            if !wrapped_colnect.is_empty() {
+                if explicit_desc && !wrapped_desc.is_empty() {
+                    blocks.push(wrapped_colnect.clone());
+                } else if !raw_stamps_issued.is_empty() {
+                    blocks.push(format!("\\n{}", wrapped_colnect));
+                } else {
+                    blocks.push(wrapped_colnect.clone());
+                }
+            }
+            if explicit_color && !raw_color.is_empty() {
+                blocks.push(raw_color.clone());
+            }
+            blocks.join("\\n")
         }
         _ => {
             // Inline / separate_rows (now merged): detail text goes in the centre
@@ -1065,17 +1085,15 @@ fn stamp_content_width(
         .or_else(|| stamp.attrs.get("perforation"))
         .map(String::as_str);
 
-    if !label.is_empty()
-        && let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
-            &label,
-            number,
-            stamp_name,
-            heading_perforation,
-            show_perforation,
-            emit_width,
-            sh_size as i32,
-        )
-    {
+    if let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
+        &label,
+        number,
+        stamp_name,
+        heading_perforation,
+        show_perforation,
+        emit_width,
+        sh_size as i32,
+    ) {
         let clean_heading = heading.replace("\\n", "\n");
         if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&sh_font, sh_size, &clean_heading)
         {
@@ -1085,17 +1103,15 @@ fn stamp_content_width(
     }
 
     let mut heading_w = 0.0;
-    if !label.is_empty()
-        && let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
-            &label,
-            number,
-            stamp_name,
-            heading_perforation,
-            show_perforation,
-            emit_width,
-            sh_size as i32,
-        )
-    {
+    if let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
+        &label,
+        number,
+        stamp_name,
+        heading_perforation,
+        show_perforation,
+        emit_width,
+        sh_size as i32,
+    ) {
         let clean_heading = heading.replace("\\n", "\n");
         if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&sh_font, sh_size, &clean_heading)
         {
@@ -2168,225 +2184,17 @@ where
             if need_header {
                 // Collect all header lines to print (honoring per-series/stamp visibility overrides)
                 let series_vis = series_field_visibility(&stamp_rows);
-                let mut header_lines_vec = Vec::new();
-                let name_line = clean_text(series.trim())
-                    .replace("\n", " ")
-                    .replace("  ", " ");
                 // Use configured text line height (mm) for header lines to more
                 // accurately reflect visual space consumed by AlbumEasy font sizes.
                 let header_font_h = (config.page_text_centre_size.unwrap_or(10.0) as f64)
                     * 25.4 / 72.0
                     + config.page_text_centre_vspace.unwrap_or(1.0) as f64;
-                if resolve_vis(&series_vis, "series", config.include_series.unwrap_or(true))
-                    && !name_line.is_empty()
-                {
-                    // Use configurable PAGE_TEXT_CENTRE template when present in config
-                    let tmpl = build_series_page_text_centre_template(&config);
-                    let safe = name_line.replace('"', "\\\"");
-                    header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
-                }
-                let perf_trimmed = String::new();
-                if !perf_trimmed.is_empty() {
-                    let tmpl = build_page_text_template(&config, "centre");
-                    let text = format!("Perforation {}", perf_trimmed);
-                    let safe = text.replace('"', "\\\"");
-                    header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
-                }
                 let first_stamp = stamp_rows.first().and_then(|row| row.first());
-                if let Some(stamp) = first_stamp {
-                    // Optionally include a date line in the header (from DB year/month/day)
-                    if resolve_vis(&series_vis, "date", config.include_date.unwrap_or(true)) {
-                        let date_pattern_cfg = config
-                            .header_formatting
-                            .as_ref()
-                            .and_then(|hf| hf.date_pattern.clone());
-                        let date_format_cfg = config
-                            .header_formatting
-                            .as_ref()
-                            .and_then(|hf| hf.date_format.clone())
-                            .unwrap_or_else(|| "commas".to_string());
-                        let year = stamp.attrs.get("year").map(|s| s.trim()).unwrap_or("");
-                        let day = stamp.attrs.get("day").map(|s| s.trim()).unwrap_or("");
-                        let month_num = stamp
-                            .attrs
-                            .get("month_num")
-                            .map(|s| s.trim())
-                            .unwrap_or("");
-                        let month_raw = stamp.attrs.get("month").map(|s| s.trim()).unwrap_or("");
-                        let month = if !month_raw.is_empty() {
-                            month_raw.to_string()
-                        } else {
-                            // fall back to numeric month -> name
-                            if let Ok(mn) = month_num.parse::<usize>() {
-                                if (1..=12).contains(&mn) {
-                                    MONTH_NAMES[mn].to_string()
-                                } else {
-                                    "".to_string()
-                                }
-                            } else {
-                                "".to_string()
-                            }
-                        };
-                        let pattern_is_complete = !year.is_empty()
-                            && !month.is_empty()
-                            && !day.is_empty();
-                        let mut date_text = if let Some(pattern) = date_pattern_cfg {
-                            // Replace the documented tokens independently so
-                            // users can choose either named or numeric months
-                            // and any ordering/separators they prefer.
-                            if pattern_is_complete {
-                                pattern
-                                    .replace("{year}", year)
-                                    .replace("{month}", &month)
-                                    .replace("{month_num}", month_num)
-                                    .replace("{day}", day)
-                            } else {
-                                String::new()
-                            }
-                        } else {
-                            String::new()
-                        };
-                        if date_text.is_empty() {
-                            if !year.is_empty() {
-                                if date_format_cfg == "dashes" {
-                                    if !month.is_empty() && !day.is_empty() {
-                                        date_text = format!("{} - {} - {}", month, day, year);
-                                    } else if !month.is_empty() {
-                                        date_text = format!("{} - {}", month, year);
-                                    } else {
-                                        date_text = year.to_string();
-                                    }
-                                } else {
-                                    // default to commas style: "Month Day, Year"
-                                    if !month.is_empty() && !day.is_empty() {
-                                        date_text = format!("{} {}, {}", month, day, year);
-                                    } else if !month.is_empty() {
-                                        date_text = format!("{} {}", month, year);
-                                    } else {
-                                        date_text = year.to_string();
-                                    }
-                                }
-                            } else {
-                                // no year available, but maybe month/day exist
-                                if date_format_cfg == "dashes" {
-                                    if !month.is_empty() && !day.is_empty() {
-                                        date_text = format!("{} - {}", month, day);
-                                    } else if !month.is_empty() {
-                                        date_text = month.clone();
-                                    }
-                                } else if !month.is_empty() && !day.is_empty() {
-                                    date_text = format!("{} {}", month, day);
-                                } else if !month.is_empty() {
-                                    date_text = month.clone();
-                                }
-                            }
-                        }
-                        if !date_text.is_empty() {
-                            let tmpl = build_date_page_text_centre_template(&config);
-                            let safe = date_text.replace('"', "\\\"");
-                            header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
-                        }
-                    }
-
-                    let watermark = clean_text(
-                        stamp
-                            .attrs
-                            .get("watermark")
-                            .unwrap_or(&"".to_string())
-                            .trim(),
-                    )
-                    .replace("\n", " ")
-                    .replace("  ", " ");
-                    if resolve_vis(&series_vis, "watermark", config.include_watermark.unwrap_or(true)) && !watermark.is_empty() {
-                        let tmpl = build_watermark_page_text_centre_template(&config);
-                        let text = format!("Watermark: {}", watermark);
-                        let safe = text.replace('"', "\\\"");
-                        header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
-                    }
-                    // Prefer an explicit `engraving` attribute from the DB if present.
-                    // Some data sources put engraving into the separate `engraving` column
-                    // while others append it to the `design` column as "... Engraving: ...".
-                    let design_field = stamp
-                        .attrs
-                        .get("design")
-                        .unwrap_or(&"".to_string())
-                        .replace("\n", " ")
-                        .replace("  ", " ");
-                    // Extract design portion before any embedded "Engraving:" or "Perforation:"
-                    let design_raw = design_field
-                        .split("Engraving:")
-                        .next()
-                        .unwrap_or("")
-                        .split("Perforation:")
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-
-                    // Perforation value: prefer explicit DB column, otherwise try to parse
-                    // it from the `design` field (some sources embed "Perforation: ...").
-                    let perforation_from_column = stamp
-                        .attrs
-                        .get("perforation")
-                        .map(|s| s.trim())
-                        .unwrap_or("");
-                    let perforation_raw = if !perforation_from_column.is_empty() {
-                        perforation_from_column.to_string()
-                    } else {
-                        design_field
-                            .split("Perforation:")
-                            .nth(1)
-                            .map(|p| {
-                                p.split("Engraving:")
-                                    .next()
-                                    .unwrap_or("")
-                                    .trim()
-                                    .to_string()
-                            })
-                            .unwrap_or_default()
-                    };
-                    let perforation = clean_text(&perforation_raw);
-                    if resolve_vis(&series_vis, "perforation", config.include_perforation.unwrap_or(true)) && !perforation.is_empty() {
-                        let tmpl = build_page_text_template(&config, "centre");
-                        let text = format!("Perforation: {}", perforation);
-                        let safe = text.replace('"', "\\\"");
-                        header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
-                    }
-
-                    // engraving may be stored separately in the `engraving` attr; prefer that
-                    let engraving_from_column =
-                        stamp.attrs.get("engraving").map(|s| s.trim()).unwrap_or("");
-                    let engraving_raw = if !engraving_from_column.is_empty() {
-                        engraving_from_column.to_string()
-                    } else {
-                        // fallback: try to parse engraving from the design_field
-                        design_field
-                            .split("Engraving:")
-                            .nth(1)
-                            .map(|p| {
-                                p.split("Perforation:")
-                                    .next()
-                                    .unwrap_or("")
-                                    .trim()
-                                    .to_string()
-                            })
-                            .unwrap_or_default()
-                    };
-                    let design = clean_text(&design_raw);
-                    let engraving = clean_text(&engraving_raw);
-                    if resolve_vis(&series_vis, "engraving", config.include_engraving.unwrap_or(true)) && !engraving.is_empty() {
-                        let tmpl = build_engraving_page_text_centre_template(&config);
-                        let text = format!("Engraving: {}", engraving);
-                        let safe = text.replace('"', "\\\"");
-                        header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
-                    }
-                    if resolve_vis(&series_vis, "design", config.include_design.unwrap_or(true)) && !design.is_empty() {
-                        let tmpl = build_page_text_template(&config, "centre");
-                        let text = format!("Design: {}", design);
-                        let safe = text.replace('"', "\\\"");
-                        header_lines_vec.push((tmpl.replace("{}", &safe), header_font_h));
-                    }
-                }
+                let mut header_lines_vec: Vec<(String, f64)> =
+                    build_series_header_commands(series, first_stamp, &config, &series_vis)
+                        .into_iter()
+                        .map(|cmd| (cmd, header_font_h))
+                        .collect();
 
                 for (line, height) in &mut header_lines_vec {
                     *height = layout::page_text_height(line, *height);
@@ -3674,9 +3482,9 @@ pub struct StampLivePreviewResponse {
     pub override_count: usize,
 }
 
-fn format_series_header_preview_lines(
+fn build_series_header_commands(
     series: &str,
-    stamp: &Stamp,
+    first_stamp: Option<&Stamp>,
     config: &crate::config::Config,
     vis: &std::collections::BTreeMap<String, bool>,
 ) -> Vec<String> {
@@ -3685,163 +3493,223 @@ fn format_series_header_preview_lines(
         .replace('\n', " ")
         .replace("  ", " ");
     if resolve_vis(vis, "series", config.include_series.unwrap_or(true)) && !name_line.is_empty() {
-        out.push(name_line);
+        let tmpl = build_series_page_text_centre_template(config);
+        let safe = name_line.replace('"', "\\\"");
+        out.push(tmpl.replace("{}", &safe));
     }
-    if resolve_vis(vis, "date", config.include_date.unwrap_or(true)) {
-        let date_pattern_cfg = config
-            .header_formatting
-            .as_ref()
-            .and_then(|hf| hf.date_pattern.clone());
-        let date_format_cfg = config
-            .header_formatting
-            .as_ref()
-            .and_then(|hf| hf.date_format.clone())
-            .unwrap_or_else(|| "commas".to_string());
-        let year = stamp.attrs.get("year").map(|s| s.trim()).unwrap_or("");
-        let day = stamp.attrs.get("day").map(|s| s.trim()).unwrap_or("");
-        let month_num = stamp.attrs.get("month_num").map(|s| s.trim()).unwrap_or("");
-        let month_raw = stamp.attrs.get("month").map(|s| s.trim()).unwrap_or("");
-        let month = if !month_raw.is_empty() {
-            month_raw.to_string()
-        } else if let Ok(mn) = month_num.parse::<usize>()
-            && (1..=12).contains(&mn)
-        {
-            MONTH_NAMES[mn].to_string()
-        } else {
-            String::new()
-        };
-        let pattern_is_complete = !year.is_empty() && !month.is_empty() && !day.is_empty();
-        let mut date_text = if let Some(pattern) = date_pattern_cfg {
-            if pattern_is_complete {
-                pattern
-                    .replace("{year}", year)
-                    .replace("{month}", &month)
-                    .replace("{month_num}", month_num)
-                    .replace("{day}", day)
+    if let Some(stamp) = first_stamp {
+        if resolve_vis(vis, "date", config.include_date.unwrap_or(true)) {
+            let date_pattern_cfg = config
+                .header_formatting
+                .as_ref()
+                .and_then(|hf| hf.date_pattern.clone());
+            let date_format_cfg = config
+                .header_formatting
+                .as_ref()
+                .and_then(|hf| hf.date_format.clone())
+                .unwrap_or_else(|| "commas".to_string());
+            let year = stamp.attrs.get("year").map(|s| s.trim()).unwrap_or("");
+            let day = stamp.attrs.get("day").map(|s| s.trim()).unwrap_or("");
+            let month_num = stamp.attrs.get("month_num").map(|s| s.trim()).unwrap_or("");
+            let month_raw = stamp.attrs.get("month").map(|s| s.trim()).unwrap_or("");
+            let month = if !month_raw.is_empty() {
+                month_raw.to_string()
+            } else if let Ok(mn) = month_num.parse::<usize>()
+                && (1..=12).contains(&mn)
+            {
+                MONTH_NAMES[mn].to_string()
             } else {
                 String::new()
-            }
-        } else {
-            String::new()
-        };
-        if date_text.is_empty() {
-            if !year.is_empty() {
-                if date_format_cfg == "dashes" {
-                    if !month.is_empty() && !day.is_empty() {
-                        date_text = format!("{} - {} - {}", month, day, year);
+            };
+            let pattern_is_complete = !year.is_empty() && !month.is_empty() && !day.is_empty();
+            let mut date_text = if let Some(pattern) = date_pattern_cfg {
+                if pattern_is_complete {
+                    pattern
+                        .replace("{year}", year)
+                        .replace("{month}", &month)
+                        .replace("{month_num}", month_num)
+                        .replace("{day}", day)
+                } else {
+                    String::new()
+                }
+            } else {
+                String::new()
+            };
+            if date_text.is_empty() {
+                if !year.is_empty() {
+                    if date_format_cfg == "dashes" {
+                        if !month.is_empty() && !day.is_empty() {
+                            date_text = format!("{} - {} - {}", month, day, year);
+                        } else if !month.is_empty() {
+                            date_text = format!("{} - {}", month, year);
+                        } else {
+                            date_text = year.to_string();
+                        }
+                    } else if !month.is_empty() && !day.is_empty() {
+                        date_text = format!("{} {}, {}", month, day, year);
                     } else if !month.is_empty() {
-                        date_text = format!("{} - {}", month, year);
+                        date_text = format!("{} {}", month, year);
                     } else {
                         date_text = year.to_string();
                     }
                 } else if !month.is_empty() && !day.is_empty() {
-                    date_text = format!("{} {}, {}", month, day, year);
+                    if date_format_cfg == "dashes" {
+                        date_text = format!("{} - {}", month, day);
+                    } else {
+                        date_text = format!("{} {}", month, day);
+                    }
                 } else if !month.is_empty() {
-                    date_text = format!("{} {}", month, year);
-                } else {
-                    date_text = year.to_string();
+                    date_text = month;
                 }
-            } else if !month.is_empty() && !day.is_empty() {
-                if date_format_cfg == "dashes" {
-                    date_text = format!("{} - {}", month, day);
-                } else {
-                    date_text = format!("{} {}", month, day);
-                }
-            } else if !month.is_empty() {
-                date_text = month;
+            }
+            if !date_text.is_empty() {
+                let tmpl = build_date_page_text_centre_template(config);
+                let safe = date_text.replace('"', "\\\"");
+                out.push(tmpl.replace("{}", &safe));
             }
         }
-        if !date_text.is_empty() {
-            out.push(date_text);
-        }
-    }
-    let watermark = clean_text(
-        stamp
-            .attrs
-            .get("watermark")
-            .map(String::as_str)
-            .unwrap_or("")
-            .trim(),
-    )
-    .replace('\n', " ")
-    .replace("  ", " ");
-    if resolve_vis(vis, "watermark", config.include_watermark.unwrap_or(true))
-        && !watermark.is_empty()
-    {
-        out.push(format!("Watermark: {}", watermark));
-    }
-    let design_field = stamp
-        .attrs
-        .get("design")
-        .map(String::as_str)
-        .unwrap_or("")
+        let watermark = clean_text(
+            stamp
+                .attrs
+                .get("watermark")
+                .map(String::as_str)
+                .unwrap_or("")
+                .trim(),
+        )
         .replace('\n', " ")
         .replace("  ", " ");
-    let design_raw = design_field
-        .split("Engraving:")
-        .next()
-        .unwrap_or("")
-        .split("Perforation:")
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let perforation_from_col = stamp
-        .attrs
-        .get("perforation")
-        .map(|s| s.trim())
-        .unwrap_or("");
-    let perforation_raw = if !perforation_from_col.is_empty() {
-        perforation_from_col.to_string()
-    } else {
-        design_field
-            .split("Perforation:")
-            .nth(1)
-            .map(|p| {
-                p.split("Engraving:")
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .to_string()
-            })
-            .unwrap_or_default()
-    };
-    let perforation = clean_text(&perforation_raw);
-    if resolve_vis(
-        vis,
-        "perforation",
-        config.include_perforation.unwrap_or(true),
-    ) && !perforation.is_empty()
-    {
-        out.push(format!("Perforation: {}", perforation));
-    }
-    let engraving_from_col = stamp.attrs.get("engraving").map(|s| s.trim()).unwrap_or("");
-    let engraving_raw = if !engraving_from_col.is_empty() {
-        engraving_from_col.to_string()
-    } else {
-        design_field
+        if resolve_vis(vis, "watermark", config.include_watermark.unwrap_or(true))
+            && !watermark.is_empty()
+        {
+            let tmpl = build_watermark_page_text_centre_template(config);
+            let text = format!("Watermark: {}", watermark);
+            let safe = text.replace('"', "\\\"");
+            out.push(tmpl.replace("{}", &safe));
+        }
+        let design_field = stamp
+            .attrs
+            .get("design")
+            .map(String::as_str)
+            .unwrap_or("")
+            .replace('\n', " ")
+            .replace("  ", " ");
+        let design_raw = design_field
             .split("Engraving:")
-            .nth(1)
-            .map(|p| {
-                p.split("Perforation:")
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .to_string()
-            })
-            .unwrap_or_default()
-    };
-    let design = clean_text(&design_raw);
-    let engraving = clean_text(&engraving_raw);
-    if resolve_vis(vis, "engraving", config.include_engraving.unwrap_or(true))
-        && !engraving.is_empty()
-    {
-        out.push(format!("Engraving: {}", engraving));
-    }
-    if resolve_vis(vis, "design", config.include_design.unwrap_or(true)) && !design.is_empty() {
-        out.push(format!("Design: {}", design));
+            .next()
+            .unwrap_or("")
+            .split("Perforation:")
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let perforation_from_col = stamp
+            .attrs
+            .get("perforation")
+            .map(|s| s.trim())
+            .unwrap_or("");
+        let perforation_raw = if !perforation_from_col.is_empty() {
+            perforation_from_col.to_string()
+        } else {
+            design_field
+                .split("Perforation:")
+                .nth(1)
+                .map(|p| {
+                    p.split("Engraving:")
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                })
+                .unwrap_or_default()
+        };
+        let perforation = clean_text(&perforation_raw);
+        if resolve_vis(
+            vis,
+            "perforation",
+            config.include_perforation.unwrap_or(true),
+        ) && !perforation.is_empty()
+        {
+            let tmpl = build_page_text_template(config, "centre");
+            let text = format!("Perforation: {}", perforation);
+            let safe = text.replace('"', "\\\"");
+            out.push(tmpl.replace("{}", &safe));
+        }
+        let engraving_from_col = stamp.attrs.get("engraving").map(|s| s.trim()).unwrap_or("");
+        let engraving_raw = if !engraving_from_col.is_empty() {
+            engraving_from_col.to_string()
+        } else {
+            design_field
+                .split("Engraving:")
+                .nth(1)
+                .map(|p| {
+                    p.split("Perforation:")
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                })
+                .unwrap_or_default()
+        };
+        let design = clean_text(&design_raw);
+        let engraving = clean_text(&engraving_raw);
+        if resolve_vis(vis, "engraving", config.include_engraving.unwrap_or(true))
+            && !engraving.is_empty()
+        {
+            let tmpl = build_engraving_page_text_centre_template(config);
+            let text = format!("Engraving: {}", engraving);
+            let safe = text.replace('"', "\\\"");
+            out.push(tmpl.replace("{}", &safe));
+        }
+        if resolve_vis(vis, "design", config.include_design.unwrap_or(true)) && !design.is_empty() {
+            let tmpl = build_page_text_template(config, "centre");
+            let text = format!("Design: {}", design);
+            let safe = text.replace('"', "\\\"");
+            out.push(tmpl.replace("{}", &safe));
+        }
     }
     out
+}
+
+fn extract_albumeasy_quoted_text(cmd: &str) -> String {
+    let mut chars = cmd.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            let mut out = String::new();
+            while let Some(ch) = chars.next() {
+                if ch == '\\' {
+                    match chars.next() {
+                        Some('n') => out.push('\n'),
+                        Some('"') => out.push('"'),
+                        Some('\\') => out.push('\\'),
+                        Some(other) => {
+                            out.push('\\');
+                            out.push(other);
+                        }
+                        None => out.push('\\'),
+                    }
+                } else if ch == '"' {
+                    return out;
+                } else {
+                    out.push(ch);
+                }
+            }
+            return out;
+        }
+    }
+    cmd.trim().to_string()
+}
+
+fn format_series_header_preview_lines(
+    series: &str,
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    vis: &std::collections::BTreeMap<String, bool>,
+) -> Vec<String> {
+    build_series_header_commands(series, Some(stamp), config, vis)
+        .into_iter()
+        .map(|cmd| extract_albumeasy_quoted_text(&cmd))
+        .filter(|line| !line.trim().is_empty())
+        .collect()
 }
 
 /// Build a real-time preview of Series Header, Stamp Heading, and Stamp Caption text
