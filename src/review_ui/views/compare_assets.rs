@@ -712,11 +712,16 @@ pub(super) fn render_db_backup_restore_modal_html() -> String {
 </dialog>"#.to_string()
 }
 
+pub(super) fn render_text_blocks_modal_html() -> &'static str {
+    include_str!("text_blocks_modal.html")
+}
+
 pub(super) fn compare_head_css() -> String {
     format!(
-        "<style>{}{}{}</style>",
+        "<style>{}{}{}{}</style>",
         include_str!("compare_assets.css"),
         include_str!("compare.css"),
-        include_str!("country_url.css")
+        include_str!("country_url.css"),
+        include_str!("text_blocks_modal.css")
     )
 }

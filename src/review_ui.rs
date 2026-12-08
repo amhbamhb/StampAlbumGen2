@@ -35,6 +35,7 @@ mod http_handlers;
 pub use http_handlers::is_allowed_image_file;
 mod http_utils;
 mod pdf_generation;
+mod text_blocks_api;
 // mod report_generation;
 mod ui_state;
 

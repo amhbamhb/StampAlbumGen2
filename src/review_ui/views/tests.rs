@@ -388,3 +388,34 @@ fn config_editor_uses_horizontal_tabs_and_clickable_boolean_switches() {
     assert!(html.contains("is-empty-match"));
     assert!(html.contains("id=\"cfgEmptySearchNotice\""));
 }
+
+#[test]
+fn compare_html_renders_text_blocks_manager_modal_and_series_note_shortcut() {
+    let html = render_html(&minimal_payload());
+    assert!(html.contains("id='reviewTextBlocksBtn'"));
+    assert!(html.contains("id='reviewTextBlocksBadge'"));
+    assert!(html.contains("openTextBlocksModal()"));
+    assert!(html.contains("id='textBlocksBackdrop'"));
+    assert!(html.contains("id='tbUpgradeBanner'"));
+    assert!(html.contains("tbEnableTableUpgrade()"));
+    assert!(html.contains("id='tbImportBar'"));
+    assert!(html.contains("tbImportWikipedia()"));
+    assert!(html.contains("id='tbStyleColumnsPreset'"));
+    assert!(html.contains("id='tbStyleColFlow'"));
+    assert!(html.contains("id='tbStyleTitleSpan'"));
+    assert!(html.contains("id='tbStyleBoxBorder'"));
+    assert!(html.contains("id='tbStyleBoxFill'"));
+    assert!(html.contains("tbApplyMarkdownAction(\"colsplit\")"));
+    assert!(html.contains("id='tbTestRenderBtn'"));
+    assert!(html.contains("tbTestRenderPage()"));
+    assert!(html.contains("id='tbOpenPreviewPdfLink'"));
+    assert!(html.contains("/api/text-blocks/save"));
+    assert!(html.contains("/api/text-blocks/delete"));
+    assert!(html.contains("/api/text-blocks/reorder"));
+    assert!(html.contains("/api/text-blocks/import-wikipedia"));
+    assert!(html.contains("/api/text-blocks/preview"));
+    assert!(html.contains("openCurrentLeftSeriesNote()"));
+    assert!(html.contains("+ Series Note"));
+    assert!(!html.contains("{compare_text_blocks_modal_html}"));
+    assert!(!render_bootstrap_html(None).contains("id='textBlocksBackdrop'"));
+}

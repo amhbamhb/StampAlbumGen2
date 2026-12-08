@@ -1903,7 +1903,15 @@ pub(super) fn serve_review_requests(
         let Some(request) = handle_app_icon_request(request) else {
             continue;
         };
-        let Some(mut request) = handle_country_url_request(request) else {
+        let Some(request) = handle_country_url_request(request) else {
+            continue;
+        };
+        let Some(mut request) = text_blocks_api::handle_text_blocks_request(
+            request,
+            &input.conn,
+            &input.album_name,
+            &input.db_path,
+        ) else {
             continue;
         };
         let method = request.method().clone();

@@ -2336,7 +2336,7 @@ function render(options) {
   document.getElementById('leftPanel').innerHTML = `
         <div class='panelCard'>
             <div class='panelHead'>
-                <strong>Base Stamp</strong> ${html(leftCatalogTypeLabel)} #=${html(fmt(l.sg_number))} | Year=${html(fmt(l.year))} | Series=${html(fmt(l.series))}
+                <strong>Base Stamp</strong> ${html(leftCatalogTypeLabel)} #=${html(fmt(l.sg_number))} | Year=${html(fmt(l.year))} | Series=${html(fmt(l.series))}${b(l.series) ? ` <button type='button' id='seriesNoteShortcutBtn' class='seriesNoteShortcutBtn' onclick='openCurrentLeftSeriesNote()' title='Add or edit a Markdown note placed above or below this stamp series'>+ Series Note</button>` : ''}
             </div>
             <div class='panelBody'>
                 ${imageBox(leftImg, 'StampWorld image')}
@@ -6557,6 +6557,17 @@ async function restoreSelectedDbBackupByIndex(idx) {
 initCollapsibleSections();
 initCompareScrollSync();
 render();
+function openCurrentLeftSeriesNote() {
+    const cur = (Array.isArray(left) && leftIdx >= 0 && leftIdx < left.length) ? left[leftIdx] : null;
+    const seriesName = cur ? String(cur.series || '').trim() : '';
+    if (typeof openSeriesNoteShortcut === 'function') {
+        openSeriesNoteShortcut(seriesName);
+    }
+}
+
 checkDbUpgradeStatus(true);
 loadDbBackupsStatus();
+if (typeof refreshTextBlocksBadge === 'function') {
+    refreshTextBlocksBadge();
+}
 {footer_year_update_js}

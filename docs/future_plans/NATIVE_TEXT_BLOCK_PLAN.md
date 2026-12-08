@@ -1,6 +1,6 @@
 # Planning Document: Native PDF Rich Text Blocks, Columns & Review UI Authoring
 
-**Status:** In Progress — Phases 1A (#191), 1B (#192) & 2 (#193) Implemented; Phases 3–4 Planned  
+**Status:** In Progress — Phases 1A (#191), 1B (#192), 2 (#193) & 3 (#194) Implemented; Phase 4 Pending Visual Sign-Off  
 **Target Version:** Post-v1.16.3 (`STAMPALBUM 1` extension)  
 **Related Trackers:** [`ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md`](../guides/ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md), [`NATIVE_PDF_COMMAND_CHECKLIST.md`](../guides/NATIVE_PDF_COMMAND_CHECKLIST.md)
 
@@ -307,7 +307,7 @@ Each phase uses its own GitHub issue and `feature/issue-<num>-<short-name>` bran
 - Add optional migration #6 (`album_text_blocks_table`) in `src/db_utils/migrations.rs` & `src/db_utils/init.rs` with verified backup/rollback tests.
 - Add `TextBlock` CRUD helpers and inject enabled blocks in `src/album_globals/generator.rs` with `.stampalbum` (`NATIVE_TEXT_BLOCK_START/END`) + `.txt` graceful fallback (including `PAGE_COLUMN_START/NEXT/STOP` projection for 2-column blocks).
 
-### Phase 3: Review UI Text Blocks Manager & Wikipedia Bridge
+### Phase 3: Review UI Text Blocks Manager & Wikipedia Bridge — **IMPLEMENTED (#194)**
 
 - Add `/api/text-blocks/*` endpoints in `src/review_ui/http_handlers.rs`.
 - Build the **Text Blocks** manager modal (Markdown toolbar, Style/Columns/Box panel, Wikipedia/Grokipedia import, Live Preview, Test Render) + **+ Series Note** quick action in `src/review_ui/views/`.
