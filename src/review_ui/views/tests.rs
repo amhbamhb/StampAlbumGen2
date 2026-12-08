@@ -414,6 +414,8 @@ fn compare_html_renders_text_blocks_manager_modal_and_series_note_shortcut() {
     assert!(html.contains("/api/text-blocks/reorder"));
     assert!(html.contains("/api/text-blocks/import-wikipedia"));
     assert!(html.contains("/api/text-blocks/preview"));
+    assert!(html.contains("id='leftTextBlocksOpenBtn'"));
+    assert!(html.contains("id='leftTextBlocksBadge'"));
     assert!(html.contains("openCurrentLeftSeriesNote()"));
     assert!(html.contains("+ Series Note"));
     assert!(!html.contains("{compare_text_blocks_modal_html}"));

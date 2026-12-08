@@ -57,6 +57,11 @@ function tbUpdateBadgeCount(count) {
     const n = Number(count) || 0;
     const badge = document.getElementById('reviewTextBlocksBadge');
     if (badge) badge.textContent = String(n);
+    const leftBadge = document.getElementById('leftTextBlocksBadge');
+    if (leftBadge) {
+        leftBadge.textContent = String(n);
+        leftBadge.style.display = n > 0 ? 'inline-flex' : 'none';
+    }
     const hdr = document.getElementById('tbHeaderCountBadge');
     if (hdr) hdr.textContent = `${n} Enabled`;
 }

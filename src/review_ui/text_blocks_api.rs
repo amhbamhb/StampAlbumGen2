@@ -404,7 +404,12 @@ fn import_wikipedia_content(
             "grokipedia" => matches!(cached_source, ContentSource::Grokipedia),
             _ => true,
         };
-        if matches_pref && !cached_content.trim().is_empty() {
+        let trimmed_cache = cached_content.trim();
+        let is_redirect_stub = trimmed_cache
+            .to_ascii_lowercase()
+            .starts_with("redirect to:")
+            && trimmed_cache.len() < 160;
+        if matches_pref && !trimmed_cache.is_empty() && !is_redirect_stub {
             return Ok((cached_content, cached_source, true));
         }
     }

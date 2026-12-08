@@ -421,3 +421,26 @@ Canonical `.stampalbum` examples standardize on singular `NATIVE_PAGE_*` names a
   "STAMPALBUM 1 Denmark 1989 Vector Layout",
   thumb_name: "denmark-txt-native-v1--Denmark-1989-1989.png",
 )
+
+
+== 6.9 Category 9: Rich Markdown Text Blocks & Multi-Column Layouts
+
+#command_entry(
+  "Unified Rich Markdown Text Blocks (text-block-v1)",
+  "Text Blocks & Columns",
+  "NATIVE_TEXT_BLOCK_START (font=TN size=11 align=JUSTIFIED columns=2 column_flow=balanced title_span=true box_border=0.25 box_fill=#F8FAFC) ... NATIVE_TEXT_BLOCK_END",
+  [Unified Native PDF rich text engine supporting Markdown headings, bold/italic/code spans, lists, blockquotes, horizontal rules, true inter-word justification, 1–3 or custom ratio columns (balanced, sequential, or manual `:::column` splits), shaded callout boxes, and automatic multi-page continuation. Managed visually via Review UI *Text Blocks…* with Wikipedia/Grokipedia import.],
+  "PAGE_TEXT (HB 14 \"Postal History\" 3.0)\nPAGE_COLUMN_START (50 6.0 3.0 3.0 6.0)\nPAGE_TEXT_PARAGRAPH_START (TN 11 JUSTIFIED 0 3 0)\nColumn 1 text...\nPAGE_TEXT_PARAGRAPH_END\nPAGE_COLUMN_NEXT\nPAGE_TEXT_PARAGRAPH_START (TN 11 JUSTIFIED 0 3 0)\nColumn 2 text...\nPAGE_TEXT_PARAGRAPH_END\nPAGE_COLUMN_STOP",
+  "NATIVE_TEXT_BLOCK_START (font=TN size=11 align=JUSTIFIED columns=2 column_gap=6.0 column_flow=balanced column_rule=0.15 title_span=true)\n# Postal History\n\nRich **Markdown** with *italics*, lists, and balanced columns.\nNATIVE_TEXT_BLOCK_END",
+  thumb_name: "text-block-v1--all-in-one-compare.png",
+)
+
+#command_entry(
+  "Page-Level Multi-Column Regions (columns-v1)",
+  "Text Blocks & Columns",
+  "NATIVE_PAGE_COLUMN_START ([left_pct [pad_l [pad_il [pad_ir [pad_r]]]]]) / NATIVE_PAGE_COLUMN_NEXT / NATIVE_PAGE_COLUMN_STOP  [legacy: PAGE_COLUMN_*]",
+  [Scopes text blocks, paragraphs, horizontal rules, and stamp rows into side-by-side left and right page regions—ideal for placing tall stamps alongside two rows of smaller stamps or pairing commentary beside stamp rows.],
+  "PAGE_COLUMN_START (60 6.0 3.0 3.0 6.0)\n# Left column stamps or text\nPAGE_COLUMN_NEXT\n# Right column stamps or text\nPAGE_COLUMN_STOP",
+  "NATIVE_PAGE_COLUMN_START (60 6.0 3.0 3.0 6.0)\n# Left column stamps or NATIVE_TEXT_BLOCK_START\nNATIVE_PAGE_COLUMN_NEXT\n# Right column stamps or commentary\nNATIVE_PAGE_COLUMN_STOP",
+  thumb_name: "columns-v1--all-in-one-compare.png",
+)
