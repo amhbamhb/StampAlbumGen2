@@ -1433,6 +1433,26 @@ pub fn inspect_db_upgrade_status(conn: &Connection, db_path: &str) -> DbUpgradeS
         });
     }
 
+    if has_stamps_table && !crate::db_utils::text_blocks::album_text_blocks_table_exists(conn) {
+        upgrades.push(PendingDbUpgradeItem {
+            id: "album_text_blocks_table".to_string(),
+            version: 6,
+            title: "Album Text Blocks & Rich Notes".to_string(),
+            summary: "Adds one optional table (album_text_blocks) so you can author multi-column country introductions, postal history pages, series notes, and appendices directly in Review UI. None of your existing stamps, images, or Colnect matches are changed or removed.".to_string(),
+            table: "album_text_blocks".to_string(),
+            columns: vec![
+                "id".to_string(),
+                "country".to_string(),
+                "title".to_string(),
+                "anchor_type".to_string(),
+                "anchor_key".to_string(),
+                "body_markdown".to_string(),
+                "style_json".to_string(),
+            ],
+            optional: true,
+        });
+    }
+
     DbUpgradeStatus {
         needs_upgrade: !upgrades.is_empty(),
         db_path: db_path.to_string(),
@@ -1548,6 +1568,8 @@ fn apply_optional_db_upgrades_inner(
             .map_err(|e| format!("Could not start safe database transaction: {}", e))?;
 
         let mut applied = Vec::new();
+        let mut applied_style_col = false;
+        let mut applied_text_blocks = false;
         for item in &status.upgrades {
             if item.id == "native_stamp_style_column" {
                 if !table_has_column(conn, "stamps", "native_style_json") {
@@ -1565,6 +1587,19 @@ fn apply_optional_db_upgrades_inner(
                 )
                 .map_err(|e| format!("Failed recording schema migration version: {}", e))?;
                 applied.push(item.title.clone());
+                applied_style_col = true;
+            } else if item.id == "album_text_blocks_table" {
+                conn.execute_batch(crate::db_utils::text_blocks::CREATE_ALBUM_TEXT_BLOCKS_SQL)
+                    .map_err(|e| {
+                        format!("Failed creating optional table album_text_blocks: {}", e)
+                    })?;
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (?1, ?2)",
+                    params![item.version, item.id],
+                )
+                .map_err(|e| format!("Failed recording schema migration version: {}", e))?;
+                applied.push(item.title.clone());
+                applied_text_blocks = true;
             }
         }
 
@@ -1572,7 +1607,7 @@ fn apply_optional_db_upgrades_inner(
             hook(conn)?;
         }
 
-        // Verify row count, column presence, and integrity BEFORE committing
+        // Verify row count, schema presence, and integrity BEFORE committing
         let count_after: i64 = conn
             .query_row("SELECT COUNT(*) FROM stamps", [], |r| r.get(0))
             .map_err(|e| format!("Failed verifying stamp count after upgrade: {}", e))?;
@@ -1582,9 +1617,17 @@ fn apply_optional_db_upgrades_inner(
                 stamp_count_before, count_after
             ));
         }
-        if !table_has_column(conn, "stamps", "native_style_json") {
+        if applied_style_col && !table_has_column(conn, "stamps", "native_style_json") {
             return Err(
                 "Safety check failed: native_style_json column not present after upgrade"
+                    .to_string(),
+            );
+        }
+        if applied_text_blocks
+            && !crate::db_utils::text_blocks::album_text_blocks_table_exists(conn)
+        {
+            return Err(
+                "Safety check failed: album_text_blocks table not present after upgrade"
                     .to_string(),
             );
         }

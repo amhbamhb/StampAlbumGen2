@@ -1,0 +1,281 @@
+<div id='textBlocksBackdrop' class='modal-backdrop tbModalBackdrop' onclick='if (event.target === this) closeTextBlocksModal()'>
+    <div class='modal tbModalDialog' role='dialog' aria-modal='true' aria-labelledby='tbModalTitle'>
+        <div class='tbModalHeader'>
+            <div class='tbModalTitleWrap'>
+                <div class='tbModalTitleRow'>
+                    <h3 id='tbModalTitle' class='tbModalTitle'>Album Text Blocks &#8212; <span id='tbCountryName'>Country</span></h3>
+                    <span id='tbHeaderCountBadge' class='badge'>0 Enabled</span>
+                </div>
+                <div class='tbModalSubtitle'>Author rich Markdown country intros, era divider pages, multi-column notes, series notes, and appendices for Native PDF &amp; AlbumEasy albums.</div>
+            </div>
+            <div class='tbModalHeaderActions'>
+                <button type='button' id='tbNewBlockBtn' class='btn-create-theme' onclick='tbNewBlock()' title='Start a new blank text block'>+ New</button>
+                <button type='button' id='tbImportToggleBtn' class='btn-info' onclick='tbToggleImportBar()' title='Import postal history from Wikipedia or Grokipedia into the editor'>Import Wikipedia&#8230;</button>
+                <button type='button' class='btn-subtle tbModalCloseBtn' onclick='closeTextBlocksModal()' aria-label='Close'>&times;</button>
+            </div>
+        </div>
+
+        <div id='tbUpgradeBanner' class='tbUpgradeBanner' style='display:none;'>
+            <div class='tbUpgradeBannerText'>
+                <strong>Optional Database Update Needed:</strong> This country database does not have the <code>album_text_blocks</code> table enabled yet. Running Optional Database Update #6 creates an automatic verified backup in <code>db_backups/</code> first and preserves all existing stamps untouched.
+            </div>
+            <button type='button' id='tbEnableTableBtn' class='primary' onclick='tbEnableTableUpgrade()'>Enable Text Blocks Safely (DB Update #6)</button>
+        </div>
+
+        <div id='tbImportBar' class='tbImportBar' style='display:none;'>
+            <div class='tbImportBarRow'>
+                <label class='tbFieldInline'>
+                    <span>Topic / Country</span>
+                    <input id='tbImportTopic' type='text' placeholder='e.g. Switzerland' />
+                </label>
+                <label class='tbFieldInline'>
+                    <span>Source</span>
+                    <select id='tbImportSource'>
+                        <option value='auto'>Auto (Grokipedia &#8594; Wikipedia)</option>
+                        <option value='wikipedia'>Wikipedia</option>
+                        <option value='grokipedia'>Grokipedia</option>
+                    </select>
+                </label>
+                <label class='tbCheckInline' title='Bypass local wikipedia_cache.db and download a fresh copy'>
+                    <input id='tbImportForceRefresh' type='checkbox' />
+                    Force fresh fetch
+                </label>
+                <button type='button' id='tbImportRunBtn' class='primary' onclick='tbImportWikipedia()'>Fetch into Editor</button>
+                <button type='button' class='btn-subtle' onclick='tbToggleImportBar(false)'>Hide</button>
+            </div>
+            <div id='tbImportStatus' class='tbImportStatus'>Loads cached postal history or fetches online as editable Markdown, automatically adding standard license attribution (Wikipedia CC BY-SA 4.0 / Grokipedia xAI Community License).</div>
+        </div>
+
+        <div class='tbModalBody'>
+            <aside class='tbSidebar'>
+                <div class='tbSidebarHead'>
+                    <strong>BLOCKS (<span id='tbBlockListCount'>0</span>)</strong>
+                    <span class='tbSidebarHint'>Order controls album sequence</span>
+                </div>
+                <div id='tbBlockList' class='tbBlockList' role='listbox' aria-label='Album text blocks'>
+                    <div class='tbEmptyList'>No text blocks yet. Click <strong>+ New</strong> or <strong>Import Wikipedia&#8230;</strong> to create one.</div>
+                </div>
+            </aside>
+
+            <section class='tbEditorPane'>
+                <div class='tbMetaGrid'>
+                    <div class='tbField tbFieldTitle'>
+                        <label for='tbTitleInput'>Title</label>
+                        <input id='tbTitleInput' type='text' placeholder='e.g. Postal History of Switzerland' oninput='tbMarkDirty()' />
+                    </div>
+                    <div class='tbField tbFieldEnabled'>
+                        <label>&nbsp;</label>
+                        <label class='tbCheckChip'>
+                            <input id='tbEnabledCheck' type='checkbox' checked onchange='tbMarkDirty()' />
+                            Enabled in Album
+                        </label>
+                    </div>
+                </div>
+
+                <div class='tbMetaGrid tbMetaGridPlacement'>
+                    <div class='tbField'>
+                        <label for='tbAnchorTypeSelect'>Placement</label>
+                        <select id='tbAnchorTypeSelect' onchange='tbOnPlacementChange()'>
+                            <option value='country_intro'>Country Intro (Standalone Page after Cover)</option>
+                            <option value='standalone_page'>Standalone / Era Divider Page</option>
+                            <option value='series_above'>Above a Stamp Series</option>
+                            <option value='series_below'>Below a Stamp Series</option>
+                            <option value='appendix'>Appendix (End of Album)</option>
+                        </select>
+                    </div>
+                    <div id='tbAnchorSeriesWrap' class='tbField' style='display:none;'>
+                        <label for='tbAnchorSeriesSelect'>Target Series</label>
+                        <select id='tbAnchorSeriesSelect' onchange='tbMarkDirty()'></select>
+                    </div>
+                    <div id='tbAnchorYearWrap' class='tbField' style='display:none;'>
+                        <label for='tbAnchorYearInput'>Optional Year / Section (blank = before stamps)</label>
+                        <input id='tbAnchorYearInput' type='text' list='tbYearDatalist' placeholder='e.g. 1850 (places before 1850 stamps)' oninput='tbMarkDirty()' />
+                        <datalist id='tbYearDatalist'></datalist>
+                    </div>
+                </div>
+
+                <div class='tbPageBreakRow'>
+                    <span class='tbRowLabel'>Page Breaks:</span>
+                    <label class='tbCheckInline'><input id='tbPageBreakBefore' type='checkbox' checked onchange='tbMarkDirty()' /> Before block</label>
+                    <label class='tbCheckInline'><input id='tbPageBreakAfter' type='checkbox' checked onchange='tbMarkDirty()' /> After block</label>
+                    <span id='tbSourceBadge' class='badge tbSourceBadge'>Source: manual</span>
+                </div>
+
+                <details id='tbStyleDetails' class='tbStyleDetails'>
+                    <summary class='tbStyleSummary'>Style, Columns &amp; Callout Box Options</summary>
+                    <div class='tbStyleSections'>
+                        <div class='tbStyleGroup'>
+                            <div class='tbStyleGroupTitle'>Typography &amp; Spacing</div>
+                            <div class='tbStyleRow'>
+                                <label class='tbMiniField'>Font
+                                    <select id='tbStyleFont' onchange='tbOnStyleChange()'>
+                                        <option value='TN'>Times (TN)</option>
+                                        <option value='HN'>Helvetica (HN)</option>
+                                        <option value='CN'>Courier (CN)</option>
+                                    </select>
+                                </label>
+                                <label class='tbMiniField'>Size (pt)
+                                    <input id='tbStyleSize' type='number' min='6' max='36' step='0.5' value='11' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Align
+                                    <select id='tbStyleAlign' onchange='tbOnStyleChange()'>
+                                        <option value='left'>Left</option>
+                                        <option value='justified'>Justified</option>
+                                        <option value='center'>Center</option>
+                                        <option value='right'>Right</option>
+                                    </select>
+                                </label>
+                                <label class='tbMiniField'>Text Color
+                                    <span class='tbColorCombo'>
+                                        <input id='tbStyleColorPicker' type='color' value='#000000' oninput='tbSyncColorInput("tbStyleColorPicker","tbStyleColor")' />
+                                        <input id='tbStyleColor' type='text' value='black' oninput='tbOnStyleChange()' />
+                                    </span>
+                                </label>
+                                <label class='tbMiniField'>Format
+                                    <select id='tbStyleFormat' onchange='tbOnStyleChange()'>
+                                        <option value='markdown'>Markdown</option>
+                                        <option value='plain'>Plain Text</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class='tbStyleRow'>
+                                <label class='tbMiniField'>Line Spacing
+                                    <input id='tbStyleLineSpacing' type='number' min='1.0' max='2.5' step='0.05' value='1.25' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Pad Left (mm)
+                                    <input id='tbStylePadL' type='number' min='0' max='60' step='0.5' value='0' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Pad Right (mm)
+                                    <input id='tbStylePadR' type='number' min='0' max='60' step='0.5' value='0' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>V-Space After (mm)
+                                    <input id='tbStyleVspace' type='number' min='0' max='40' step='0.5' value='4' oninput='tbOnStyleChange()' />
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class='tbStyleGroup'>
+                            <div class='tbStyleGroupTitle'>Columns</div>
+                            <div class='tbStyleRow'>
+                                <label class='tbMiniField'>Columns
+                                    <select id='tbStyleColumnsPreset' onchange='tbOnColumnsPresetChange()'>
+                                        <option value='1'>1 Column (Full Width)</option>
+                                        <option value='2'>2 Equal Columns (50 / 50)</option>
+                                        <option value='3'>3 Equal Columns (33 / 33 / 33)</option>
+                                        <option value='60:40'>2 Columns (60 / 40)</option>
+                                        <option value='40:60'>2 Columns (40 / 60)</option>
+                                        <option value='30:40:30'>3 Columns (30 / 40 / 30)</option>
+                                        <option value='custom'>Custom Ratio&#8230;</option>
+                                    </select>
+                                </label>
+                                <label id='tbStyleColumnsCustomWrap' class='tbMiniField' style='display:none;'>Custom Ratio
+                                    <input id='tbStyleColumnsCustom' type='text' placeholder='e.g. 65:35' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Gap (mm)
+                                    <input id='tbStyleColGap' type='number' min='0' max='30' step='0.5' value='6' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Flow
+                                    <select id='tbStyleColFlow' onchange='tbOnStyleChange()'>
+                                        <option value='balanced'>Balanced (Equal Heights)</option>
+                                        <option value='sequential'>Sequential (Fill Col 1 First)</option>
+                                        <option value='manual'>Manual (:::column splits)</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class='tbStyleRow'>
+                                <label class='tbCheckInline'>
+                                    <input id='tbStyleTitleSpan' type='checkbox' onchange='tbOnStyleChange()' />
+                                    Span <code># H1</code> Title Across All Columns
+                                </label>
+                                <label class='tbMiniField'>Vertical Rule (mm)
+                                    <input id='tbStyleColRule' type='number' min='0' max='2' step='0.05' value='0' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Rule Color
+                                    <input id='tbStyleColRuleColor' type='text' value='lightgrey' oninput='tbOnStyleChange()' />
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class='tbStyleGroup'>
+                            <div class='tbStyleGroupTitle'>Callout Box &amp; Page Fit</div>
+                            <div class='tbStyleRow'>
+                                <label class='tbMiniField'>Border (mm)
+                                    <input id='tbStyleBoxBorder' type='number' min='0' max='3' step='0.05' value='0' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Border Color
+                                    <input id='tbStyleBoxBorderColor' type='text' value='grey' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Box Fill
+                                    <input id='tbStyleBoxFill' type='text' value='none' placeholder='none or #F8FAFC' oninput='tbOnStyleChange()' />
+                                </label>
+                                <label class='tbMiniField'>Box Padding (mm)
+                                    <input id='tbStyleBoxPad' type='number' min='0' max='20' step='0.5' value='4' oninput='tbOnStyleChange()' />
+                                </label>
+                            </div>
+                            <div class='tbStyleRow tbPresetChipsRow'>
+                                <span class='tbRowLabel'>Quick Box Fill:</span>
+                                <button type='button' class='tbChipBtn' onclick='tbApplyBoxPreset("none", 0)'>None</button>
+                                <button type='button' class='tbChipBtn' onclick='tbApplyBoxPreset("#F8FAFC", 0.25)'>Slate Callout</button>
+                                <button type='button' class='tbChipBtn' onclick='tbApplyBoxPreset("#FFFBEB", 0.25)'>Warm Cream</button>
+                                <button type='button' class='tbChipBtn' onclick='tbApplyBoxPreset("#F0FDF4", 0.25)'>Soft Mint</button>
+                                <label class='tbCheckInline' style='margin-left:auto;'>
+                                    <input id='tbStyleKeepTogether' type='checkbox' onchange='tbOnStyleChange()' />
+                                    Keep Together on One Page
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+
+                <div class='tbToolbar'>
+                    <div class='tbToolbarFormatting'>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("h1")' title='Heading 1 (#)'>H1</button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("h2")' title='Heading 2 (##)'>H2</button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("h3")' title='Heading 3 (###)'>H3</button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("bold")' title='Bold (**text**)'><strong>B</strong></button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("italic")' title='Italic (*text*)'><em>I</em></button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("code")' title='Monospace (`code`)'><code>Code</code></button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("ul")' title='Bulleted list'>&#8226; List</button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("ol")' title='Numbered list'>1. List</button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("quote")' title='Blockquote (>)'>&gt; Quote</button>
+                        <button type='button' class='tbToolBtn' onclick='tbApplyMarkdownAction("hr")' title='Horizontal rule (---)'>---</button>
+                        <button type='button' class='tbToolBtn tbToolBtnAccent' onclick='tbApplyMarkdownAction("colsplit")' title='Insert manual column split (:::column)'>Col Split</button>
+                    </div>
+                    <div class='tbViewToggle' role='group' aria-label='Editor view mode'>
+                        <button type='button' id='tbViewBtn_edit' class='tbViewBtn' onclick='tbSetViewMode("edit")'>Edit</button>
+                        <button type='button' id='tbViewBtn_split' class='tbViewBtn is-active' onclick='tbSetViewMode("split")'>Split</button>
+                        <button type='button' id='tbViewBtn_preview' class='tbViewBtn' onclick='tbSetViewMode("preview")'>Preview</button>
+                    </div>
+                </div>
+
+                <div id='tbWorkspace' class='tbWorkspace mode-split'>
+                    <div class='tbEditorCol'>
+                        <textarea id='tbBodyTextarea' class='tbBodyTextarea' placeholder='# Postal History&#10;&#10;Write collector notes in Markdown with **bold**, *italic*, lists, blockquotes, and optional columns...' oninput='tbOnBodyInput()'></textarea>
+                    </div>
+                    <div class='tbPreviewCol'>
+                        <div class='tbPreviewHeader'>
+                            <span>Live Preview</span>
+                            <span id='tbPreviewMeta' class='tbPreviewMeta'>1 col &#183; TN 11pt</span>
+                        </div>
+                        <div id='tbPreviewCanvas' class='tbPreviewCanvas'></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div class='tbModalFooter'>
+            <div class='tbFooterLeft'>
+                <button type='button' id='tbDeleteBtn' class='danger' onclick='tbDeleteCurrentBlock()' disabled>Delete Block</button>
+            </div>
+            <div class='tbFooterCenter'>
+                <span id='tbModalStatus' class='tbModalStatus' role='status'>Ready</span>
+                <a id='tbOpenPreviewPdfLink' class='tbPreviewPdfLink' href='/api/text-blocks/preview-pdf' target='_blank' rel='noopener noreferrer' style='display:none;'>Open Test PDF &#8599;</a>
+            </div>
+            <div class='tbFooterRight'>
+                <button type='button' id='tbTestRenderBtn' class='btn-info' onclick='tbTestRenderPage()' title='Run a real Native PDF layout dry-run on this block and check page count and warnings'>Test Render Page</button>
+                <button type='button' class='btn-subtle' onclick='closeTextBlocksModal()'>Close</button>
+                <button type='button' id='tbSaveBtn' class='primary' onclick='tbSaveCurrentBlock()'>Save Block</button>
+            </div>
+        </div>
+    </div>
+</div>

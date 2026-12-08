@@ -8,7 +8,7 @@ Outcome: analysis completed; no production sizing, album files, or database rows
 This is the project's preserved physical-sizing evidence, shared by existing
 AlbumEasy generation and the native PDF/layout work. Read it before changing
 size inference, mounting-space calculations, image fitting, or row packing.
-The [native PDF roadmap](NATIVE_PDF_IMPLEMENTATION_PLAN.md) tracks implementation;
+The [native PDF roadmap](../archive/NATIVE_PDF_IMPLEMENTATION_PLAN.md) tracks implementation;
 this report records the agreed requirements, completed experiment, and limits.
 The requirements below are agreed; the candidate estimation methods remain
 experimental and have not been implemented in production.
@@ -42,13 +42,13 @@ A 22x25 mm physical stamp with 6 mm total additions becomes a 28x31 mm frame,
 with 3 mm per edge when centred. Achieving 6 mm per edge would require
 12 mm total additions, not reinterpreting existing settings.
 
-The [native PDF roadmap](NATIVE_PDF_IMPLEMENTATION_PLAN.md) records the #77
+The [native PDF roadmap](../archive/NATIVE_PDF_IMPLEMENTATION_PLAN.md) records the #77
 known-size geometry/proof slice and its validation. It does not implement the
 experimental unknown-size estimator or change legacy generation behavior.
 
 ## Inputs and coverage
 
-Album: `/home/ray/AlbumGen2/Albums/United-States`.
+Album: `<albums-root>/United-States`.
 
 | Inventory | Count |
 |---|---:|
@@ -122,7 +122,7 @@ of estimation when no known same-series reference is available.
 
 ### What the baseline means
 
-The inspected global configuration in `/home/ray/AlbumGen2/config.toml` uses
+The inspected global configuration in `<app-dir>/config.toml` uses
 96 DPI, `fit_box`, a 25 mm target height, and 19x25 mm reference dimensions.
 The album-local configuration has no overrides for these sizing keys.
 The current working repository's global configuration has the same settings.
@@ -242,7 +242,7 @@ No candidate is approved as a production replacement by this report.
 Exact analysis command:
 
 ```text
-python3 '/media/ray/320G-2020-06-Program/Rust/Various Scripts/us-stamp-sizing-20261105T031956Z.py'
+python3 '<local-scripts-dir>/us-stamp-sizing-20261105T031956Z.py'
 ```
 
 Analysis started 2026-11-05T03:21:16Z; ended 2026-11-05T03:21:21Z.

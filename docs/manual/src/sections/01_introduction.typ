@@ -43,6 +43,23 @@ Welcome to *Stamp Album Generator 2*! Whether you are organizing a lifelong worl
   )
 ]
 
+#v(4pt)
+#align(center)[
+  #block(
+    fill: rgb("#F0FDF4"),
+    stroke: 1pt + rgb("#16A34A"),
+    inset: 12pt,
+    radius: 4pt,
+    width: 95%,
+    [
+      #text(weight: "bold", size: 11.5pt, fill: rgb("#166534"))[NEW! Tell the Story Behind Your Stamps — Rich Markdown Text Blocks & Multi-Column Pages] \
+      #v(4pt)
+      Stamp albums are more than grids of stamp boxes! With the new *Text Blocks…* editor right inside the Review UI (available in both *Album & PDF Generation* and *Manual Base Stamp Tools*, plus a one-click *+ Series Note* shortcut), you can add magazine-style *2- or 3-column country postal histories*, *era divider pages*, *shaded callout boxes above or below any series*, and *collector appendices*—complete with Markdown bold/italic/lists, true justified text, automatic multi-page flow, *one-click Wikipedia / Grokipedia import*, live preview, and instant *Test Render Page* PDF proofing. See *Section 4.4* for the full walkthrough!
+    ],
+  )
+]
+#v(4pt)
+
 == 1.1 The Quick Start: 3 Steps to Your First Album Page
 
 You do not need to learn any programming or technical commands to get started. In fact, 95% of collectors do all their work directly inside the friendly visual *Review Screen* in their web browser!

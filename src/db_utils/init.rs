@@ -71,7 +71,7 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
         None
     };
 
-    if let Err(init_err) = apply_schema_and_migrations(&conn) {
+    if let Err(init_err) = apply_schema_and_migrations(&conn, !existed_non_empty) {
         error!(
             "Database schema/migration failed for {}: {}",
             db_path, init_err
@@ -96,7 +96,7 @@ pub fn init_db(db_path: &str) -> Result<Connection> {
     Ok(conn)
 }
 
-fn apply_schema_and_migrations(conn: &Connection) -> Result<()> {
+fn apply_schema_and_migrations(conn: &Connection, is_new_db: bool) -> Result<()> {
     // Always create the table first
     conn.execute(
         "CREATE TABLE IF NOT EXISTS stamps (
@@ -310,6 +310,10 @@ fn apply_schema_and_migrations(conn: &Connection) -> Result<()> {
         )",
         [],
     )?;
+
+    if is_new_db {
+        conn.execute_batch(crate::db_utils::text_blocks::CREATE_ALBUM_TEXT_BLOCKS_SQL)?;
+    }
 
     crate::db_utils::migrations::ensure_schema_migrations_table(conn)?;
     crate::db_utils::migrations::run_pending_schema_migrations(conn)?;

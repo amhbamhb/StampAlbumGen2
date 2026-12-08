@@ -1,0 +1,51 @@
+STAMPALBUM 1
+# columns-v1 Variation 1: Equal 50/50 text columns with COLOUR_PAGE_TEXT
+
+ALBUM_PAGES_SIZE     (215.9 279.4)
+ALBUM_PAGES_MARGINS  (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_BORDER   (0.5 0.1 0.0 1.0)
+ALBUM_PAGES_SPACING  (3.0 3.0)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+PAGE_START
+PAGE_VSPACE (3.0)
+PAGE_TEXT_CENTRE (HB 13 "Equal 50/50 Text Columns (PAGE_COLUMN_START)" 3.0)
+PAGE_TEXT (HN 9 "Demonstrates PAGE_COLUMN_START (50.0 5.0 2.5 2.5 5.0) with justified paragraphs, "\
+                "COLOUR_PAGE_TEXT per column, and full-width resumption after PAGE_COLUMN_STOP." 3.0)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+PAGE_COLUMN_START (50.0 5.0 2.5 2.5 5.0)
+COLOUR_PAGE_TEXT (crimson)
+PAGE_TEXT_CENTRE (HB 10 "Left Column (50%)" 2.0)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+Early nineteenth-century postal reforms transformed mail delivery from a costly
+service paid by recipients into an affordable prepaid public system. Adhesive
+postage stamps allowed letters to travel across cantonal and national borders
+under uniform rates, encouraging commerce, scholarship, and family correspondence.\nCollectors
+often place historical background notes in the left column while reserving the
+adjacent right column for printing specifications, watermark keys, or bilingual
+translations.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_NEXT
+COLOUR_PAGE_TEXT (seagreen)
+PAGE_TEXT_CENTRE (HB 10 "Right Column (50%)" 2.0)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+After PAGE_COLUMN_NEXT, the vertical cursor returns to the exact starting height
+of PAGE_COLUMN_START while the horizontal bounds shift to the right half of the
+content area. Multiple sequential paragraphs stack cleanly inside the right column.
+PAGE_TEXT_PARAGRAPH_END
+COLOUR_PAGE_TEXT (darkblue)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+This second paragraph in the right column extends slightly lower than the left
+column. When PAGE_COLUMN_STOP executes, full-width flow automatically resumes
+below whichever column extended further down the page, preventing any overlap
+between columns and subsequent album content.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_STOP
+
+COLOUR_PAGE_TEXT (black)
+PAGE_RULE_H (0.15 0.0 4.0)
+PAGE_TEXT_CENTRE (HB 10 "Full-Width Content Resumes Cleanly Below Both Columns" 2.5)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 5.0 3.0 5.0)
+This concluding paragraph runs across the full printable page width after PAGE_COLUMN_STOP, confirming that both left and right column bounds and the vertical cursor were cleanly restored.
+PAGE_TEXT_PARAGRAPH_END

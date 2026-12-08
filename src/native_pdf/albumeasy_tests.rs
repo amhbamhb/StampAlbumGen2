@@ -1470,3 +1470,66 @@ fn physical_dims_marker_rotates_only_physical_stamp_before_reapplying_clearance(
     );
     Ok(())
 }
+
+#[test]
+fn page_column_mode_scopes_left_and_right_bounds_and_resumes_below_taller_column() -> Result<()> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let source = r#"
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_SPACING (3.0 3.0)
+PAGE_START
+PAGE_COLUMN_START (60.0 4.0 3.0 3.0 4.0)
+ROW_START_FS (HN 7 0.2 4.0)
+STAMP_ADD (26.0 30.0 "Left" "" "1" "")
+PAGE_COLUMN_NEXT
+ROW_START_FS (HN 7 0.2 4.0)
+STAMP_ADD (26.0 60.0 "Tall Right" "" "2" "")
+PAGE_COLUMN_STOP
+PAGE_RULE_H (0.2 0.0 2.0)
+"#;
+    let (_settings, parsed_pages) = build_pages_with_config(source, dir.path(), None)?;
+    assert_eq!(parsed_pages.len(), 1);
+    let page = &parsed_pages[0];
+    let cb = page.layout.content_bounds;
+    let h_space = page.settings.spacing().horizontal_mm();
+    let col_ref_left = (cb.left - h_space).max(page.layout.margin_bounds.left);
+    let col_ref_right = (cb.right + h_space).min(page.layout.margin_bounds.right);
+    let split_x = col_ref_left + (col_ref_right - col_ref_left) * 0.60;
+
+    assert_eq!(page.frames.len(), 2);
+    let left_frame = page.frames[0].0;
+    let right_frame = page.frames[1].0;
+
+    assert!(
+        left_frame.left >= col_ref_left + 4.0 - 0.01 && left_frame.right <= split_x - 3.0 + 0.01,
+        "left stamp frame {:?} should sit inside left 60% column [{}, {}]",
+        left_frame,
+        col_ref_left + 4.0,
+        split_x - 3.0
+    );
+    assert!(
+        right_frame.left >= split_x + 3.0 - 0.01 && right_frame.right <= col_ref_right - 4.0 + 0.01,
+        "right stamp frame {:?} should sit inside right 40% column [{}, {}]",
+        right_frame,
+        split_x + 3.0,
+        col_ref_right - 4.0
+    );
+    assert!(
+        (left_frame.top - right_frame.top).abs() < 0.01,
+        "left and right columns should start at identical top Y"
+    );
+
+    assert_eq!(page.rules.len(), 1);
+    let ((rule_left, rule_y), (rule_right, _), _, _) = page.rules[0];
+    assert!(
+        (rule_left - cb.left).abs() < 0.01 && (rule_right - cb.right).abs() < 0.01,
+        "rule after PAGE_COLUMN_STOP should span full content width"
+    );
+    assert!(
+        rule_y < right_frame.bottom,
+        "rule after PAGE_COLUMN_STOP (y={rule_y}) must sit below the taller right column bottom ({})",
+        right_frame.bottom
+    );
+    Ok(())
+}

@@ -1,0 +1,32 @@
+STAMPALBUM 1
+# Variation 4: Three-Column Balanced Reference Directory (US Letter)
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (6.0 6.0)
+NATIVE_PAGE_BORDER (0.8 0.2 0.0 1.2)
+NATIVE_BORDER_COLOR (#2B5B84)
+ALBUM_PAGES_TITLE (TB 14 "THREE-COLUMN PHILATELIC REFERENCE" 4)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+NATIVE_PAGE_START
+NATIVE_TEXT_BLOCK_START (font=HN size=9.5 align=LEFT pad_l=1.0 pad_r=1.0 vspace=5.0 columns=3 column_gap=5.0 column_flow=balanced column_rule=0.15 column_rule_color=lightgrey title_span=true)
+# Quick Philatelic Reference Glossary
+
+## Printing Methods
+- **Engraved (Intaglio)**: Ink sits in recessed lines, giving crisp raised texture.
+- **Lithography**: Flat planographic printing with smooth, even ink distribution.
+- **Typography**: Relief printing from raised metal type or plates.
+- **Photogravure**: Fine screened cells producing soft tonal gradations.
+
+## Paper Types
+- **Wove**: Uniform mesh with no visible laid lines when held to light.
+- **Laid**: Parallel translucent lines created by the wire dandy roll.
+- **Granite**: Fine coloured silk or wool fibres embedded in the pulp.
+- **Chalky**: Coated surface sensitive to moisture; avoid soaking.
+
+## Perforation Terms
+- **Imperforate**: Separated by scissors; collect with four full margins.
+- **Line Perf**: Perforated in straight passes; corner teeth often uneven.
+- **Comb Perf**: Three sides punched simultaneously for uniform corners.
+- **Roulette**: Slits cut between stamps without removing paper discs.
+NATIVE_TEXT_BLOCK_END

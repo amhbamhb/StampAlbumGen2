@@ -96,7 +96,7 @@ Linux, from the repository root (substitute input/install path as needed):
 work=$(mktemp -d /tmp/albumeasy-margins-XXXXXX)
 cp tests/fixtures/albumeasy/margins-v1/asymmetric.txt "$work/album.txt"
 (cd "$work" && QT_QPA_PLATFORM=offscreen timeout 60s \
-  /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt \
+  <albumeasy-cli> -c album.txt \
   >renderer.stdout.log 2>renderer.stderr.log)
 cat "$work/renderer.stdout.log" "$work/renderer.stderr.log"
 test -s "$work/album.pdf" &&
@@ -120,7 +120,7 @@ of this bundle remain unverified.
 ## Execution evidence and impact
 
 Run root:
-`/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/margins-v1-hG1YJK`
+`<session-temp>/margins-v1-hG1YJK`
 
 All six initial probes used the exact renderer command shown above, with the
 input copied as `album.txt` in separate directories. Four valid cases were
@@ -157,7 +157,7 @@ Final unchanged core-baseline regression (exit 0; **6 passed, 0 failed,
 0 ignored**):
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
 ```
 
 Reference executable and installed help SHA-256 identities match the

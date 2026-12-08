@@ -104,7 +104,7 @@ From the repository root on Linux:
 work=$(mktemp -d /tmp/albumeasy-page-size-XXXXXX)
 cp tests/fixtures/albumeasy/page-size-v1/a4-portrait.txt "$work/album.txt"
 (cd "$work" && QT_QPA_PLATFORM=offscreen timeout 60s \
-  /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt \
+  <albumeasy-cli> -c album.txt \
   >renderer.stdout.log 2>renderer.stderr.log)
 cat "$work/renderer.stdout.log" "$work/renderer.stderr.log"
 test -s "$work/album.pdf" &&
@@ -140,12 +140,12 @@ physical printing of this new bundle remain unverified.
 ## Execution report and logic risks
 
 Run root:
-`/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/page-size-v1-j527uR`
+`<session-temp>/page-size-v1-j527uR`
 
 Each initial case used exactly:
 
 ```bash
-QT_QPA_PLATFORM=offscreen timeout 60s /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt >renderer.stdout.log 2>renderer.stderr.log
+QT_QPA_PLATFORM=offscreen timeout 60s <albumeasy-cli> -c album.txt >renderer.stdout.log 2>renderer.stderr.log
 ```
 
 Each successful case was inspected using:
@@ -187,7 +187,7 @@ Final unchanged core-baseline regression (exit 0; **6 passed, 0 failed,
 0 ignored**):
 
 ```bash
-ALBUMEASY_BASELINE_CANDIDATE=/home/ray/.copilot/session-state/80e32404-199a-4106-9649-659ef9662bab/files/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
+ALBUMEASY_BASELINE_CANDIDATE=<session-temp>/t003-core-verification-6RHMrG/first/album.pdf cargo test --test albumeasy_baseline -- --include-ignored --nocapture
 ```
 
 Error inventory:

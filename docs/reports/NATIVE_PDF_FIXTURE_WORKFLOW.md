@@ -161,7 +161,7 @@ host was:
 
 ```sh
 timeout 60s xvfb-run -a -s '-screen 0 1280x1024x24' \
-  env QT_QPA_PLATFORM=xcb /home/ray/work/AlbumEasy/AlbumEasy.sh -c album.txt
+  env QT_QPA_PLATFORM=xcb <albumeasy-cli> -c album.txt
 ```
 
 The first-pass AlbumEasy command is shown above. Only after the AlbumEasy page

@@ -1,0 +1,31 @@
+STAMPALBUM 1
+# Variation 2: True Justified Alignment, Page Text Colours & Legacy Paragraph Upgrade (US Letter)
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (6.0 6.0)
+NATIVE_PAGE_BORDER (0.8 0.2 0.0 1.2)
+NATIVE_BORDER_COLOR (#2B5B84)
+ALBUM_PAGES_TITLE (TB 14 "JUSTIFIED ALIGNMENT & PAGE TEXT COLOURS" 4)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+NATIVE_PAGE_START
+COLOR_PAGE_TEXT (#1E4A7A)
+PAGE_TEXT_CENTRE (HB 11 "Section coloured via COLOR_PAGE_TEXT (#1E4A7A)" 3.0)
+
+NATIVE_TEXT_BLOCK_START (font=TN size=11 align=JUSTIFIED pad_l=6.0 pad_r=6.0 vspace=5.0)
+## True Inter-Word Justification
+
+This paragraph inherits the active `COLOR_PAGE_TEXT` ink colour (`#1E4A7A`) and demonstrates **true inter-word justification**: every wrapped line aligns cleanly against both the left and right margins, while the final line of each paragraph remains naturally spaced without awkward stretching.
+NATIVE_TEXT_BLOCK_END
+
+COLOUR_PAGE_TEXT (darkslategray)
+NATIVE_TEXT_BLOCK_START (font=HN size=10.5 align=JUSTIFIED color="rgb(110, 35, 35)" pad_l=6.0 pad_r=6.0 vspace=5.0)
+## Inline RGB Override (`rgb(110, 35, 35)`)
+
+Individual text blocks can override the active page text colour using named colours, hex codes (`#RRGGBB` / `#RGB`), or functional `rgb(r, g, b)` notation without affecting surrounding page headings or stamp captions.
+NATIVE_TEXT_BLOCK_END
+
+PAGE_TEXT (HB 10 "Upgraded Legacy PAGE_TEXT_PARAGRAPH_START (JUSTIFIED + COLOUR_PAGE_TEXT):" 2.0)
+PAGE_TEXT_PARAGRAPH_START (TN 10.5 JUSTIFIED 6.0 4.0 6.0)
+Existing AlbumEasy scripts using PAGE_TEXT_PARAGRAPH_START now automatically benefit from true inter-word justification, active COLOUR_PAGE_TEXT ink, and orphan-safe automatic multi-page continuation when a long historical introduction reaches the bottom of the album page.
+PAGE_TEXT_PARAGRAPH_END

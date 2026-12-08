@@ -188,8 +188,8 @@ fn optional_db_upgrade_creates_verified_backup_and_preserves_all_stamps() {
     let before = super::inspect_db_upgrade_status(&conn, &db_str);
     assert!(before.needs_upgrade);
     assert_eq!(before.stamp_count, 2);
-    assert_eq!(before.upgrades.len(), 1);
-    assert!(before.upgrades[0].optional);
+    assert_eq!(before.upgrades.len(), 2);
+    assert!(before.upgrades.iter().all(|u| u.optional));
     // Inspection must remain strictly read-only
     assert!(!super::table_has_column(
         &conn,
@@ -209,6 +209,7 @@ fn optional_db_upgrade_creates_verified_backup_and_preserves_all_stamps() {
         "stamps",
         "native_style_json"
     ));
+    assert!(crate::db_utils::text_blocks::album_text_blocks_table_exists(&conn));
 
     // Backup file should preserve original pre-upgrade rows intact
     let bak_conn = Connection::open(&bak_path).expect("open backup");
@@ -269,6 +270,7 @@ fn optional_db_upgrade_auto_restores_from_backup_on_failure() {
         "stamps",
         "native_style_json"
     ));
+    assert!(!crate::db_utils::text_blocks::album_text_blocks_table_exists(&conn));
     assert!(super::check_sqlite_integrity(&conn).expect("integrity"));
     let sg: String = conn
         .query_row("SELECT sg_number FROM stamps WHERE id = 1", [], |r| {

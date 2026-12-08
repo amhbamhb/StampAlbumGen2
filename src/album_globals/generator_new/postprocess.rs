@@ -95,6 +95,11 @@ fn center_page(
         }
     };
 
+    let has_text_block = cleaned.iter().any(|l| {
+        l.trim_start()
+            .starts_with(crate::db_utils::text_blocks::NATIVE_TEXT_BLOCK_BEGIN_MARKER)
+            || l.trim_start().starts_with("NATIVE_TEXT_BLOCK_START")
+    });
     let page_series = if is_cover {
         Vec::new()
     } else {
@@ -103,7 +108,7 @@ fn center_page(
     let mut current_row_index = 0;
     for line in cleaned {
         if line.starts_with("# ROW_HEIGHT ") {
-            if current_row_index > 0 && row_gap > 0.0 && !is_cover {
+            if current_row_index > 0 && row_gap > 0.0 && !is_cover && !has_text_block {
                 output.push(CENTERING_MARKER.to_string());
                 output.push(super::layout::format_page_vspace_mm(row_gap));
             }
@@ -117,7 +122,8 @@ fn center_page(
         } else {
             output.push(line.to_string());
         }
-        if line.trim() == "PAGE_START" && rows > 0 && !is_cover && top_gap > 0.0 {
+        if line.trim() == "PAGE_START" && rows > 0 && !is_cover && !has_text_block && top_gap > 0.0
+        {
             output.push(CENTERING_MARKER.to_string());
             output.push(super::layout::format_page_vspace_mm(top_gap));
         }

@@ -1,0 +1,687 @@
+/* ===== Album Text Blocks Manager Modal ===== */
+.tbModalBackdrop {
+    z-index: 1200;
+}
+.tbModalDialog {
+    width: min(1180px, 95vw);
+    max-width: 1180px;
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    box-shadow: 0 22px 60px rgba(15, 23, 42, 0.28);
+}
+.tbModalHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 18px 12px;
+    background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+    border-bottom: 1px solid #dbe4ec;
+}
+.tbModalTitleWrap {
+    min-width: 0;
+}
+.tbModalTitleRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.tbModalTitle {
+    margin: 0;
+    font-size: 17px;
+    color: #1e3a5f;
+}
+.tbModalSubtitle {
+    margin-top: 3px;
+    font-size: 12px;
+    color: #475569;
+}
+.tbModalHeaderActions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.tbModalCloseBtn {
+    font-size: 18px;
+    line-height: 1;
+    padding: 4px 10px;
+}
+
+.tbUpgradeBanner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 18px;
+    background: #fffbeb;
+    border-bottom: 1px solid #fde68a;
+    color: #78350f;
+    font-size: 12.5px;
+}
+.tbUpgradeBannerText {
+    flex: 1 1 420px;
+    line-height: 1.4;
+}
+
+.tbImportBar {
+    padding: 10px 18px;
+    background: #eff6ff;
+    border-bottom: 1px solid #bfdbfe;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tbImportBarRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.tbFieldInline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #1e3a5f;
+}
+.tbFieldInline input,
+.tbFieldInline select {
+    padding: 5px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 12.5px;
+    background: #ffffff;
+}
+.tbImportStatus {
+    font-size: 12px;
+    color: #1e40af;
+}
+
+.tbModalBody {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+.tbSidebar {
+    width: 268px;
+    flex: 0 0 268px;
+    border-right: 1px solid #dbe4ec;
+    background: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.tbSidebarHead {
+    padding: 10px 12px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    color: #334155;
+}
+.tbSidebarHint {
+    font-size: 11px;
+    color: #64748b;
+}
+.tbBlockList {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tbEmptyList {
+    padding: 14px 10px;
+    font-size: 12px;
+    color: #64748b;
+    text-align: center;
+    line-height: 1.45;
+}
+.tbBlockItem {
+    border: 1px solid #dbe4ec;
+    border-radius: 8px;
+    background: #ffffff;
+    padding: 8px 9px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: border-color 0.12s, background 0.12s;
+}
+.tbBlockItem:hover {
+    border-color: #93c5fd;
+    background: #f8fbff;
+}
+.tbBlockItem.is-selected {
+    border-color: #2563eb;
+    background: #eff6ff;
+    box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.25);
+}
+.tbBlockItem.is-disabled {
+    opacity: 0.68;
+}
+.tbBlockItemTop {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.tbBlockStatusDot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+.tbBlockStatusDot.on {
+    background: #dcfce7;
+    color: #166534;
+}
+.tbBlockStatusDot.off {
+    background: #e2e8f0;
+    color: #64748b;
+}
+.tbBlockItemTitle {
+    font-size: 13px;
+    font-weight: 600;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1 1 auto;
+}
+.tbBlockItemMeta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    color: #475569;
+}
+.tbBlockItemBadges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.tbMiniTag {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #e2e8f0;
+    color: #334155;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+.tbMiniTagAccent {
+    background: #dbeafe;
+    color: #1e40af;
+}
+.tbReorderBtns {
+    display: inline-flex;
+    gap: 3px;
+    flex-shrink: 0;
+}
+.tbReorderBtn {
+    padding: 1px 5px;
+    font-size: 11px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    border-radius: 4px;
+    cursor: pointer;
+    color: #334155;
+}
+.tbReorderBtn:hover:not(:disabled) {
+    background: #e2e8f0;
+}
+.tbReorderBtn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.tbEditorPane {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 12px 16px;
+    gap: 10px;
+}
+.tbMetaGrid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+    align-items: end;
+}
+.tbMetaGridPlacement {
+    grid-template-columns: 1fr 1fr;
+}
+.tbField {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.tbField label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #334155;
+}
+.tbField input[type='text'],
+.tbField select {
+    padding: 6px 9px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 13px;
+    background: #ffffff;
+    color: #0f172a;
+    width: 100%;
+    box-sizing: border-box;
+}
+.tbCheckChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #1e293b;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.tbPageBreakRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: #334155;
+}
+.tbRowLabel {
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+}
+.tbCheckInline {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: #1e293b;
+    cursor: pointer;
+}
+.tbSourceBadge {
+    margin-left: auto;
+    font-size: 11px;
+}
+
+.tbStyleDetails {
+    border: 1px solid #dbe4ec;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+.tbStyleSummary {
+    padding: 8px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #1e3a5f;
+    cursor: pointer;
+    user-select: none;
+}
+.tbStyleSections {
+    padding: 4px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-top: 1px solid #e2e8f0;
+}
+.tbStyleGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tbStyleGroupTitle {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+}
+.tbStyleRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: flex-end;
+}
+.tbMiniField {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #334155;
+}
+.tbMiniField input,
+.tbMiniField select {
+    padding: 4px 7px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    font-size: 12px;
+    background: #ffffff;
+    min-width: 78px;
+}
+.tbMiniField input[type='number'] {
+    width: 74px;
+}
+.tbColorCombo {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.tbColorCombo input[type='color'] {
+    width: 28px;
+    height: 26px;
+    padding: 1px;
+    min-width: 28px;
+    cursor: pointer;
+}
+.tbColorCombo input[type='text'] {
+    width: 90px;
+}
+.tbPresetChipsRow {
+    align-items: center;
+}
+.tbChipBtn {
+    padding: 3px 8px;
+    font-size: 11px;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+}
+.tbChipBtn:hover {
+    background: #e2e8f0;
+}
+
+.tbToolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    border: 1px solid #dbe4ec;
+    border-radius: 8px;
+    background: #f1f5f9;
+}
+.tbToolbarFormatting {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.tbToolBtn {
+    padding: 4px 8px;
+    font-size: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    background: #ffffff;
+    color: #1e293b;
+    cursor: pointer;
+}
+.tbToolBtn:hover {
+    background: #e2e8f0;
+}
+.tbToolBtnAccent {
+    border-color: #93c5fd;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 600;
+}
+.tbViewToggle {
+    display: inline-flex;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #ffffff;
+}
+.tbViewBtn {
+    border: none;
+    border-right: 1px solid #cbd5e1;
+    background: transparent;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+}
+.tbViewBtn:last-child {
+    border-right: none;
+}
+.tbViewBtn.is-active {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+.tbWorkspace {
+    display: grid;
+    gap: 10px;
+    min-height: 270px;
+    flex: 1 1 280px;
+}
+.tbWorkspace.mode-split {
+    grid-template-columns: 1fr 1fr;
+}
+.tbWorkspace.mode-edit {
+    grid-template-columns: 1fr;
+}
+.tbWorkspace.mode-edit .tbPreviewCol {
+    display: none;
+}
+.tbWorkspace.mode-preview {
+    grid-template-columns: 1fr;
+}
+.tbWorkspace.mode-preview .tbEditorCol {
+    display: none;
+}
+.tbEditorCol,
+.tbPreviewCol {
+    display: flex;
+    flex-direction: column;
+    min-height: 260px;
+}
+.tbBodyTextarea {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 255px;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    resize: vertical;
+    box-sizing: border-box;
+    background: #ffffff;
+    color: #0f172a;
+}
+.tbPreviewCol {
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    overflow: hidden;
+}
+.tbPreviewHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 10px;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 11px;
+    font-weight: 700;
+    color: #475569;
+}
+.tbPreviewMeta {
+    font-weight: 500;
+    color: #64748b;
+}
+.tbPreviewCanvas {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 12px 14px;
+    color: #0f172a;
+    line-height: 1.45;
+}
+.tbPreviewBox {
+    box-sizing: border-box;
+    border-radius: 3px;
+}
+.tbPreviewCanvas h1 {
+    font-size: 1.42em;
+    margin: 0 0 8px;
+    line-height: 1.25;
+}
+.tbPreviewCanvas h2 {
+    font-size: 1.22em;
+    margin: 10px 0 6px;
+    line-height: 1.25;
+}
+.tbPreviewCanvas h3 {
+    font-size: 1.08em;
+    margin: 8px 0 4px;
+    line-height: 1.25;
+}
+.tbPreviewCanvas p {
+    margin: 0 0 8px;
+}
+.tbPreviewCanvas ul,
+.tbPreviewCanvas ol {
+    margin: 0 0 8px;
+    padding-left: 20px;
+}
+.tbPreviewCanvas blockquote {
+    margin: 6px 0 8px;
+    padding: 4px 10px;
+    border-left: 3px solid #94a3b8;
+    color: #475569;
+    font-style: italic;
+}
+.tbPreviewCanvas hr {
+    border: none;
+    border-top: 1px solid #cbd5e1;
+    margin: 10px 0;
+}
+.tbPreviewCanvas code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.92em;
+    background: #f1f5f9;
+    padding: 1px 4px;
+    border-radius: 3px;
+}
+.tbPreviewEmpty {
+    color: #94a3b8;
+    font-style: italic;
+}
+.tbPreviewManualCols {
+    display: grid;
+    gap: 14px;
+}
+.tbPreviewManualCol {
+    min-width: 0;
+}
+
+.tbModalFooter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 11px 18px;
+    background: #f8fafc;
+    border-top: 1px solid #dbe4ec;
+}
+.tbFooterLeft,
+.tbFooterCenter,
+.tbFooterRight {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.tbFooterCenter {
+    flex: 1 1 220px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.tbModalStatus {
+    font-size: 12px;
+    color: #334155;
+}
+.tbModalStatus.is-ok {
+    color: #166534;
+    font-weight: 600;
+}
+.tbModalStatus.is-warn {
+    color: #9a3412;
+    font-weight: 600;
+}
+.tbModalStatus.is-err {
+    color: #991b1b;
+    font-weight: 600;
+}
+.tbPreviewPdfLink {
+    font-size: 12px;
+    font-weight: 700;
+    color: #1d4ed8;
+    text-decoration: underline;
+    white-space: nowrap;
+}
+.seriesNoteShortcutBtn {
+    margin-left: 8px;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid #93c5fd;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    cursor: pointer;
+    vertical-align: middle;
+}
+.seriesNoteShortcutBtn:hover {
+    background: #dbeafe;
+}
+
+@media (max-width: 900px) {
+    .tbModalBody {
+        flex-direction: column;
+    }
+    .tbSidebar {
+        width: auto;
+        flex: 0 0 auto;
+        max-height: 170px;
+        border-right: none;
+        border-bottom: 1px solid #dbe4ec;
+    }
+    .tbWorkspace.mode-split {
+        grid-template-columns: 1fr;
+    }
+}

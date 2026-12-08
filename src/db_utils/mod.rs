@@ -9,6 +9,7 @@ pub mod migrations;
 pub mod operations;
 pub mod sort;
 pub mod structs;
+pub mod text_blocks;
 pub mod updates;
 
 // Re-export commonly used items for backward compatibility
@@ -19,4 +20,5 @@ pub use operations::*;
 pub use sort::*;
 pub use stamp_album_db::StampStub;
 pub use structs::*;
+pub use text_blocks::*;
 pub use updates::*;

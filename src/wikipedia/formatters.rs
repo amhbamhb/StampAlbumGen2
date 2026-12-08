@@ -1,6 +1,57 @@
 use crate::config::Config;
 use crate::wikipedia::models::ContentSource;
 
+/// Build a canonical article URL for attribution notices.
+pub fn build_source_article_url(topic: &str, source: &ContentSource) -> String {
+    let slug = crate::wikipedia::fetchers::build_topic_slug_candidates(topic)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| topic.trim().replace([' ', '-'], "_"));
+    match source {
+        ContentSource::Wikipedia => format!(
+            "https://en.wikipedia.org/wiki/Postage_stamps_and_postal_history_of_{}",
+            slug
+        ),
+        ContentSource::Grokipedia => format!(
+            "https://grokipedia.com/page/Postage_stamps_and_postal_history_of_{}",
+            slug
+        ),
+    }
+}
+
+/// Build a standard collector-friendly Markdown attribution block required by
+/// Wikimedia Terms of Use (CC BY-SA 4.0) or Grokipedia (xAI Community License).
+pub fn build_source_attribution_markdown(topic: &str, source: &ContentSource) -> String {
+    let url = build_source_article_url(topic, source);
+    let display_topic = topic.replace(['-', '_'], " ");
+    let clean_topic = display_topic.trim();
+    match source {
+        ContentSource::Wikipedia => format!(
+            "---\n\n> *Source: Adapted from Wikipedia (\"Postage stamps and postal history of {}\", `{}`), licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0 — `https://creativecommons.org/licenses/by-sa/4.0/`).*",
+            clean_topic, url
+        ),
+        ContentSource::Grokipedia => format!(
+            "---\n\n> *Source: Adapted from Grokipedia (`{}`), Powered by xAI. Licensed under the xAI Community License Agreement (and CC BY-SA 4.0 where adapted from Wikipedia — `https://creativecommons.org/licenses/by-sa/4.0/`).*",
+            url
+        ),
+    }
+}
+
+/// Plain-text attribution line for legacy AlbumEasy `.txt` paragraph projection.
+pub fn build_source_attribution_plain(topic: &str, source: &ContentSource) -> String {
+    let url = build_source_article_url(topic, source);
+    match source {
+        ContentSource::Wikipedia => format!(
+            "Source: Adapted from Wikipedia ({}), licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).",
+            url
+        ),
+        ContentSource::Grokipedia => format!(
+            "Source: Adapted from Grokipedia ({}), Powered by xAI — xAI Community License Agreement (and CC BY-SA 4.0 where adapted from Wikipedia).",
+            url
+        ),
+    }
+}
+
 /// Generate AlbumEasy PAGE_TEXT_PARAGRAPH commands for content
 pub fn format_content_for_album(
     content: &str,
@@ -99,6 +150,28 @@ pub fn format_content_for_album(
         i += 1;
     }
 
+    if !content.contains("CC BY-SA 4.0") && !content.contains("xAI Community License") {
+        let attribution = match source {
+            ContentSource::Wikipedia => {
+                "Source: Adapted from Wikipedia (https://en.wikipedia.org/), licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)."
+            }
+            ContentSource::Grokipedia => {
+                "Source: Adapted from Grokipedia (https://grokipedia.com/), Powered by xAI — xAI Community License Agreement (and CC BY-SA 4.0 where adapted from Wikipedia)."
+            }
+        };
+        lines.push(format!(
+            "PAGE_TEXT_PARAGRAPH_START({} {} {} {:.1} {:.1} {:.1})",
+            paragraph_font,
+            paragraph_font_size,
+            paragraph_alignment,
+            paragraph_padding,
+            paragraph_vspace,
+            paragraph_right_padding
+        ));
+        lines.push(attribution.to_string());
+        lines.push("PAGE_TEXT_PARAGRAPH_END".to_string());
+    }
+
     lines
 }
 
@@ -106,3 +179,7 @@ pub fn format_content_for_album(
 pub fn format_wikipedia_content_for_album(content: &str, config: &Config) -> Vec<String> {
     format_content_for_album(content, &ContentSource::Wikipedia, config)
 }
+
+#[cfg(test)]
+#[path = "formatters_tests.rs"]
+mod tests;

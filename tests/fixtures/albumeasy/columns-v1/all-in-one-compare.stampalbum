@@ -1,0 +1,185 @@
+STAMPALBUM 1
+# columns-v1 All-In-One Comprehensive Showcase (All 4 Variations, 4 US Letter Pages)
+
+ALBUM_PAGES_SIZE     (215.9 279.4)
+ALBUM_PAGES_MARGINS  (12.0 12.0 12.0 12.0)
+ALBUM_PAGES_BORDER   (0.5 0.1 0.0 1.0)
+ALBUM_PAGES_SPACING  (3.0 3.0)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+# ==============================================================================
+# Page 1: Variation 1 — Equal 50/50 Text Columns with COLOUR_PAGE_TEXT
+# ==============================================================================
+PAGE_START
+PAGE_VSPACE (3.0)
+PAGE_TEXT_CENTRE (HB 13 "Variation 1: Equal 50/50 Text Columns (PAGE_COLUMN_START)" 3.0)
+PAGE_TEXT (HN 9 "Demonstrates PAGE_COLUMN_START (50.0 5.0 2.5 2.5 5.0) with justified paragraphs, "\
+                "COLOUR_PAGE_TEXT per column, and full-width resumption after PAGE_COLUMN_STOP." 3.0)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+PAGE_COLUMN_START (50.0 5.0 2.5 2.5 5.0)
+COLOUR_PAGE_TEXT (crimson)
+PAGE_TEXT_CENTRE (HB 10 "Left Column (50%)" 2.0)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+Early nineteenth-century postal reforms transformed mail delivery from a costly
+service paid by recipients into an affordable prepaid public system. Adhesive
+postage stamps allowed letters to travel across cantonal and national borders
+under uniform rates, encouraging commerce, scholarship, and family correspondence.\nCollectors
+often place historical background notes in the left column while reserving the
+adjacent right column for printing specifications, watermark keys, or bilingual
+translations.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_NEXT
+COLOUR_PAGE_TEXT (seagreen)
+PAGE_TEXT_CENTRE (HB 10 "Right Column (50%)" 2.0)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+After PAGE_COLUMN_NEXT, the vertical cursor returns to the exact starting height
+of PAGE_COLUMN_START while the horizontal bounds shift to the right half of the
+content area. Multiple sequential paragraphs stack cleanly inside the right column.
+PAGE_TEXT_PARAGRAPH_END
+COLOUR_PAGE_TEXT (darkblue)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+This second paragraph in the right column extends slightly lower than the left
+column. When PAGE_COLUMN_STOP executes, full-width flow automatically resumes
+below whichever column extended further down the page, preventing any overlap
+between columns and subsequent album content.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_STOP
+
+COLOUR_PAGE_TEXT (black)
+PAGE_RULE_H (0.15 0.0 4.0)
+PAGE_TEXT_CENTRE (HB 10 "Full-Width Content Resumes Cleanly Below Both Columns" 2.5)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 5.0 3.0 5.0)
+This concluding paragraph runs across the full printable page width after PAGE_COLUMN_STOP, confirming that both left and right column bounds and the vertical cursor were cleanly restored.
+PAGE_TEXT_PARAGRAPH_END
+
+# ==============================================================================
+# Page 2: Variation 2 — Asymmetric 60/40 & Shorthand Signatures
+# ==============================================================================
+PAGE_START
+PAGE_VSPACE (3.0)
+PAGE_TEXT_CENTRE (HB 13 "Variation 2: Asymmetric 60/40 & Shorthand Column Signatures" 3.0)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+PAGE_TEXT_CENTRE (HB 10 "1. Asymmetric 60% / 40% Split (5-Argument AlbumEasy 4.5.0 Form)" 2.5)
+PAGE_COLUMN_START (60.0 4.0 3.0 3.0 4.0)
+COLOUR_PAGE_TEXT (darkred)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+The wider left column receives sixty percent of the printable width, minus four
+millimeters of outer left padding and three millimeters of inner gutter padding.
+This asymmetric layout is ideal when pairing a detailed historical narrative on
+the left with a compact technical specification sidebar or summary dates on the
+right. Line wrapping and true justification automatically adapt to the wider
+measure.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_NEXT
+COLOUR_PAGE_TEXT (navy)
+PAGE_TEXT_PARAGRAPH_START (TN 10 LEFT 0.0 3.0 0.0)
+Right Sidebar (40%)\nPrinter: Durheim, Bern\nProcess: Lithography\nPaper: Unwatermarked wove\nPerforation: Imperforate\nQuantity: 1,250,000
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_STOP
+
+COLOUR_PAGE_TEXT (black)
+PAGE_RULE_H (0.15 0.0 4.0)
+PAGE_TEXT_CENTRE (HB 10 "2. Legacy 1-Argument Gap Shorthand: PAGE_COLUMN_START (3.5)" 2.5)
+PAGE_COLUMN_START (3.5)
+PAGE_TEXT_PARAGRAPH_START (TN 9.5 JUSTIFIED 0.0 3.0 0.0)
+AlbumEasy 4.2.1 scripts passed a single padding number (for example 3.5 mm) to add symmetrical space on each side of the center split while keeping equal 50/50 column widths.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_NEXT
+PAGE_TEXT_PARAGRAPH_START (TN 9.5 JUSTIFIED 0.0 3.0 0.0)
+Values up to 10.0 mm in single-argument calls preserve that 4.2.1 behavior, while larger values (such as 65) specify the AlbumEasy 4.5.0 left-column percentage.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_STOP
+
+PAGE_RULE_H (0.15 0.0 4.0)
+PAGE_TEXT_CENTRE (HB 10 "3. Zero-Argument Default: PAGE_COLUMN_START" 2.5)
+PAGE_COLUMN_START
+PAGE_TEXT (HN 9 "Left column default (50%, 0 mm pad)" 2.0)
+PAGE_RULE_H (0.1 2.0 2.0)
+PAGE_COLUMN_NEXT
+PAGE_TEXT_RIGHT (HN 9 "Right column default (50%, 0 mm pad)" 2.0)
+PAGE_RULE_H (0.1 2.0 2.0)
+PAGE_COLUMN_STOP
+
+# ==============================================================================
+# Page 3: Variation 3 — Mixed Stamp Boxes & Text in 50/50 and 70/30 Columns
+# ==============================================================================
+PAGE_START
+PAGE_VSPACE (2.0)
+PAGE_TEXT_CENTRE (HB 12 "Variation 3: Mixed Stamp & Text Layouts Using PAGE_COLUMN_*" 2.5)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+PAGE_COLUMN_START (50 8.0 4.0 4.0 8.0)
+PAGE_TEXT_CENTRE (HN 8 "Left column (50%): tall stamp strip\ncentred in the left hand column." 3.0)
+PAGE_VSPACE (6.0)
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (26.0 60.0 "A tall\nstrip of stamps" "" "1" "")
+
+PAGE_COLUMN_NEXT
+PAGE_TEXT_CENTRE (HN 8 "Right column (50%): three stacked\nstamp rows centred on the right." 3.0)
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (26.0 22.0 "1/2d\ngreen" "" "2" "")
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (60.0 18.0 "1d\nrose red" "" "3" "")
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (32.0 22.0 "1 1/2d\nchestnut" "" "4" "")
+PAGE_COLUMN_STOP
+
+PAGE_VSPACE (2.0)
+PAGE_RULE_H (0.15 0.0 3.0)
+PAGE_TEXT_CENTRE (HN 9.5 "Below: 70% left column (3-stamp row with headings) beside 30% right column (single stamp)." 2.5)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+ROW_ALIGN_MIDDLE
+PAGE_COLUMN_START (70 6.0 4.0 4.0 6.0)
+PAGE_TEXT_CENTRE (HB 10 "Heading Centred in Left 70% Column" 3.0)
+ROW_START_FS (HN 6 0.1 4.0)
+STAMP_ADD (34.0 28.0 "10c" "" "1" "")
+STAMP_HEADING (HN 8 "Sub-Heading\nFirst")
+STAMP_ADD (28.0 36.0 "20c" "" "2" "")
+STAMP_HEADING (HN 8 "Sub-Heading\nSecond")
+STAMP_ADD (28.0 36.0 "30c" "" "3" "")
+STAMP_HEADING (HN 8 "Sub-Heading\nThird")
+
+PAGE_COLUMN_NEXT
+PAGE_TEXT_CENTRE (HB 10 "Right 30%\nColumn" 3.0)
+ROW_START_FS (HN 6 0.1 4.0)
+STAMP_ADD (28.0 36.0 "50c" "" "4" "")
+PAGE_COLUMN_STOP
+
+# ==============================================================================
+# Page 4: Variation 4 — Native Column Aliases + NATIVE_TEXT_BLOCK_START Beside Stamps
+# ==============================================================================
+PAGE_START
+PAGE_VSPACE (3.0)
+PAGE_TEXT_CENTRE (HB 13 "Variation 4: Native Column Aliases — Stamps Beside Rich Text Callout" 3.0)
+PAGE_RULE_H (0.15 0.0 5.0)
+
+NATIVE_PAGE_COLUMN_START (42.0 3.0 4.0 4.0 3.0)
+PAGE_TEXT_CENTRE (HB 10 "1850 Rayon Issues" 2.0)
+PAGE_RULE_H (0.15 4.0 4.0)
+ROW_START_FS (HN 7 0.2 5.0)
+STAMP_ADD (28.0 32.0 "5 Rp.\nRayon I" "Blue" "" "Mi 5")
+STAMP_ADD (28.0 32.0 "10 Rp.\nRayon II" "Yellow" "" "Mi 6")
+ROW_START_FS (HN 7 0.2 5.0)
+STAMP_ADD (28.0 32.0 "15 Rp.\nRayon III" "Vermilion" "" "Mi 10")
+NATIVE_PAGE_COLUMN_NEXT
+NATIVE_TEXT_BLOCK_START (font=TN size=10 align=JUSTIFIED box_border=0.25 box_border_color=navy box_fill=#F4F7FB box_pad=4.0 vspace=3.0)
+## Collector Exhibition Notes
+The **Rayon I, II, and III** federal issues of 1850–1852 replaced cantonal stamps across Switzerland.
+
+---
+
+### Identification Checklist
+- **Rayon I (5 Rappen):** Deep blue or light blue; exists *with* and *without* black frame around the white cross.
+- **Rayon II (10 Rappen):** Printed on distinctive yellow paper; black and red impressions.
+- **Rayon III (15 Rappen):** Vermilion; first issue denominated in both `Rp.` and `Cts.` variants.
+
+> Tip: Pair `NATIVE_PAGE_COLUMN_START` with a shaded `NATIVE_TEXT_BLOCK_START` whenever stamps and rich philatelic commentary sit side-by-side.
+NATIVE_TEXT_BLOCK_END
+NATIVE_PAGE_COLUMN_STOP
+
+PAGE_VSPACE (3.0)
+PAGE_RULE_H (0.15 0.0 3.0)
+PAGE_TEXT_CENTRE (HN 9 "Full-width footer note resumes cleanly beneath the taller column." 2.0)

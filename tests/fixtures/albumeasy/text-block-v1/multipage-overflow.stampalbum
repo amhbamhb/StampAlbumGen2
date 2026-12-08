@@ -1,0 +1,44 @@
+STAMPALBUM 1
+# Variation 6: Automatic Multi-Page Flow, Open-Edge Split Callout Box & Refreshed $PAGES$ Total (US Letter)
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (6.0 6.0)
+NATIVE_PAGE_BORDER (0.8 0.2 0.0 1.2)
+NATIVE_BORDER_COLOR (#1E4A7A)
+ALBUM_PAGES_TITLE (TB 14 "MULTI-PAGE AUTO-PAGINATION & SPLIT CALLOUT" 4)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+NATIVE_PAGE_START
+NATIVE_TEXT_BLOCK_START (font=TN size=11 align=JUSTIFIED pad_l=2.0 pad_r=2.0 vspace=6.0 columns=2 column_gap=6.0 column_flow=balanced column_rule=0.15 title_span=true box_border=0.25 box_border_color=#475569 box_fill=#F8FAFC box_pad=4.0)
+# Extended Postal History Archive (Auto-Paginated)
+
+## Chapter 1 — Origins of Prepaid Postage
+
+Before uniform national postage rates took effect in the mid-nineteenth century, letters were charged according to both distance travelled and the number of folded sheets, usually paid by the recipient upon delivery. Refused letters imposed heavy administrative costs on post offices and slowed commercial correspondence throughout Europe.
+
+The introduction of adhesive postage stamps transformed public communication almost overnight. By fixing a low, uniform domestic rate payable in advance by the sender, postal administrations dramatically increased mail volume while simplifying accounting at every local post office.
+
+## Chapter 2 — Cantonal Pioneers
+
+In Switzerland, regional autonomy meant that individual cantons experimented with adhesive stamps years before federal unification. Zürich introduced its famous 4 and 6 Rappen stamps in March 1843, followed within months by Geneva's ingenious *Double Geneva* pair designed to serve either as a single 5-centime local stamp or an uncut 10-centime cantonal stamp.
+
+Basel followed in 1845 with the celebrated *Basel Dove*, the world's first tricolour embossed postage stamp. Designed by architect Melchior Berri and printed in Frankfurt, its delicate crimson, pale blue, and black palette remains an icon of classical graphic design.
+
+## Chapter 3 — Federal Lithographs
+
+When the federal postal administration assumed control in 1849, demand for stamps surged immediately. Lithographic stones prepared in Bern allowed rapid production of the *Orts-Post*, *Poste Locale*, and *Rayon* denominations, each printed in sheets of forty individually transferred subjects.
+
+Because every position on the lithographic stone carried minute transfer flaws, modern specialists reconstruct complete forty-subject sheets — a discipline known as **plating**. Even small differences in the frame lines, corner numerals, or central cross hatching identify the exact printing stone and sheet position.
+
+## Chapter 4 — Embossed Silk-Thread Definitives
+
+In 1854, the embossed *Sitting Helvetia* series replaced the lithographs with a striking neoclassical design inspired by British and Munich intaglio techniques. Printed on paper embedded with coloured silk threads (`green`, `red`, `blue`, `black`, and `yellow`), the series served domestic and international Swiss correspondence for nearly a decade.
+
+Early printings in Munich display exceptionally crisp embossing and deep, saturated inks, while later Bern printings show softer relief and wider colour variation. Collectors prize four-margin imperforate copies tied to folded letters showing clear transit and arrival markings.
+
+## Chapter 5 — Perforated Modern Era
+
+The arrival of perforated sheets in 1862 ushered in modern stamp production, ending the need for postal clerks to cut stamps apart with shears. Over the ensuing decades, engraved landscapes, Pro Juventute semi-postals, and alpine airmail issues established Switzerland's enduring reputation for technical excellence in security printing.
+
+> Archival summary: When an article spans multiple pages, full pages fill sequentially across columns, the final page automatically balances its columns, open-bottom/open-top callout borders continue cleanly across the break, and `$PAGES$` updates automatically across every page footer.
+NATIVE_TEXT_BLOCK_END

@@ -2309,6 +2309,7 @@ function render(options) {
         <div class='leftActionBtns'>
             <button class='btn-info EditCurrentBaseStamp' onclick='openLeftEditor("edit")' title='Edit stamp details, toggle per-field print visibility, and preview live album text'>Edit Current${leftVisOverrideCount ? `<span class='stampStyleBtnBadge' title='${leftVisOverrideCount} per-stamp print override(s)'>${leftVisOverrideCount}</span>` : ''}</button>
             <button id='stampStyleOpenBtn' class='btn-config' onclick='openStampStyleModal()' title='Customize per-stamp Native PDF frame, background, side/image labels, and image display (saved in SQLite)'>&#x1F3A8; Stamp Style&#8230;${leftStylePills.length ? `<span class='stampStyleBtnBadge'>${leftStylePills.length}</span>` : ''}</button>
+            <button id='leftTextBlocksOpenBtn' class='btn-info' type='button' onclick='openTextBlocksModal()' title='Create and manage rich Markdown country intros, era divider pages, multi-column notes, series notes, and appendices'>&#x1F4DD; Text Blocks&#8230;${(typeof tbState !== 'undefined' && Array.isArray(tbState.blocks) && tbState.blocks.filter(x => x.enabled).length) ? `<span id='leftTextBlocksBadge' class='stampStyleBtnBadge'>${tbState.blocks.filter(x => x.enabled).length}</span>` : `<span id='leftTextBlocksBadge' class='stampStyleBtnBadge' style='display:none;'>0</span>`}</button>
             <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
             <button class='warn' onclick='clearCurrentLeftColnectLink()' ${b(l.colnect_id) ? '' : 'disabled'}>Clear Colnect Link</button>
             <button class='danger DeleteCurrentCandidateButton' onclick='deleteCurrentLeft()'>Delete Current</button>
@@ -2336,7 +2337,7 @@ function render(options) {
   document.getElementById('leftPanel').innerHTML = `
         <div class='panelCard'>
             <div class='panelHead'>
-                <strong>Base Stamp</strong> ${html(leftCatalogTypeLabel)} #=${html(fmt(l.sg_number))} | Year=${html(fmt(l.year))} | Series=${html(fmt(l.series))}
+                <strong>Base Stamp</strong> ${html(leftCatalogTypeLabel)} #=${html(fmt(l.sg_number))} | Year=${html(fmt(l.year))} | Series=${html(fmt(l.series))}${b(l.series) ? ` <button type='button' id='seriesNoteShortcutBtn' class='seriesNoteShortcutBtn' onclick='openCurrentLeftSeriesNote()' title='Add or edit a Markdown note placed above or below this stamp series'>+ Series Note</button>` : ''}
             </div>
             <div class='panelBody'>
                 ${imageBox(leftImg, 'StampWorld image')}
@@ -6557,6 +6558,17 @@ async function restoreSelectedDbBackupByIndex(idx) {
 initCollapsibleSections();
 initCompareScrollSync();
 render();
+function openCurrentLeftSeriesNote() {
+    const cur = (Array.isArray(left) && leftIdx >= 0 && leftIdx < left.length) ? left[leftIdx] : null;
+    const seriesName = cur ? String(cur.series || '').trim() : '';
+    if (typeof openSeriesNoteShortcut === 'function') {
+        openSeriesNoteShortcut(seriesName);
+    }
+}
+
 checkDbUpgradeStatus(true);
 loadDbBackupsStatus();
+if (typeof refreshTextBlocksBadge === 'function') {
+    refreshTextBlocksBadge();
+}
 {footer_year_update_js}

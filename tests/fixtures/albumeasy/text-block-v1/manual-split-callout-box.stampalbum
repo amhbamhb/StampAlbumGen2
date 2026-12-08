@@ -1,0 +1,31 @@
+STAMPALBUM 1
+# Variation 5: Manual 60:40 Column Split inside a Shaded Callout Box Above a Stamp Row (US Letter)
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (6.0 6.0)
+NATIVE_PAGE_BORDER (0.8 0.2 0.0 1.2)
+NATIVE_BORDER_COLOR (#1E4A7A)
+ALBUM_PAGES_TITLE (TB 14 "SERIES CALLOUT BOX - MANUAL 60:40 SPLIT" 4)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+NATIVE_PAGE_START
+NATIVE_TEXT_BLOCK_START (font=TN size=10 align=JUSTIFIED pad_l=2.0 pad_r=2.0 vspace=6.0 columns=60:40 column_gap=6.0 column_flow=manual column_rule=0.15 column_rule_color=#CBD5E1 box_border=0.3 box_border_color=#1E4A7A box_fill=#F4F7FB box_pad=4.5 keep_together=true)
+## Historical Context — 1850 Rayon Series
+
+Issued following the 1849 unification of the Swiss federal postal service, the *Rayon* lithographs replaced cantonal stamps across all territories. Because plates were redrawn several times, collectors distinguish **framed cross** (`Type I`) and **unframed cross** (`Type II`) printings as major varieties.
+:::column
+## Technical Details
+
+- **Printer:** Lithography, Carl Durheim (Bern)
+- **Paper:** Wove, unwatermarked
+- **Perforation:** Imperforate
+- **Values:** 5 Rp, 10 Rp, 15 Rp
+- **Catalogue:** `Zumstein 13–20`
+NATIVE_TEXT_BLOCK_END
+
+ROW_ALIGN_MIDDLE
+ROW_START_FS (HN 7 0.2 8.0)
+STAMP_ADD (34.0 34.0 "5 Rp" "Rayon I" "Framed" "1850")
+STAMP_ADD (34.0 34.0 "10 Rp" "Rayon II" "Yellow" "1850")
+STAMP_ADD (34.0 34.0 "15 Rp" "Rayon III" "Sm. 15" "1852")
+STAMP_ADD (34.0 34.0 "15 Rp" "Rayon III" "Lg. 15" "1852")
