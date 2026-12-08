@@ -1593,8 +1593,45 @@ where
     )
     .await;
 
+    // Load enabled collector text blocks (gracefully empty if DB has not opted in)
+    let enabled_text_blocks =
+        crate::db_utils::text_blocks::list_enabled_text_blocks(conn, None).unwrap_or_default();
+    let mut standalone_before_stamps: Vec<crate::db_utils::text_blocks::AlbumTextBlock> =
+        Vec::new();
+    let mut standalone_by_year: Vec<(
+        Option<i32>,
+        crate::db_utils::text_blocks::AlbumTextBlock,
+        bool,
+    )> = Vec::new();
+    let mut series_above_blocks: Vec<crate::db_utils::text_blocks::AlbumTextBlock> = Vec::new();
+    let mut series_below_blocks: Vec<crate::db_utils::text_blocks::AlbumTextBlock> = Vec::new();
+    let mut appendix_blocks: Vec<crate::db_utils::text_blocks::AlbumTextBlock> = Vec::new();
+    for tb in enabled_text_blocks {
+        match tb.anchor_type.trim() {
+            "standalone_page" => {
+                let key = tb.anchor_key.trim();
+                if key.is_empty() {
+                    standalone_before_stamps.push(tb);
+                } else {
+                    let parsed_yr = key.parse::<i32>().ok();
+                    standalone_by_year.push((parsed_yr, tb, false));
+                }
+            }
+            "series_above" => series_above_blocks.push(tb),
+            "series_below" => series_below_blocks.push(tb),
+            "appendix" => appendix_blocks.push(tb),
+            _ => {}
+        }
+    }
+
     // Start page counter after the globals section
-    let starting_page_number = pages_from_globals + 1;
+    let mut starting_page_number = pages_from_globals + 1;
+    for block in &standalone_before_stamps {
+        if crate::db_utils::text_blocks::emit_text_block_for_album(&mut output, block, true).is_ok()
+        {
+            starting_page_number += 1;
+        }
+    }
 
     // Emit page header for first stamp page
     let _ = crate::album_globals::generator_new::layout::write_stamp_page_header(
@@ -2171,6 +2208,86 @@ where
             }
         }
         let config = series_config;
+
+        // Emit any year-anchored standalone_page text blocks due before this series
+        let series_first_year = stamp_rows
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|s| s.attrs.get("year"))
+            .and_then(|y| y.trim().parse::<i32>().ok());
+        if let Some(sy) = series_first_year {
+            for (target_yr, block, emitted) in &mut standalone_by_year {
+                if !*emitted && target_yr.is_some_and(|ty| ty <= sy) {
+                    let needs_break = rows_on_page > 0 || current_height > 0.0;
+                    if crate::db_utils::text_blocks::emit_text_block_for_album(
+                        &mut output,
+                        block,
+                        needs_break,
+                    )
+                    .is_ok()
+                    {
+                        if needs_break {
+                            page_counter += 1;
+                        }
+                        *emitted = true;
+                        if block.page_break_after {
+                            let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                                &mut output,
+                                &mut page_counter,
+                                &config,
+                            );
+                            current_height = 0.0;
+                            rows_on_page = 0;
+                        } else {
+                            current_height +=
+                                crate::db_utils::text_blocks::estimate_inline_text_block_height_mm(
+                                    block,
+                                );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Emit any series_above text blocks anchored to this series
+        if !stamp_rows.is_empty() {
+            for block in series_above_blocks
+                .iter()
+                .filter(|b| b.anchor_key.trim().eq_ignore_ascii_case(series.trim()))
+            {
+                if block.page_break_before && (rows_on_page > 0 || current_height > 0.0) {
+                    let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                        &mut output,
+                        &mut page_counter,
+                        &config,
+                    );
+                    current_height = 0.0;
+                    rows_on_page = 0;
+                }
+                if crate::db_utils::text_blocks::emit_text_block_for_album(
+                    &mut output,
+                    block,
+                    false,
+                )
+                .is_ok()
+                {
+                    if block.page_break_after {
+                        let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                            &mut output,
+                            &mut page_counter,
+                            &config,
+                        );
+                        current_height = 0.0;
+                        rows_on_page = 0;
+                    } else {
+                        current_height +=
+                            crate::db_utils::text_blocks::estimate_inline_text_block_height_mm(
+                                block,
+                            );
+                    }
+                }
+            }
+        }
 
         let mut header_written = false;
         // Buffer header lines so we only write them when we actually emit
@@ -2983,7 +3100,60 @@ where
             rows_on_page += 1;
             row_idx += 1;
         }
+
+        // Emit any series_below text blocks anchored to this series
+        if !stamp_rows.is_empty() {
+            for block in series_below_blocks
+                .iter()
+                .filter(|b| b.anchor_key.trim().eq_ignore_ascii_case(series.trim()))
+            {
+                if block.page_break_before && (rows_on_page > 0 || current_height > 0.0) {
+                    let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                        &mut output,
+                        &mut page_counter,
+                        &config,
+                    );
+                    current_height = 0.0;
+                    rows_on_page = 0;
+                }
+                if crate::db_utils::text_blocks::emit_text_block_for_album(
+                    &mut output,
+                    block,
+                    false,
+                )
+                .is_ok()
+                {
+                    if block.page_break_after {
+                        let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                            &mut output,
+                            &mut page_counter,
+                            &config,
+                        );
+                        current_height = 0.0;
+                        rows_on_page = 0;
+                    } else {
+                        current_height +=
+                            crate::db_utils::text_blocks::estimate_inline_text_block_height_mm(
+                                block,
+                            );
+                    }
+                }
+            }
+        }
     }).expect("for_each_series failed");
+
+    // Emit any remaining standalone_page blocks (non-numeric or post-final-year) and appendix blocks
+    for (_, block, emitted) in &standalone_by_year {
+        if !*emitted {
+            let _ =
+                crate::db_utils::text_blocks::emit_text_block_for_album(&mut output, block, true);
+        }
+    }
+    for (idx, block) in appendix_blocks.iter().enumerate() {
+        let emit_break = idx == 0 || block.page_break_before;
+        let _ =
+            crate::db_utils::text_blocks::emit_text_block_for_album(&mut output, block, emit_break);
+    }
 
     // Finalize: we've written to a temp file. Flush buffer and promote it into place only if it
     // contains STAMP lines; otherwise remove the temp and leave existing file intact.

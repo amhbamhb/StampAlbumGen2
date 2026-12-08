@@ -708,11 +708,27 @@ pub async fn write_globals<W: Write>(
             writer,
             "################################################################################"
         );
+    }
 
-        // Add Wikipedia content section if enabled
-        if cfg_include_wikipedia {
-            page_counter = add_wikipedia_section(writer, album_name, &cfg, page_counter, conn_opt);
+    // Emit collector-authored country_intro text blocks from album_text_blocks
+    // independently of print_flag_cover. Legacy wikipedia_cache.db auto-emission
+    // remains as a fallback when no country_intro block exists and include_wikipedia=true.
+    let country_intro_blocks: Vec<crate::db_utils::text_blocks::AlbumTextBlock> = conn_opt
+        .and_then(|c| crate::db_utils::text_blocks::list_enabled_text_blocks(c, None).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|b| b.anchor_type.eq_ignore_ascii_case("country_intro"))
+        .collect();
+
+    if !country_intro_blocks.is_empty() {
+        for block in &country_intro_blocks {
+            if crate::db_utils::text_blocks::emit_text_block_for_album(writer, block, true).is_ok()
+            {
+                page_counter += 1;
+            }
         }
+    } else if cfg_print_flag_cover && cfg_include_wikipedia {
+        page_counter = add_wikipedia_section(writer, album_name, &cfg, page_counter, conn_opt);
     }
 
     page_counter // Return the total number of pages created

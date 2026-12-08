@@ -1,6 +1,6 @@
 # Planning Document: Native PDF Rich Text Blocks, Columns & Review UI Authoring
 
-**Status:** In Progress — Phases 1A (#191) & 1B (#192) Implemented; Phases 2–4 Planned  
+**Status:** In Progress — Phases 1A (#191), 1B (#192) & 2 (#193) Implemented; Phases 3–4 Planned  
 **Target Version:** Post-v1.16.3 (`STAMPALBUM 1` extension)  
 **Related Trackers:** [`ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md`](../guides/ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md), [`NATIVE_PDF_COMMAND_CHECKLIST.md`](../guides/NATIVE_PDF_COMMAND_CHECKLIST.md)
 
@@ -302,7 +302,7 @@ Each phase uses its own GitHub issue and `feature/issue-<num>-<short-name>` bran
 - Implement region-scoping column state in `src/native_pdf/albumeasy.rs` so existing AlbumEasy `.txt` scripts using `PAGE_COLUMN_START` / `PAGE_COLUMN_NEXT` / `PAGE_COLUMN_STOP` render both text columns and mixed stamp+text columns (matching [`docs/easy/Columns.txt`](../easy/Columns.txt)).
 - Add conformance fixture family `tests/fixtures/albumeasy/columns-v1/` (Pass 1 AlbumEasy reference + Pass 2 native & raw proofs) and `tests/native_pdf_columns.rs`.
 
-### Phase 2: SQLite `album_text_blocks` Opt-In Table & Generator Integration
+### Phase 2: SQLite `album_text_blocks` Opt-In Table & Generator Integration — **IMPLEMENTED (#193)**
 
 - Add optional migration #6 (`album_text_blocks_table`) in `src/db_utils/migrations.rs` & `src/db_utils/init.rs` with verified backup/rollback tests.
 - Add `TextBlock` CRUD helpers and inject enabled blocks in `src/album_globals/generator.rs` with `.stampalbum` (`NATIVE_TEXT_BLOCK_START/END`) + `.txt` graceful fallback (including `PAGE_COLUMN_START/NEXT/STOP` projection for 2-column blocks).

@@ -649,6 +649,7 @@ pub fn convert_txt_to_stampalbum(
     let mut changes = Vec::new();
     let mut issues = Vec::new();
     let mut in_block_end: Option<&'static str> = None;
+    let mut skipping_native_text_block_fallback = false;
     let raw_lines: Vec<&str> = source.lines().collect();
     let is_hash_banner_rule = |raw: &str| {
         let t = raw.trim();
@@ -924,6 +925,12 @@ pub fn convert_txt_to_stampalbum(
     }
 
     for (index, &raw) in raw_lines.iter().enumerate() {
+        if skipping_native_text_block_fallback {
+            if raw.trim() == crate::db_utils::text_blocks::NATIVE_TEXT_BLOCK_END_MARKER {
+                skipping_native_text_block_fallback = false;
+            }
+            continue;
+        }
         if let Some(end_marker) = in_block_end {
             flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
             lines.push(raw.trim_end().to_string());
@@ -942,6 +949,40 @@ pub fn convert_txt_to_stampalbum(
                 flush_post_stamp_style(&mut post_stamp_style, &mut lines);
                 pending_physical_dims = parse_physical_dims_marker(dims_part);
                 continue;
+            }
+            if let Some(json_part) = trimmed_raw
+                .strip_prefix(crate::db_utils::text_blocks::NATIVE_TEXT_BLOCK_BEGIN_MARKER)
+            {
+                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                if let Ok(payload) = serde_json::from_str::<
+                    crate::db_utils::text_blocks::NativeTextBlockMarkerPayload,
+                >(json_part)
+                {
+                    if payload.options.trim().is_empty() {
+                        lines.push("NATIVE_TEXT_BLOCK_START ()".to_string());
+                    } else {
+                        lines.push(format!(
+                            "NATIVE_TEXT_BLOCK_START ({})",
+                            payload.options.trim()
+                        ));
+                    }
+                    for body_line in payload.body.replace("\r\n", "\n").split('\n') {
+                        if body_line
+                            .trim_start()
+                            .to_ascii_uppercase()
+                            .starts_with("NATIVE_TEXT_BLOCK_END")
+                        {
+                            lines.push(format!("\\{body_line}"));
+                        } else {
+                            lines.push(body_line.to_string());
+                        }
+                    }
+                    lines.push("NATIVE_TEXT_BLOCK_END".to_string());
+                    supported_commands += 2;
+                    skipping_native_text_block_fallback = true;
+                    continue;
+                }
             }
             if let Some(json_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_STYLE_MARKER) {
                 flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
