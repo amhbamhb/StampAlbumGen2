@@ -1,0 +1,54 @@
+STAMPALBUM 1
+# columns-v1 Variation 2: Asymmetric 60/40 columns + 0-arg and 1-arg shorthand
+
+ALBUM_PAGES_SIZE     (215.9 279.4)
+ALBUM_PAGES_MARGINS  (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_BORDER   (0.5 0.1 0.0 1.0)
+ALBUM_PAGES_SPACING  (3.0 3.0)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+PAGE_START
+PAGE_VSPACE (3.0)
+PAGE_TEXT_CENTRE (HB 13 "Asymmetric 60/40 & Shorthand Column Signatures" 3.0)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+PAGE_TEXT_CENTRE (HB 10 "1. Asymmetric 60% / 40% Split (5-Argument AlbumEasy 4.5.0 Form)" 2.5)
+PAGE_COLUMN_START (60.0 4.0 3.0 3.0 4.0)
+COLOUR_PAGE_TEXT (darkred)
+PAGE_TEXT_PARAGRAPH_START (TN 10 JUSTIFIED 0.0 3.0 0.0)
+The wider left column receives sixty percent of the printable width, minus four
+millimeters of outer left padding and three millimeters of inner gutter padding.
+This asymmetric layout is ideal when pairing a detailed historical narrative on
+the left with a compact technical specification sidebar or summary dates on the
+right. Line wrapping and true justification automatically adapt to the wider
+measure.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_NEXT
+COLOUR_PAGE_TEXT (navy)
+PAGE_TEXT_PARAGRAPH_START (TN 10 LEFT 0.0 3.0 0.0)
+Right Sidebar (40%)\nPrinter: Durheim, Bern\nProcess: Lithography\nPaper: Unwatermarked wove\nPerforation: Imperforate\nQuantity: 1,250,000
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_STOP
+
+COLOUR_PAGE_TEXT (black)
+PAGE_RULE_H (0.15 0.0 4.0)
+PAGE_TEXT_CENTRE (HB 10 "2. Legacy 1-Argument Gap Shorthand: PAGE_COLUMN_START (3.5)" 2.5)
+PAGE_COLUMN_START (3.5)
+PAGE_TEXT_PARAGRAPH_START (TN 9.5 JUSTIFIED 0.0 3.0 0.0)
+AlbumEasy 4.2.1 scripts passed a single padding number (for example 3.5 mm) to add symmetrical space on each side of the center split while keeping equal 50/50 column widths.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_NEXT
+PAGE_TEXT_PARAGRAPH_START (TN 9.5 JUSTIFIED 0.0 3.0 0.0)
+Values up to 10.0 mm in single-argument calls preserve that 4.2.1 behavior, while larger values (such as 65) specify the AlbumEasy 4.5.0 left-column percentage.
+PAGE_TEXT_PARAGRAPH_END
+PAGE_COLUMN_STOP
+
+PAGE_RULE_H (0.15 0.0 4.0)
+PAGE_TEXT_CENTRE (HB 10 "3. Zero-Argument Default: PAGE_COLUMN_START" 2.5)
+PAGE_COLUMN_START
+PAGE_TEXT (HN 9 "Left column default (50%, 0 mm pad)" 2.0)
+PAGE_RULE_H (0.1 2.0 2.0)
+PAGE_COLUMN_NEXT
+PAGE_TEXT_RIGHT (HN 9 "Right column default (50%, 0 mm pad)" 2.0)
+PAGE_RULE_H (0.1 2.0 2.0)
+PAGE_COLUMN_STOP

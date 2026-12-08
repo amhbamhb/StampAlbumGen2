@@ -1,0 +1,41 @@
+STAMPALBUM 1
+# columns-v1 Variation 4: Native column aliases + NATIVE_TEXT_BLOCK_START beside stamps
+
+ALBUM_PAGES_SIZE     (215.9 279.4)
+ALBUM_PAGES_MARGINS  (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_BORDER   (0.5 0.1 0.0 1.0)
+ALBUM_PAGES_SPACING  (3.0 3.0)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+PAGE_START
+PAGE_VSPACE (3.0)
+PAGE_TEXT_CENTRE (HB 13 "Native Column Aliases: Stamps Beside Rich Text Callout" 3.0)
+PAGE_RULE_H (0.15 0.0 5.0)
+
+NATIVE_PAGE_COLUMN_START (42.0 3.0 4.0 4.0 3.0)
+PAGE_TEXT_CENTRE (HB 10 "1850 Rayon Issues" 2.0)
+PAGE_RULE_H (0.15 4.0 4.0)
+ROW_START_FS (HN 7 0.2 5.0)
+STAMP_ADD (28.0 32.0 "5 Rp.\nRayon I" "Blue" "" "Mi 5")
+STAMP_ADD (28.0 32.0 "10 Rp.\nRayon II" "Yellow" "" "Mi 6")
+ROW_START_FS (HN 7 0.2 5.0)
+STAMP_ADD (28.0 32.0 "15 Rp.\nRayon III" "Vermilion" "" "Mi 10")
+NATIVE_PAGE_COLUMN_NEXT
+NATIVE_TEXT_BLOCK_START (font=TN size=10 align=JUSTIFIED box_border=0.25 box_border_color=navy box_fill=#F4F7FB box_pad=4.0 vspace=3.0)
+## Collector Exhibition Notes
+The **Rayon I, II, and III** federal issues of 1850–1852 replaced cantonal stamps across Switzerland.
+
+---
+
+### Identification Checklist
+- **Rayon I (5 Rappen):** Deep blue or light blue; exists *with* and *without* black frame around the white cross.
+- **Rayon II (10 Rappen):** Printed on distinctive yellow paper; black and red impressions.
+- **Rayon III (15 Rappen):** Vermilion; first issue denominated in both `Rp.` and `Cts.` variants.
+
+> Tip: Pair `NATIVE_PAGE_COLUMN_START` with a shaded `NATIVE_TEXT_BLOCK_START` whenever stamps and rich philatelic commentary sit side-by-side.
+NATIVE_TEXT_BLOCK_END
+NATIVE_PAGE_COLUMN_STOP
+
+PAGE_VSPACE (3.0)
+PAGE_RULE_H (0.15 0.0 3.0)
+PAGE_TEXT_CENTRE (HN 9 "Full-width footer note resumes cleanly beneath the taller column." 2.0)

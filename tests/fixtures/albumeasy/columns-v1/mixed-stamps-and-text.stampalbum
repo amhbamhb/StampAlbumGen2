@@ -1,0 +1,52 @@
+STAMPALBUM 1
+# columns-v1 Variation 3: Mixed stamp boxes and text inside 50/50 and 70/30 columns
+
+ALBUM_PAGES_SIZE     (215.9 279.4)
+ALBUM_PAGES_MARGINS  (12.0 12.0 12.0 12.0)
+ALBUM_PAGES_BORDER   (0.5 0.1 0.0 1.0)
+ALBUM_PAGES_SPACING  (3.0 3.0)
+ALBUM_PAGES_FOOTER_NUMBER (HN 8 C 1 "Page " " of $PAGES$")
+
+PAGE_START
+PAGE_VSPACE (2.0)
+PAGE_TEXT_CENTRE (HB 12 "Mixed Stamp & Text Layouts Using PAGE_COLUMN_*" 2.5)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+# Section 1: 50/50 split — tall stamp strip on left, 3 stacked rows on right
+PAGE_COLUMN_START (50 8.0 4.0 4.0 8.0)
+PAGE_TEXT_CENTRE (HN 8 "Left column (50%): tall stamp strip\ncentred in the left hand column." 3.0)
+PAGE_VSPACE (6.0)
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (26.0 60.0 "A tall\nstrip of stamps" "" "1" "")
+
+PAGE_COLUMN_NEXT
+PAGE_TEXT_CENTRE (HN 8 "Right column (50%): three stacked\nstamp rows centred on the right." 3.0)
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (26.0 22.0 "1/2d\ngreen" "" "2" "")
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (60.0 18.0 "1d\nrose red" "" "3" "")
+ROW_START_FS (HN 6 0.1 6.0)
+STAMP_ADD (32.0 22.0 "1 1/2d\nchestnut" "" "4" "")
+PAGE_COLUMN_STOP
+
+PAGE_VSPACE (2.0)
+PAGE_RULE_H (0.15 0.0 3.0)
+PAGE_TEXT_CENTRE (HN 9.5 "Below: 70% left column (3-stamp row with headings) beside 30% right column (single stamp)." 2.5)
+PAGE_RULE_H (0.15 0.0 4.0)
+
+ROW_ALIGN_MIDDLE
+PAGE_COLUMN_START (70 6.0 4.0 4.0 6.0)
+PAGE_TEXT_CENTRE (HB 10 "Heading Centred in Left 70% Column" 3.0)
+ROW_START_FS (HN 6 0.1 4.0)
+STAMP_ADD (34.0 28.0 "10c" "" "1" "")
+STAMP_HEADING (HN 8 "Sub-Heading\nFirst")
+STAMP_ADD (28.0 36.0 "20c" "" "2" "")
+STAMP_HEADING (HN 8 "Sub-Heading\nSecond")
+STAMP_ADD (28.0 36.0 "30c" "" "3" "")
+STAMP_HEADING (HN 8 "Sub-Heading\nThird")
+
+PAGE_COLUMN_NEXT
+PAGE_TEXT_CENTRE (HB 10 "Right 30%\nColumn" 3.0)
+ROW_START_FS (HN 6 0.1 4.0)
+STAMP_ADD (28.0 36.0 "50c" "" "4" "")
+PAGE_COLUMN_STOP

@@ -1,6 +1,6 @@
 # Planning Document: Native PDF Rich Text Blocks, Columns & Review UI Authoring
 
-**Status:** In Progress — Phase 1A Implemented (#191); Phases 1B–4 Planned  
+**Status:** In Progress — Phases 1A (#191) & 1B (#192) Implemented; Phases 2–4 Planned  
 **Target Version:** Post-v1.16.3 (`STAMPALBUM 1` extension)  
 **Related Trackers:** [`ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md`](../guides/ALBUMEASY_VS_NATIVE_PDF_COMMAND_COMPARISON.md), [`NATIVE_PDF_COMMAND_CHECKLIST.md`](../guides/NATIVE_PDF_COMMAND_CHECKLIST.md)
 
@@ -297,7 +297,7 @@ Each phase uses its own GitHub issue and `feature/issue-<num>-<short-name>` bran
 - Upgrade legacy `PAGE_TEXT_PARAGRAPH_START` to share true justification and automatic multi-page continuation.
 - Add conformance fixture family `tests/fixtures/albumeasy/text-block-v1/` (all variations + `all-in-one-compare` + `*-native.pdf`) and `tests/native_pdf_text_block.rs`.
 
-### Phase 1B: AlbumEasy Page-Level Column Compatibility (`PAGE_COLUMN_START` / `NEXT` / `STOP`)
+### Phase 1B: AlbumEasy Page-Level Column Compatibility (`PAGE_COLUMN_START` / `NEXT` / `STOP`) — **IMPLEMENTED (#192)**
 
 - Implement region-scoping column state in `src/native_pdf/albumeasy.rs` so existing AlbumEasy `.txt` scripts using `PAGE_COLUMN_START` / `PAGE_COLUMN_NEXT` / `PAGE_COLUMN_STOP` render both text columns and mixed stamp+text columns (matching [`docs/easy/Columns.txt`](../easy/Columns.txt)).
 - Add conformance fixture family `tests/fixtures/albumeasy/columns-v1/` (Pass 1 AlbumEasy reference + Pass 2 native & raw proofs) and `tests/native_pdf_columns.rs`.

@@ -203,6 +203,9 @@ pub fn suggest_for_validation_error(err: &str) -> ConversionIssue {
     } else if lower.contains("page_text_paragraph") {
         "Make sure every PAGE_TEXT_PARAGRAPH_START has a matching PAGE_TEXT_PARAGRAPH_END on its own line."
             .to_string()
+    } else if lower.contains("page_column") {
+        "Make sure every PAGE_COLUMN_START has matching PAGE_COLUMN_NEXT and PAGE_COLUMN_STOP commands, with valid left-column percentage (5..95) and non-negative padding."
+            .to_string()
     } else if lower.contains("missing album_pages_") {
         "Add the required page setup command (such as ALBUM_PAGES_SIZE, ALBUM_PAGES_MARGINS, or ALBUM_PAGES_SPACING) near the top of the file before the first PAGE_START."
             .to_string()
@@ -1269,6 +1272,12 @@ fn supported(name: &str) -> bool {
             | "PAGE_START_GROUP_END"
             | "PAGE_VSPACE"
             | "PAGE_RULE_H"
+            | "PAGE_COLUMN_START"
+            | "PAGE_COLUMN_NEXT"
+            | "PAGE_COLUMN_STOP"
+            | "NATIVE_PAGE_COLUMN_START"
+            | "NATIVE_PAGE_COLUMN_NEXT"
+            | "NATIVE_PAGE_COLUMN_STOP"
             | "PAGE_TEXT"
             | "PAGE_TEXT_CENTRE"
             | "PAGE_TEXT_RIGHT"
@@ -1372,6 +1381,7 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
     let mut first_statement_seen = false;
     let mut open_paragraph: Option<(Command, Vec<String>)> = None;
     let mut open_text_block: Option<(usize, String, Vec<String>)> = None;
+    let mut continued_line: Option<(usize, String)> = None;
     for (index, raw) in source.lines().enumerate() {
         let line_number = index + 1;
         if let Some((start_line, raw_options, mut body_lines)) = open_text_block.take() {
@@ -1409,7 +1419,25 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
         if let Some((mut para_cmd, mut body_lines)) = open_paragraph.take() {
             let trimmed = strip_comment(raw).trim().trim_end_matches(';').trim();
             if trimmed.eq_ignore_ascii_case("PAGE_TEXT_PARAGRAPH_END") {
-                let joined = body_lines
+                let mut paragraphs: Vec<String> = Vec::new();
+                let mut cur = String::new();
+                for bline in &body_lines {
+                    let t = bline.trim();
+                    if t.is_empty() {
+                        if !cur.is_empty() {
+                            paragraphs.push(std::mem::take(&mut cur));
+                        }
+                    } else {
+                        if !cur.is_empty() {
+                            cur.push(' ');
+                        }
+                        cur.push_str(t);
+                    }
+                }
+                if !cur.is_empty() {
+                    paragraphs.push(cur);
+                }
+                let joined = paragraphs
                     .join("\n")
                     .replace("\\\"", "\"")
                     .replace("\\n", "\n");
@@ -1424,7 +1452,42 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
             }
             continue;
         }
-        let line = strip_comment(raw).trim().trim_end_matches(';').trim();
+        let stripped = strip_comment(raw);
+        let (line_number, owned_line) = if let Some((start_line, mut buf)) = continued_line.take() {
+            let next_part = stripped.trim();
+            if let Some(without_bs) = next_part.strip_suffix('\\') {
+                let seg = without_bs.trim_end();
+                if buf.ends_with('"') && seg.starts_with('"') {
+                    buf.pop();
+                    buf.push_str(&seg[1..]);
+                } else {
+                    if !buf.is_empty() && !seg.is_empty() {
+                        buf.push(' ');
+                    }
+                    buf.push_str(seg);
+                }
+                continued_line = Some((start_line, buf));
+                continue;
+            }
+            if buf.ends_with('"') && next_part.starts_with('"') {
+                buf.pop();
+                buf.push_str(&next_part[1..]);
+            } else {
+                if !buf.is_empty() && !next_part.is_empty() {
+                    buf.push(' ');
+                }
+                buf.push_str(next_part);
+            }
+            (start_line, buf)
+        } else {
+            let trimmed_raw = stripped.trim();
+            if let Some(without_bs) = trimmed_raw.strip_suffix('\\') {
+                continued_line = Some((line_number, without_bs.trim_end().to_string()));
+                continue;
+            }
+            (line_number, trimmed_raw.to_string())
+        };
+        let line = owned_line.trim().trim_end_matches(';').trim();
         if line.is_empty() {
             continue;
         }
@@ -1581,6 +1644,11 @@ fn input_commands(source: &str) -> Result<Vec<Command>> {
                 }
             }
         }
+    }
+    if let Some((start_line, _)) = continued_line {
+        return Err(format!(
+            "Line {start_line}: Unterminated backslash line continuation"
+        ));
     }
     if let Some((start_line, _, _)) = open_text_block {
         return Err(format!(
@@ -2240,6 +2308,102 @@ fn estimate_row_vertical_span(row: &Row) -> f64 {
         .fold(0.0, f64::max)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ColumnModeState {
+    active_col: u8,
+    left_bounds: Bounds,
+    right_bounds: Bounds,
+    start_y: f64,
+    left_bottom_y: f64,
+    start_page_index: usize,
+}
+
+impl ColumnModeState {
+    fn active_bounds(&self) -> Bounds {
+        if self.active_col == 0 {
+            self.left_bounds
+        } else {
+            self.right_bounds
+        }
+    }
+}
+
+fn active_bounds_for_page(page: &ImportedPdfPage, column_mode: Option<ColumnModeState>) -> Bounds {
+    column_mode
+        .map(|col| col.active_bounds())
+        .unwrap_or(page.layout.content_bounds)
+}
+
+fn parse_column_start_bounds(
+    c: &Command,
+    full_bounds: Bounds,
+    default_outer_pad: f64,
+) -> Result<(Bounds, Bounds)> {
+    count(c, 0, 5)?;
+    let (left_pct, outer_l, inner_l, inner_r, outer_r) = match c.args.len() {
+        0 => (50.0, default_outer_pad, 2.0, 2.0, default_outer_pad),
+        1 => {
+            let v0 = n(c, 0)?;
+            if !v0.is_finite() || v0 < 0.0 {
+                return Err("PAGE_COLUMN_START parameter must be nonnegative".into());
+            }
+            if v0 <= 10.0 {
+                // Legacy AlbumEasy 4.2.1 single-argument center-gap padding (mm)
+                (50.0, default_outer_pad, v0, v0, default_outer_pad)
+            } else {
+                // AlbumEasy 4.5.0 left-column width percentage
+                (v0, default_outer_pad, 2.0, 2.0, default_outer_pad)
+            }
+        }
+        2 => {
+            let lp = n(c, 0)?;
+            let ol = n(c, 1)?;
+            (lp, ol, 0.0, 0.0, ol)
+        }
+        3 => {
+            let lp = n(c, 0)?;
+            let ol = n(c, 1)?;
+            let il = n(c, 2)?;
+            (lp, ol, il, il, ol)
+        }
+        4 => {
+            let lp = n(c, 0)?;
+            let ol = n(c, 1)?;
+            let il = n(c, 2)?;
+            let ir = n(c, 3)?;
+            (lp, ol, il, ir, ol)
+        }
+        _ => (n(c, 0)?, n(c, 1)?, n(c, 2)?, n(c, 3)?, n(c, 4)?),
+    };
+    if !left_pct.is_finite() || left_pct <= 5.0 || left_pct >= 95.0 {
+        return Err("PAGE_COLUMN_START left width percentage must be between 5 and 95".into());
+    }
+    for pad in [outer_l, inner_l, inner_r, outer_r] {
+        if !pad.is_finite() || pad < 0.0 {
+            return Err("PAGE_COLUMN_START padding values must be nonnegative".into());
+        }
+    }
+    let total_w = full_bounds.right - full_bounds.left;
+    let split_x = full_bounds.left + total_w * (left_pct / 100.0);
+    let left_bounds = Bounds {
+        left: full_bounds.left + outer_l,
+        right: split_x - inner_l,
+        bottom: full_bounds.bottom,
+        top: full_bounds.top,
+    };
+    let right_bounds = Bounds {
+        left: split_x + inner_r,
+        right: full_bounds.right - outer_r,
+        bottom: full_bounds.bottom,
+        top: full_bounds.top,
+    };
+    if left_bounds.right - left_bounds.left <= 2.0 || right_bounds.right - right_bounds.left <= 2.0
+    {
+        return Err("PAGE_COLUMN_START padding leaves no usable column width".into());
+    }
+    Ok((left_bounds, right_bounds))
+}
+
 fn flush_onto_pages(
     row: &mut Option<Row>,
     pages: &mut Vec<ImportedPdfPage>,
@@ -2247,6 +2411,7 @@ fn flush_onto_pages(
     page_settings: &PageSettings,
     total: usize,
     generation_date: Option<chrono::NaiveDate>,
+    bounds_override: Option<Bounds>,
 ) -> Result<()> {
     let Some(mut active_row) = row.take() else {
         return Ok(());
@@ -2256,9 +2421,13 @@ fn flush_onto_pages(
     }
 
     let expanded = if let Some(current_page) = pages.last() {
+        let mut effective_layout = current_page.layout.clone();
+        if let Some(b) = bounds_override {
+            effective_layout.content_bounds = b;
+        }
         assemble_row_items(
             &mut active_row,
-            &current_page.layout,
+            &effective_layout,
             *top,
             !current_page.frames.is_empty(),
         )
@@ -2376,6 +2545,7 @@ fn flush_onto_pages(
             page,
             top,
             page_settings.spacing().vertical_mm(),
+            bounds_override,
         )?;
     }
     Ok(())
@@ -2386,6 +2556,7 @@ fn flush(
     page: &mut ImportedPdfPage,
     top: &mut f64,
     spacing: f64,
+    bounds_override: Option<Bounds>,
 ) -> Result<()> {
     let Some(mut row) = row.take() else {
         return Ok(());
@@ -2393,7 +2564,8 @@ fn flush(
     if row.items.is_empty() {
         return Ok(());
     }
-    let available = page.layout.content_bounds.right - page.layout.content_bounds.left;
+    let active_bounds = bounds_override.unwrap_or(page.layout.content_bounds);
+    let available = active_bounds.right - active_bounds.left;
     if row.items.len() == 1 && row.items[0].width > available + 1e-6 && available > 1.0 {
         let orig_w = row.items[0].width;
         let orig_h = row.items[0].height;
@@ -2422,10 +2594,10 @@ fn flush(
                 );
             }
             let start = match row.alignment {
-                RowAlignment::Left => page.layout.content_bounds.left,
-                RowAlignment::Right => page.layout.content_bounds.right - used,
+                RowAlignment::Left => active_bounds.left,
+                RowAlignment::Right => active_bounds.right - used,
                 RowAlignment::Center | RowAlignment::Justified => {
-                    page.layout.content_bounds.left + (available - used) / 2.0
+                    active_bounds.left + (available - used) / 2.0
                 }
             };
             (g, start)
@@ -2439,8 +2611,8 @@ fn flush(
                 );
             }
             let start = match row.alignment {
-                RowAlignment::Left => page.layout.content_bounds.left,
-                RowAlignment::Right => page.layout.content_bounds.right - used,
+                RowAlignment::Left => active_bounds.left,
+                RowAlignment::Right => active_bounds.right - used,
                 RowAlignment::Justified if count > 1 => {
                     let jg = (available - sum) / (count - 1) as f64;
                     return flush_with_gap(
@@ -2449,11 +2621,12 @@ fn flush(
                         top,
                         spacing,
                         jg,
-                        page.layout.content_bounds.left,
+                        active_bounds.left,
+                        active_bounds,
                     );
                 }
                 RowAlignment::Center | RowAlignment::Justified => {
-                    page.layout.content_bounds.left + (available - used) / 2.0
+                    active_bounds.left + (available - used) / 2.0
                 }
             };
             (g, start)
@@ -2466,13 +2639,10 @@ fn flush(
                 );
             }
             if count == 1 {
-                (
-                    0.0,
-                    page.layout.content_bounds.left + (available - sum) / 2.0,
-                )
+                (0.0, active_bounds.left + (available - sum) / 2.0)
             } else {
                 let g = (available - sum) / (count - 1) as f64;
-                (g, page.layout.content_bounds.left)
+                (g, active_bounds.left)
             }
         }
     };
@@ -2486,15 +2656,15 @@ fn flush(
         let right_need =
             estimate_side_label_reserve_mm(labels.right.as_ref(), labels.wrap_width_mm, available);
         let item_w = row.items[0].width;
-        let avail_left = left - page.layout.content_bounds.left;
-        let avail_right = page.layout.content_bounds.right - (left + item_w);
+        let avail_left = left - active_bounds.left;
+        let avail_right = active_bounds.right - (left + item_w);
         if avail_left < left_need - 0.1 || avail_right < right_need - 0.1 {
             let total_unit = left_need + item_w + right_need;
             let balanced = if total_unit <= available {
-                page.layout.content_bounds.left + (available - total_unit) / 2.0 + left_need
+                active_bounds.left + (available - total_unit) / 2.0 + left_need
             } else {
-                let min_l = page.layout.content_bounds.left;
-                let max_l = (page.layout.content_bounds.right - item_w).max(min_l);
+                let min_l = active_bounds.left;
+                let max_l = (active_bounds.right - item_w).max(min_l);
                 let ratio = if left_need + right_need > 1e-6 {
                     left_need / (left_need + right_need)
                 } else {
@@ -2503,8 +2673,8 @@ fn flush(
                 min_l + (max_l - min_l) * ratio
             };
             balanced.clamp(
-                page.layout.content_bounds.left,
-                (page.layout.content_bounds.right - item_w).max(page.layout.content_bounds.left),
+                active_bounds.left,
+                (active_bounds.right - item_w).max(active_bounds.left),
             )
         } else {
             left
@@ -2512,7 +2682,7 @@ fn flush(
     } else {
         left
     };
-    flush_with_gap(row, page, top, spacing, gap, left)
+    flush_with_gap(row, page, top, spacing, gap, left, active_bounds)
 }
 
 fn flush_with_gap(
@@ -2522,6 +2692,7 @@ fn flush_with_gap(
     spacing: f64,
     gap: f64,
     mut left: f64,
+    active_bounds: Bounds,
 ) -> Result<()> {
     let row_items = row
         .items
@@ -2554,14 +2725,8 @@ fn flush_with_gap(
             position
         })
         .collect::<Vec<_>>();
-    let layout = stamp_heading::layout_row(
-        page.layout.content_bounds,
-        *top,
-        &row_items,
-        &lefts,
-        row.vertical,
-    )
-    .map_err(|error| {
+    let layout = stamp_heading::layout_row(active_bounds, *top, &row_items, &lefts, row.vertical)
+        .map_err(|error| {
         format!("Imported AlbumEasy row: {error}; add PAGE_START or correct heading/row settings")
     })?;
     for (item, placed) in row.items.into_iter().zip(layout.items) {
@@ -3272,6 +3437,7 @@ fn build_pages_with_config(
     let mut current_border_colour = AlbumBorderColour::parse(&[&border_colour_name])?;
     let mut border_colour_overridden_mid_doc = false;
     let mut page_settings = settings.clone();
+    let mut column_mode: Option<ColumnModeState> = None;
     for (command_index, c) in commands.iter().enumerate() {
         let result = (|| -> Result<()> {
             match c.name.to_uppercase().as_str() {
@@ -3288,8 +3454,10 @@ fn build_pages_with_config(
                             &page_settings,
                             total,
                             generation_date,
+                            column_mode.map(|cm| cm.active_bounds()),
                         )?;
                     }
+                    column_mode = None;
                     page_settings = settings.clone();
                     if border_colour_overridden_mid_doc {
                         page_settings.set_border_colour(current_border_colour);
@@ -3340,6 +3508,7 @@ fn build_pages_with_config(
                                 &page_settings,
                                 total,
                                 generation_date,
+                                column_mode.map(|cm| cm.active_bounds()),
                             )?;
                         }
                     }
@@ -3642,6 +3811,7 @@ fn build_pages_with_config(
                         &page_settings,
                         total,
                         generation_date,
+                        column_mode.map(|cm| cm.active_bounds()),
                     )?;
                     let font = c.args[0].value.clone();
                     let size = n(c, 1)?;
@@ -4135,6 +4305,100 @@ fn build_pages_with_config(
                         heading_colour,
                     )?);
                 }
+                "PAGE_COLUMN_START" | "NATIVE_PAGE_COLUMN_START" => {
+                    if pages.is_empty() {
+                        return Err("PAGE_COLUMN_START requires PAGE_START".into());
+                    }
+                    if column_mode.is_some() {
+                        return Err(
+                            "Nested PAGE_COLUMN_START is not supported; call PAGE_COLUMN_STOP first"
+                                .into(),
+                        );
+                    }
+                    flush_onto_pages(
+                        &mut row,
+                        &mut pages,
+                        &mut top,
+                        &page_settings,
+                        total,
+                        generation_date,
+                        None,
+                    )?;
+                    let page = pages
+                        .last()
+                        .ok_or("PAGE_COLUMN_START requires PAGE_START")?;
+                    // AlbumEasy PAGE_COLUMN_START measures left_pct and explicit outer_l/outer_r
+                    // padding from the inner border area (before ALBUM_PAGES_SPACING horizontal inset).
+                    let h_space = page.settings.spacing().horizontal_mm();
+                    let full_bounds = Bounds {
+                        left: (page.layout.content_bounds.left - h_space)
+                            .max(page.layout.margin_bounds.left),
+                        right: (page.layout.content_bounds.right + h_space)
+                            .min(page.layout.margin_bounds.right),
+                        bottom: page.layout.content_bounds.bottom,
+                        top: page.layout.content_bounds.top,
+                    };
+                    let (left_bounds, right_bounds) =
+                        parse_column_start_bounds(c, full_bounds, h_space)?;
+                    column_mode = Some(ColumnModeState {
+                        active_col: 0,
+                        left_bounds,
+                        right_bounds,
+                        start_y: top,
+                        left_bottom_y: top,
+                        start_page_index: pages.len().saturating_sub(1),
+                    });
+                }
+                "PAGE_COLUMN_NEXT" | "NATIVE_PAGE_COLUMN_NEXT" => {
+                    count(c, 0, 0)?;
+                    let Some(col) = column_mode else {
+                        return Err("PAGE_COLUMN_NEXT requires PAGE_COLUMN_START".into());
+                    };
+                    if col.active_col != 0 {
+                        return Err(
+                            "PAGE_COLUMN_NEXT already called for this column section; call PAGE_COLUMN_STOP first"
+                                .into(),
+                        );
+                    }
+                    flush_onto_pages(
+                        &mut row,
+                        &mut pages,
+                        &mut top,
+                        &page_settings,
+                        total,
+                        generation_date,
+                        Some(col.left_bounds),
+                    )?;
+                    let mut updated = col;
+                    updated.left_bottom_y = top;
+                    updated.active_col = 1;
+                    if pages.len().saturating_sub(1) == updated.start_page_index {
+                        top = updated.start_y;
+                    } else if let Some(page) = pages.last() {
+                        top = page.layout.content_bounds.top;
+                    }
+                    column_mode = Some(updated);
+                }
+                "PAGE_COLUMN_STOP" | "NATIVE_PAGE_COLUMN_STOP" => {
+                    count(c, 0, 0)?;
+                    let Some(col) = column_mode else {
+                        return Err("PAGE_COLUMN_STOP without matching PAGE_COLUMN_START".into());
+                    };
+                    flush_onto_pages(
+                        &mut row,
+                        &mut pages,
+                        &mut top,
+                        &page_settings,
+                        total,
+                        generation_date,
+                        Some(col.active_bounds()),
+                    )?;
+                    column_mode = None;
+                    if col.active_col == 1 && pages.len().saturating_sub(1) == col.start_page_index
+                    {
+                        top = top.min(col.left_bottom_y);
+                    }
+                }
                 "PAGE_RULE_H" => {
                     count(c, 1, 3)?;
                     if pages.is_empty() {
@@ -4147,8 +4411,10 @@ fn build_pages_with_config(
                         &page_settings,
                         total,
                         generation_date,
+                        column_mode.map(|cm| cm.active_bounds()),
                     )?;
                     let page = pages.last_mut().ok_or("PAGE_RULE_H requires PAGE_START")?;
+                    let active_bounds = active_bounds_for_page(page, column_mode);
                     let thickness = n(c, 0)?;
                     if thickness < 0.0 {
                         return Err("PAGE_RULE_H thickness must be nonnegative".into());
@@ -4158,8 +4424,8 @@ fn build_pages_with_config(
                         2 => (0.0, n(c, 1)?),
                         _ => (n(c, 1)?, n(c, 2)?),
                     };
-                    let left = page.layout.content_bounds.left + inset;
-                    let right = page.layout.content_bounds.right - inset;
+                    let left = active_bounds.left + inset;
+                    let right = active_bounds.right - inset;
                     if left >= right {
                         return Err("PAGE_RULE_H horizontal inset leaves no rule width".into());
                     }
@@ -4167,10 +4433,7 @@ fn build_pages_with_config(
                     page.rules
                         .push(((left, y), (right, y), thickness, border_colour));
                     top -= thickness + vspace;
-                    if !top.is_finite()
-                        || top < page.layout.content_bounds.bottom
-                        || top > page.layout.content_bounds.top
-                    {
+                    if !top.is_finite() || top < active_bounds.bottom || top > active_bounds.top {
                         return Err("PAGE_RULE_H exceeds content bounds".into());
                     }
                 }
@@ -4188,12 +4451,12 @@ fn build_pages_with_config(
                         &page_settings,
                         total,
                         generation_date,
+                        column_mode.map(|cm| cm.active_bounds()),
                     )?;
-                    let content_bounds = pages
+                    let page = pages
                         .last()
-                        .ok_or("NATIVE_TEXT_BLOCK_START requires PAGE_START")?
-                        .layout
-                        .content_bounds;
+                        .ok_or("NATIVE_TEXT_BLOCK_START requires PAGE_START")?;
+                    let content_bounds = active_bounds_for_page(page, column_mode);
                     let style = super::text_block::parse_header_options(
                         &c.args[0].value,
                         page_text_colour,
@@ -4230,12 +4493,12 @@ fn build_pages_with_config(
                         &page_settings,
                         total,
                         generation_date,
+                        column_mode.map(|cm| cm.active_bounds()),
                     )?;
-                    let content_bounds = pages
+                    let page = pages
                         .last()
-                        .ok_or("PAGE_TEXT_PARAGRAPH_START requires PAGE_START")?
-                        .layout
-                        .content_bounds;
+                        .ok_or("PAGE_TEXT_PARAGRAPH_START requires PAGE_START")?;
+                    let content_bounds = active_bounds_for_page(page, column_mode);
                     let body = c.args.last().map(|a| a.value.as_str()).unwrap_or("");
                     let header_len = c.args.len() - 1;
                     let font = &c.args[0].value;
@@ -4308,19 +4571,21 @@ fn build_pages_with_config(
                         &page_settings,
                         total,
                         generation_date,
+                        column_mode.map(|cm| cm.active_bounds()),
                     )?;
                     if c.name.to_uppercase() == "PAGE_VSPACE" {
                         count(c, 1, 1)?;
                         let vspace = n(c, 0)?;
                         let page = pages.last_mut().ok_or("Page content requires PAGE_START")?;
+                        let active_bounds = active_bounds_for_page(page, column_mode);
                         if vspace >= 0.0
-                            && top - vspace < page.layout.content_bounds.bottom
+                            && top - vspace < active_bounds.bottom
                             && page.had_native_flow_override
                         {
                             // A rotated or auto-expanded row on this page consumed more height
                             // than the classic `.txt` layout predicted; clamp the trailing spacer
                             // so the following row or header cleanly paginates onto the next page.
-                            top = page.layout.content_bounds.bottom;
+                            top = active_bounds.bottom;
                         } else {
                             top -= vspace;
                         }
@@ -4336,8 +4601,8 @@ fn build_pages_with_config(
                         };
                         let needs_new_page = {
                             let page = pages.last().ok_or("Page content requires PAGE_START")?;
-                            let width =
-                                page.layout.content_bounds.right - page.layout.content_bounds.left;
+                            let active_bounds = active_bounds_for_page(page, column_mode);
+                            let width = active_bounds.right - active_bounds.left;
                             let measured =
                                 if raw_measured.lines.iter().any(|line| line.width_mm > width) {
                                     raw_measured.wrapped_to_width(width)?
@@ -4346,17 +4611,16 @@ fn build_pages_with_config(
                                 };
                             let preview = positioned(
                                 measured,
-                                page.layout.content_bounds.left,
+                                active_bounds.left,
                                 top,
                                 width,
                                 align,
                                 page_text_colour,
                             );
-                            let at_page_top = top >= page.layout.content_bounds.top - 1.0;
+                            let at_page_top = top >= active_bounds.top - 1.0;
                             page.had_native_flow_override
                                 && !at_page_top
-                                && (preview.bounds.bottom - vspace)
-                                    < page.layout.content_bounds.bottom
+                                && (preview.bounds.bottom - vspace) < active_bounds.bottom
                         };
                         if needs_new_page {
                             let new_page_num = pages.len() + 1;
@@ -4366,6 +4630,7 @@ fn build_pages_with_config(
                                 generation_date,
                             )?;
                             top = layout.content_bounds.top;
+                            column_mode = None;
                             pages.push(ImportedPdfPage {
                                 settings: page_settings.clone(),
                                 layout,
@@ -4379,8 +4644,8 @@ fn build_pages_with_config(
                             });
                         }
                         let page = pages.last_mut().ok_or("Page content requires PAGE_START")?;
-                        let width =
-                            page.layout.content_bounds.right - page.layout.content_bounds.left;
+                        let active_bounds = active_bounds_for_page(page, column_mode);
+                        let width = active_bounds.right - active_bounds.left;
                         let measured =
                             if raw_measured.lines.iter().any(|line| line.width_mm > width) {
                                 raw_measured.wrapped_to_width(width)?
@@ -4389,7 +4654,7 @@ fn build_pages_with_config(
                             };
                         let block = positioned(
                             measured,
-                            page.layout.content_bounds.left,
+                            active_bounds.left,
                             top,
                             width,
                             align,
@@ -4399,10 +4664,8 @@ fn build_pages_with_config(
                         page.text.push(block);
                     }
                     let page = pages.last().ok_or("Page content requires PAGE_START")?;
-                    if !top.is_finite()
-                        || top < page.layout.content_bounds.bottom
-                        || top > page.layout.content_bounds.top
-                    {
+                    let active_bounds = active_bounds_for_page(page, column_mode);
+                    if !top.is_finite() || top < active_bounds.bottom || top > active_bounds.top {
                         return Err("Page text/space exceeds content bounds".into());
                     }
                 }
@@ -4451,6 +4714,7 @@ fn build_pages_with_config(
         &page_settings,
         total,
         generation_date,
+        column_mode.map(|cm| cm.active_bounds()),
     )?;
     let final_total = pages.len();
     if final_total > total {
