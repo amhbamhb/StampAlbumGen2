@@ -21,17 +21,32 @@ fn preview_html_renders_markdown_safely_and_escapes_html() {
 }
 
 #[test]
-fn normalize_imported_wiki_markdown_clamps_headings_and_adds_h1() {
+fn normalize_imported_wiki_markdown_clamps_headings_adds_h1_and_appends_attribution() {
     let raw = "Early postal services began in 1843.\n\n#### Deep Section\n\nDetails follow.\n";
-    let md = normalize_imported_wiki_markdown("Great-Britain", raw);
+    let md = normalize_imported_wiki_markdown("Great-Britain", raw, &ContentSource::Wikipedia);
     assert!(md.starts_with("# Postal History of Great Britain\n\nEarly postal services"));
     assert!(md.contains("### Deep Section"));
     assert!(!md.contains("####"));
+    assert!(md.contains("CC BY-SA 4.0"));
+    assert!(md.contains(
+        "https://en.wikipedia.org/wiki/Postage_stamps_and_postal_history_of_the_United_Kingdom"
+    ));
+
+    // Idempotent: re-normalizing should not duplicate the attribution notice
+    let md_again =
+        normalize_imported_wiki_markdown("Great-Britain", &md, &ContentSource::Wikipedia);
+    assert_eq!(md_again.matches("CC BY-SA 4.0").count(), 1);
 
     let with_h1 = "# Existing Heading\n\n## Sub\n\nText.";
-    let md2 = normalize_imported_wiki_markdown("Switzerland", with_h1);
+    let md2 = normalize_imported_wiki_markdown("Canada", with_h1, &ContentSource::Grokipedia);
     assert!(md2.starts_with("# Existing Heading"));
-    assert!(!md2.contains("Postal History of Switzerland"));
+    assert!(!md2.contains("Postal History of Canada"));
+    assert!(md2.contains("Grokipedia"));
+    assert!(md2.contains("Powered by xAI"));
+    assert!(md2.contains("xAI Community License Agreement"));
+    assert!(
+        md2.contains("https://grokipedia.com/page/Postage_stamps_and_postal_history_of_Canada")
+    );
 }
 
 #[test]

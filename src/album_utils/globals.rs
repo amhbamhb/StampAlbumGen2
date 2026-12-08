@@ -817,7 +817,17 @@ fn add_wikipedia_section<W: Write>(
             };
 
             // Parse content into sections and paragraphs for pagination
-            let content_sections = parse_content_into_sections(&content);
+            let mut content_sections = parse_content_into_sections(&content);
+            let attribution = crate::wikipedia::build_source_attribution_plain(&topic, &source);
+            let has_attribution = content_sections.iter().any(|section| match section {
+                ContentSection::Paragraph(text) => {
+                    text.contains("CC BY-SA 4.0") || text.contains("xAI Community License")
+                }
+                ContentSection::Header(_) => false,
+            });
+            if !has_attribution {
+                content_sections.push(ContentSection::Paragraph(attribution));
+            }
 
             // Measure heights of all sections/paragraphs
             let heights: Vec<f64> = content_sections

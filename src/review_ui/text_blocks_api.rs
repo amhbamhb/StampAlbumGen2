@@ -268,7 +268,11 @@ fn render_text_block_preview_html(body: &str, style: &TextBlockStyleConfig) -> S
 }
 
 /// Normalize fetched Wikipedia / Grokipedia text into clean collector Markdown.
-fn normalize_imported_wiki_markdown(topic: &str, raw_content: &str) -> String {
+fn normalize_imported_wiki_markdown(
+    topic: &str,
+    raw_content: &str,
+    source: &ContentSource,
+) -> String {
     let display_topic = topic.replace(['-', '_'], " ").trim().to_string();
     let mut out_lines: Vec<String> = Vec::new();
     let mut has_h1 = false;
@@ -302,7 +306,7 @@ fn normalize_imported_wiki_markdown(topic: &str, raw_content: &str) -> String {
         out_lines.pop();
     }
 
-    if !has_h1 && !display_topic.is_empty() {
+    let mut body = if !has_h1 && !display_topic.is_empty() {
         let mut prefixed = vec![
             format!("# Postal History of {}", display_topic),
             String::new(),
@@ -311,7 +315,18 @@ fn normalize_imported_wiki_markdown(topic: &str, raw_content: &str) -> String {
         prefixed.join("\n")
     } else {
         out_lines.join("\n")
+    };
+
+    // Always include standard source & license attribution (idempotent)
+    let lower = body.to_ascii_lowercase();
+    if !lower.contains("cc by-sa 4.0") && !lower.contains("xai community license") {
+        let attr = crate::wikipedia::build_source_attribution_markdown(topic, source);
+        if !body.trim().is_empty() {
+            body.push_str("\n\n");
+        }
+        body.push_str(&attr);
     }
+    body
 }
 
 fn cache_wikipedia_entry(
@@ -738,7 +753,7 @@ pub(super) fn handle_text_blocks_request(
 
         match import_wikipedia_content(&topic, &source_pref, req.force_refresh, cache_db_path) {
             Ok((raw_content, source, cached)) => {
-                let body_markdown = normalize_imported_wiki_markdown(&topic, &raw_content);
+                let body_markdown = normalize_imported_wiki_markdown(&topic, &raw_content, &source);
                 let display_topic = topic.replace(['-', '_'], " ");
                 let title = format!("Postal History of {}", display_topic.trim());
                 log_runtime_event(&format!(
