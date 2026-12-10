@@ -145,12 +145,16 @@ pub(super) fn render_add_modal_html() -> String {
         </div>
         <div id='addImageOptions'>
             <div class='rowx'>
+                <label id='addModeCandidateWrap' style='display:none;'><input id='addModeCandidate' type='radio' name='addImageMode' value='candidate_image' onchange='toggleAddImageOptions()'/> Use candidate's image</label>
                 <label><input type='radio' name='addImageMode' value='current_left' checked onchange='toggleAddImageOptions()'/> Use current left image</label>
                 <label><input type='radio' name='addImageMode' value='upload' onchange='toggleAddImageOptions()'/> Upload image file</label>
                 <label><input type='radio' name='addImageMode' value='none' onchange='toggleAddImageOptions()'/> No image</label>
             </div>
             <div class='rowx' id='uploadRow' style='display:none;'>
-                <label>Upload <input id='addUploadFile' type='file' accept='image/png,image/jpeg,image/webp'/></label>
+                <div id='addUploadDropZone' class='modalDropZone'>
+                    <label>Upload <input id='addUploadFile' type='file' accept='image/png,image/jpeg,image/webp,image/gif,image/bmp'/></label>
+                    <div id='addUploadDropHint' class='modalDropHint'>Drop an image file here, or click Choose File above.</div>
+                </div>
             </div>
         </div>
         <div class='rowx' style='justify-content:flex-end; margin-top: 12px;'>

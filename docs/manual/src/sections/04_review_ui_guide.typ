@@ -79,3 +79,15 @@ Turn any country album into a museum-quality philatelic narrative! StampAlbumGen
 - *Style, Columns & Callout Box Panel:* Pick your font (`TN` Times, `HN` Helvetica, `CN` Courier), size, true *Justified* alignment, ink color, *1 / 2 / 3 / 60:40 / 30:40:30* columns, *Balanced / Sequential / Manual* flow, *Span H1 Title* across columns, optional vertical column divider rule, shaded callout box fills, and *Keep Together on One Page*.
 - *Instant PDF Proofing (`Test Render Page`):* Click *Test Render Page* to run a real Native PDF dry-run, check the exact page count and any layout tips, and click *Open Test PDF* to inspect the rendered page in your browser immediately.
 - *Safe Database Storage:* Text blocks live in your country's SQLite database (`album_text_blocks`). Existing country databases are never modified silently—clicking *Enable Text Blocks Safely (DB Update #6)* saves a verified `VACUUM INTO` backup in `db_backups/` first before adding the table. When you generate your album, Native PDF renders full Markdown, multi-column, and callout-box fidelity in `.stampalbum`, while your `.txt` backup stays 100% AlbumEasy 4.5.0 compatible (including `PAGE_COLUMN_START/NEXT/STOP` projection for 2-column blocks).
+
+
+== 4.5 Drag-and-Drop Stamp Images in the Review UI
+
+Need to replace a blurry scan, add artwork to an image-less stamp, or attach a custom photo to a Colnect candidate? Both the *Left (Base Stamp)* and *Right (Colnect Candidate)* image boxes in the Review UI support direct drag-and-drop:
+
+- *Drop Local Image Files:* Drag any PNG, JPEG, WebP, GIF, BMP, or TIFF file straight from your file manager onto either image box, or click *Replace Image…* (or an empty image area) to browse.
+- *Drag Directly from Another Browser Tab:* Drag an image right off a web page onto either image box—StampAlbumGen2 downloads, validates, and saves a local copy into your album's `images/` folder automatically.
+- *Drag Across Panels:* Drag a stamp image from the Left box onto the Right box (or vice versa) to reuse it without duplicating files.
+- *Safe Overwrite Confirmation:* Whenever a stamp or candidate already has an image, you are prompted to confirm before replacing it. Empty image boxes update right away.
+- *Automatic Carry-Over:* Images dropped onto a Right (Colnect Candidate) box are saved with that candidate and automatically carry over when you click *Add Candidate to Stamps* (*Use candidate's image*) or link it to a base stamp that does not yet have an image.
+- *Modal Upload Drop Zones:* The upload boxes inside *Edit Base Stamp → Image* and *Add Colnect Candidate* also accept dropped image files.

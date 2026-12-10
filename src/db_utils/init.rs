@@ -216,7 +216,8 @@ fn apply_schema_and_migrations(conn: &Connection, is_new_db: bool) -> Result<()>
             private_note TEXT,
             is_deleted INTEGER DEFAULT 0,
             deleted_at TEXT DEFAULT '',
-            is_processed INTEGER DEFAULT 0
+            is_processed INTEGER DEFAULT 0,
+            image_path TEXT DEFAULT ''
         )",
         [],
     )?;

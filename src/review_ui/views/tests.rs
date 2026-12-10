@@ -421,3 +421,17 @@ fn compare_html_renders_text_blocks_manager_modal_and_series_note_shortcut() {
     assert!(!html.contains("{compare_text_blocks_modal_html}"));
     assert!(!render_bootstrap_html(None).contains("id='textBlocksBackdrop'"));
 }
+
+#[test]
+fn compare_html_embeds_drag_and_drop_image_upload_hooks() {
+    let html = render_html(&minimal_payload());
+    assert!(html.contains("initImageDragAndDrop()"));
+    assert!(html.contains("/api/upload-left-image"));
+    assert!(html.contains("/api/upload-right-image"));
+    assert!(html.contains("imgbox-droppable"));
+    assert!(html.contains("id='reviewQuickImageFileInput'"));
+    assert!(html.contains("id='addModeCandidate'"));
+    assert!(html.contains("id='leftEditorUploadDropZone'"));
+    assert!(html.contains("id='addUploadDropZone'"));
+    assert!(html.contains("Replace the existing image on"));
+}

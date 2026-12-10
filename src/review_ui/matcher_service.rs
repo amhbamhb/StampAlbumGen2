@@ -323,7 +323,37 @@ pub(super) fn load_right_candidates(
         });
     }
 
-    let mut stmt = conn.prepare(
+    let has_own_image_col =
+        crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "image_path");
+    let own_img_select = if has_own_image_col {
+        "COALESCE(c.image_path, '')"
+    } else {
+        "''"
+    };
+    let effective_img_select = if has_own_image_col {
+        "COALESCE(
+                    NULLIF(TRIM(COALESCE(c.image_path, '')), ''),
+                    (
+                        SELECT s.image_path
+                        FROM stamps s
+                        WHERE s.sg_number = c.sg_number
+                          AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
+                          AND TRIM(COALESCE(s.image_path, '')) != ''
+                        LIMIT 1
+                    ),
+                    ''
+                 )"
+    } else {
+        "COALESCE((
+                    SELECT s.image_path
+                    FROM stamps s
+                    WHERE s.sg_number = c.sg_number
+                      AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
+                      AND TRIM(COALESCE(s.image_path, '')) != ''
+                    LIMIT 1
+                 ), '')"
+    };
+    let query = format!(
         "SELECT COALESCE(c.colnect_id, ''),
                 COALESCE(c.sg_number, ''),
                 CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER),
@@ -364,20 +394,15 @@ pub(super) fn load_right_candidates(
                 COALESCE(c.condition, ''),
                 COALESCE(c.public_note, ''),
                 COALESCE(c.private_note, ''),
-                COALESCE((
-                    SELECT s.image_path
-                    FROM stamps s
-                    WHERE s.sg_number = c.sg_number
-                      AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
-                      AND TRIM(COALESCE(s.image_path, '')) != ''
-                    LIMIT 1
-                 ), ''),
-                COALESCE(c.issued_on, '')
+                {effective_img_select},
+                COALESCE(c.issued_on, ''),
+                {own_img_select}
          FROM colnect_stamps c
          WHERE COALESCE(c.is_deleted, 0) = 0
                      AND COALESCE(c.is_processed, 0) = 0
-         ORDER BY CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER), c.sg_number",
-    )?;
+         ORDER BY CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER), c.sg_number"
+    );
+    let mut stmt = conn.prepare(&query)?;
 
     let rows = stmt.query_map([], |row| {
         let page_url = row.get::<_, String>(4)?;
@@ -393,6 +418,7 @@ pub(super) fn load_right_candidates(
             }
         };
         let image_path = row.get::<_, String>(40)?;
+        let own_image_path = row.get::<_, String>(42)?;
 
         let colnect_id = row.get::<_, String>(0)?;
         let themes: String = row.get(11)?;
@@ -405,6 +431,7 @@ pub(super) fn load_right_candidates(
             page_url,
             image_url,
             image_path: image_path.clone(),
+            own_image_path,
             image_abs: resolve_image_abs(db_path, album_name, &image_path),
             name: row.get(6)?,
             description,
@@ -570,7 +597,13 @@ pub(super) fn apply_matches(
                       colnect_quantity = CASE WHEN ?22 = 1 THEN ?49 ELSE colnect_quantity END,
                       colnect_condition = CASE WHEN ?22 = 1 THEN ?50 ELSE colnect_condition END,
                       colnect_public_note = CASE WHEN ?22 = 1 THEN ?51 ELSE colnect_public_note END,
-                      colnect_private_note = CASE WHEN ?22 = 1 THEN ?52 ELSE colnect_private_note END
+                      colnect_private_note = CASE WHEN ?22 = 1 THEN ?52 ELSE colnect_private_note END,
+                      image_path = CASE
+                          WHEN TRIM(?56) != ''
+                           AND (TRIM(COALESCE(image_path, '')) = '' OR LOWER(COALESCE(image_path, '')) LIKE 'images/no_image%')
+                          THEN ?56
+                          ELSE image_path
+                      END
                  WHERE rowid = ?53",
             params![
                 if fields.replace_sg_number { 1 } else { 0 },
@@ -628,6 +661,7 @@ pub(super) fn apply_matches(
                 m.left_rowid,
                 match_uuid,
                 c.year,
+                c.own_image_path,
             ],
         );
 
@@ -711,7 +745,37 @@ pub(super) fn load_right_candidate_by_colnect_id(
         code_pairs.push(p);
     }
 
-    let mut stmt = conn.prepare(
+    let has_own_image_col =
+        crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "image_path");
+    let own_img_select = if has_own_image_col {
+        "COALESCE(c.image_path, '')"
+    } else {
+        "''"
+    };
+    let effective_img_select = if has_own_image_col {
+        "COALESCE(
+                    NULLIF(TRIM(COALESCE(c.image_path, '')), ''),
+                    (
+                        SELECT s.image_path
+                        FROM stamps s
+                        WHERE s.sg_number = c.sg_number
+                          AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
+                          AND TRIM(COALESCE(s.image_path, '')) != ''
+                        LIMIT 1
+                    ),
+                    ''
+                )"
+    } else {
+        "COALESCE((
+                    SELECT s.image_path
+                    FROM stamps s
+                    WHERE s.sg_number = c.sg_number
+                      AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
+                      AND TRIM(COALESCE(s.image_path, '')) != ''
+                    LIMIT 1
+                ), '')"
+    };
+    let query = format!(
         "SELECT COALESCE(c.colnect_id, ''),
                 COALESCE(c.sg_number, ''),
                 CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER),
@@ -752,21 +816,16 @@ pub(super) fn load_right_candidate_by_colnect_id(
                 COALESCE(c.condition, ''),
                 COALESCE(c.public_note, ''),
                 COALESCE(c.private_note, ''),
-                COALESCE((
-                    SELECT s.image_path
-                    FROM stamps s
-                    WHERE s.sg_number = c.sg_number
-                      AND s.year = CAST(substr(COALESCE(c.issued_on, ''), 1, 4) AS INTEGER)
-                      AND TRIM(COALESCE(s.image_path, '')) != ''
-                    LIMIT 1
-                ), ''),
-                COALESCE(c.issued_on, '')
+                {effective_img_select},
+                COALESCE(c.issued_on, ''),
+                {own_img_select}
                  FROM colnect_stamps c
                  WHERE COALESCE(c.colnect_id, '') = ?1
                      AND COALESCE(c.is_deleted, 0) = 0
                      AND COALESCE(c.is_processed, 0) = 0
-         LIMIT 1",
-    )?;
+         LIMIT 1"
+    );
+    let mut stmt = conn.prepare(&query)?;
 
     let mut rows = stmt.query(params![colnect_id])?;
     let Some(row) = rows.next()? else {
@@ -788,6 +847,7 @@ pub(super) fn load_right_candidate_by_colnect_id(
         }
     };
     let image_path: String = row.get(40)?;
+    let own_image_path: String = row.get(42)?;
     let themes: String = row.get(11)?;
 
     Ok(Some(RightCandidate {
@@ -798,6 +858,7 @@ pub(super) fn load_right_candidate_by_colnect_id(
         page_url,
         image_url,
         image_path: image_path.clone(),
+        own_image_path,
         image_abs: resolve_image_abs(db_path, album_name, &image_path),
         description,
         watermark: row.get(7)?,
@@ -902,7 +963,13 @@ pub(super) fn add_colnect_stamp_to_stamps(
             .as_deref()
             .unwrap_or("current_left")
             .to_ascii_lowercase();
-        if mode == "current_left" {
+        if mode == "candidate_image" || mode == "current_right" {
+            if !candidate.own_image_path.trim().is_empty() {
+                image_path = candidate.own_image_path.clone();
+            } else if !candidate.image_path.trim().is_empty() {
+                image_path = candidate.image_path.clone();
+            }
+        } else if mode == "current_left" {
             if let Some(left_rowid) = req.source_left_rowid {
                 match conn.query_row(
                     "SELECT COALESCE(image_path, '') FROM stamps WHERE rowid = ?1",
@@ -925,6 +992,9 @@ pub(super) fn add_colnect_stamp_to_stamps(
                         };
                     }
                 }
+            }
+            if image_path.trim().is_empty() && !candidate.own_image_path.trim().is_empty() {
+                image_path = candidate.own_image_path.clone();
             }
         } else if mode == "upload" {
             let Some(upload_data_url) = req.upload_data_url.as_deref() else {
@@ -2170,6 +2240,200 @@ pub(super) fn save_stamp_field_visibility(
         affected_rowids: target_rowids,
         updated_styles,
         upgrade_required: false,
+    }
+}
+
+pub(super) fn upload_left_image(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    req: UploadLeftImageRequest,
+) -> UploadLeftImageResponse {
+    if req.rowid <= 0 {
+        return UploadLeftImageResponse {
+            ok: false,
+            message: "rowid is required".to_string(),
+            updated_left: None,
+        };
+    }
+
+    let sg_token = match conn.query_row(
+        "SELECT COALESCE(sg_number, '') FROM stamps WHERE rowid = ?1",
+        params![req.rowid],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(v) => {
+            if v.trim().is_empty() {
+                format!("row_{}", req.rowid)
+            } else {
+                v
+            }
+        }
+        Err(e) => {
+            return UploadLeftImageResponse {
+                ok: false,
+                message: format!("base stamp row {} not found: {}", req.rowid, e),
+                updated_left: None,
+            };
+        }
+    };
+
+    let stored = match ingest_dropped_image(DroppedImageInput {
+        db_path,
+        album_name,
+        prefix: "left",
+        token: &sg_token,
+        upload_data_url: req.upload_data_url.as_deref(),
+        upload_filename: req.upload_filename.as_deref(),
+        image_url: req.image_url.as_deref(),
+        source_image_path: req.source_image_path.as_deref(),
+    }) {
+        Ok(v) => v,
+        Err(message) => {
+            return UploadLeftImageResponse {
+                ok: false,
+                message,
+                updated_left: None,
+            };
+        }
+    };
+
+    let update_res = conn.execute(
+        "UPDATE stamps
+         SET image_path = ?1,
+             image_width_px = CASE WHEN ?2 > 0 THEN ?2 ELSE image_width_px END,
+             image_height_px = CASE WHEN ?3 > 0 THEN ?3 ELSE image_height_px END
+         WHERE rowid = ?4",
+        params![
+            stored.rel_path,
+            stored.width_px as i64,
+            stored.height_px as i64,
+            req.rowid
+        ],
+    );
+
+    if let Err(e) = update_res {
+        return UploadLeftImageResponse {
+            ok: false,
+            message: format!(
+                "failed updating base stamp image for row {}: {}",
+                req.rowid, e
+            ),
+            updated_left: None,
+        };
+    }
+
+    let updated_left = load_left_stamp_by_rowid(conn, db_path, album_name, req.rowid)
+        .ok()
+        .flatten();
+    UploadLeftImageResponse {
+        ok: true,
+        message: format!("Saved base stamp image ({})", stored.rel_path),
+        updated_left,
+    }
+}
+
+pub(super) fn upload_right_image(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    req: UploadRightImageRequest,
+    right_map: &mut HashMap<String, RightCandidate>,
+) -> UploadRightImageResponse {
+    let colnect_id = req.colnect_id.trim().to_string();
+    if colnect_id.is_empty() {
+        return UploadRightImageResponse {
+            ok: false,
+            message: "colnect_id is required".to_string(),
+            colnect_id,
+            image_path: String::new(),
+            image_abs: String::new(),
+        };
+    }
+
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM colnect_stamps WHERE COALESCE(colnect_id, '') = ?1",
+            params![&colnect_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if exists <= 0 {
+        return UploadRightImageResponse {
+            ok: false,
+            message: format!("Colnect candidate {} not found", colnect_id),
+            colnect_id,
+            image_path: String::new(),
+            image_abs: String::new(),
+        };
+    }
+
+    if !crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "image_path")
+        && let Err(e) = conn.execute(
+            "ALTER TABLE colnect_stamps ADD COLUMN image_path TEXT DEFAULT ''",
+            [],
+        )
+    {
+        return UploadRightImageResponse {
+            ok: false,
+            message: format!("failed adding image_path column to colnect_stamps: {}", e),
+            colnect_id,
+            image_path: String::new(),
+            image_abs: String::new(),
+        };
+    }
+
+    let stored = match ingest_dropped_image(DroppedImageInput {
+        db_path,
+        album_name,
+        prefix: "colnect",
+        token: &colnect_id,
+        upload_data_url: req.upload_data_url.as_deref(),
+        upload_filename: req.upload_filename.as_deref(),
+        image_url: req.image_url.as_deref(),
+        source_image_path: req.source_image_path.as_deref(),
+    }) {
+        Ok(v) => v,
+        Err(message) => {
+            return UploadRightImageResponse {
+                ok: false,
+                message,
+                colnect_id,
+                image_path: String::new(),
+                image_abs: String::new(),
+            };
+        }
+    };
+
+    if let Err(e) = conn.execute(
+        "UPDATE colnect_stamps SET image_path = ?1 WHERE COALESCE(colnect_id, '') = ?2",
+        params![&stored.rel_path, &colnect_id],
+    ) {
+        return UploadRightImageResponse {
+            ok: false,
+            message: format!(
+                "failed saving image for Colnect candidate {}: {}",
+                colnect_id, e
+            ),
+            colnect_id,
+            image_path: String::new(),
+            image_abs: String::new(),
+        };
+    }
+
+    let image_abs = resolve_image_abs(db_path, album_name, &stored.rel_path);
+    if let Some(candidate) = right_map.get_mut(&colnect_id) {
+        candidate.image_path = stored.rel_path.clone();
+        candidate.own_image_path = stored.rel_path.clone();
+        candidate.image_abs = image_abs.clone();
+    }
+
+    UploadRightImageResponse {
+        ok: true,
+        message: format!("Saved Colnect candidate image ({})", stored.rel_path),
+        colnect_id,
+        image_path: stored.rel_path,
+        image_abs,
     }
 }
 

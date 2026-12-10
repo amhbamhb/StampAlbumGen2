@@ -287,7 +287,10 @@
                             <label><input id='leftModeUpload' type='radio' name='leftImageMode' value='upload' onchange='toggleLeftEditorImageOptions()'/> Upload image</label>
                         </div>
                         <div id='leftUploadRow' class='rowx' style='display:none;margin-top:10px;'>
-                            <label>Upload <input id='leftEditorUploadFile' type='file' accept='image/png,image/jpeg,image/webp'/></label>
+                            <div id='leftEditorUploadDropZone' class='modalDropZone'>
+                                <label>Upload <input id='leftEditorUploadFile' type='file' accept='image/png,image/jpeg,image/webp,image/gif,image/bmp'/></label>
+                                <div id='leftEditorUploadDropHint' class='modalDropHint'>Drop an image file here, or click Choose File above.</div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -304,6 +307,7 @@
         </div>
     </div>
 </div>
+<input id='reviewQuickImageFileInput' type='file' accept='image/png,image/jpeg,image/webp,image/gif,image/bmp' style='display:none;' />
 {compare_convert_modal_html}
 {compare_stamp_style_modal_html}
 {compare_text_blocks_modal_html}

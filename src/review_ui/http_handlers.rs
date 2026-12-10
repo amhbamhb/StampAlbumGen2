@@ -1,7 +1,9 @@
 use super::*;
 
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
-use crate::review_ui::matcher_service::{save_stamp_field_visibility, save_stamp_native_style};
+use crate::review_ui::matcher_service::{
+    save_stamp_field_visibility, save_stamp_native_style, upload_left_image, upload_right_image,
+};
 use crate::review_ui::pdf_generation::review_pdf_error;
 use crate::review_ui::ui_state::{BootstrapHandlersState, ReviewHandlersState};
 
@@ -2444,6 +2446,85 @@ pub(super) fn serve_review_requests(
             continue;
         }
 
+        if method == Method::Post && req_url == "/api/upload-left-image" {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                let _ = request.respond(Response::empty(StatusCode(400)));
+                continue;
+            }
+
+            let parsed: Result<UploadLeftImageRequest, _> = serde_json::from_str(&body);
+            let resp_json = match parsed {
+                Ok(req) => serde_json::to_string(&upload_left_image(
+                    &input.conn,
+                    &input.db_path,
+                    &input.album_name,
+                    req,
+                ))
+                .unwrap_or_else(|_| {
+                    "{\"ok\":false,\"message\":\"serialization failed\",\"updated_left\":null}"
+                        .to_string()
+                }),
+                Err(e) => serde_json::to_string(&UploadLeftImageResponse {
+                    ok: false,
+                    message: format!("invalid request: {}", e),
+                    updated_left: None,
+                })
+                .unwrap_or_else(|_| {
+                    "{\"ok\":false,\"message\":\"invalid request\",\"updated_left\":null}"
+                        .to_string()
+                }),
+            };
+
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Post && req_url == "/api/upload-right-image" {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                let _ = request.respond(Response::empty(StatusCode(400)));
+                continue;
+            }
+
+            let parsed: Result<UploadRightImageRequest, _> = serde_json::from_str(&body);
+            let resp_json = match parsed {
+                Ok(req) => serde_json::to_string(&upload_right_image(
+                    &input.conn,
+                    &input.db_path,
+                    &input.album_name,
+                    req,
+                    &mut input.right_map,
+                ))
+                .unwrap_or_else(|_| {
+                    "{\"ok\":false,\"message\":\"serialization failed\",\"colnect_id\":\"\",\"image_path\":\"\",\"image_abs\":\"\"}"
+                        .to_string()
+                }),
+                Err(e) => serde_json::to_string(&UploadRightImageResponse {
+                    ok: false,
+                    message: format!("invalid request: {}", e),
+                    colnect_id: String::new(),
+                    image_path: String::new(),
+                    image_abs: String::new(),
+                })
+                .unwrap_or_else(|_| {
+                    "{\"ok\":false,\"message\":\"invalid request\",\"colnect_id\":\"\",\"image_path\":\"\",\"image_abs\":\"\"}"
+                        .to_string()
+                }),
+            };
+
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
         if method == Method::Get && req_url == "/api/db-upgrade-status" {
             let status =
                 crate::db_utils::migrations::inspect_db_upgrade_status(&input.conn, &input.db_path);
@@ -3066,6 +3147,10 @@ pub(super) fn serve_review_requests(
             let resp_json =
                 match load_right_candidates(&input.conn, &input.db_path, &input.album_name) {
                     Ok(candidates) => {
+                        input.right_map = candidates
+                            .iter()
+                            .map(|c| (c.colnect_id.clone(), c.clone()))
+                            .collect();
                         serde_json::to_string(&candidates).unwrap_or_else(|_| "[]".to_string())
                     }
                     Err(e) => {

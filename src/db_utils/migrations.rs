@@ -84,7 +84,7 @@ const CANONICAL_STAMPS_COLUMNS: [(&str, &str); 65] = [
 /// databases without explicit user opt-in and automatic backup/restore.
 const OPTIONAL_STAMPS_COLUMNS: [(&str, &str); 1] = [("native_style_json", "TEXT DEFAULT ''")];
 
-const COLNECT_STAMPS_MIGRATION_COLUMNS: [(&str, &str); 41] = [
+const COLNECT_STAMPS_MIGRATION_COLUMNS: [(&str, &str); 42] = [
     ("name", "TEXT"),
     ("catalog_codes", "TEXT"),
     ("country", "TEXT"),
@@ -126,6 +126,7 @@ const COLNECT_STAMPS_MIGRATION_COLUMNS: [(&str, &str); 41] = [
     ("is_deleted", "INTEGER DEFAULT 0"),
     ("deleted_at", "TEXT DEFAULT ''"),
     ("is_processed", "INTEGER DEFAULT 0"),
+    ("image_path", "TEXT DEFAULT ''"),
 ];
 
 fn table_column_names(conn: &Connection, table_name: &str) -> Result<Vec<String>> {
