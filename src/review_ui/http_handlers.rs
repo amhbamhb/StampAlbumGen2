@@ -2,7 +2,8 @@ use super::*;
 
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
 use crate::review_ui::matcher_service::{
-    save_stamp_field_visibility, save_stamp_native_style, upload_left_image, upload_right_image,
+    poll_image_upload_status, save_stamp_field_visibility, save_stamp_native_style,
+    upload_left_image_async_aware, upload_right_image_async_aware,
 };
 use crate::review_ui::pdf_generation::review_pdf_error;
 use crate::review_ui::ui_state::{BootstrapHandlersState, ReviewHandlersState};
@@ -2455,7 +2456,7 @@ pub(super) fn serve_review_requests(
 
             let parsed: Result<UploadLeftImageRequest, _> = serde_json::from_str(&body);
             let resp_json = match parsed {
-                Ok(req) => serde_json::to_string(&upload_left_image(
+                Ok(req) => serde_json::to_string(&upload_left_image_async_aware(
                     &input.conn,
                     &input.db_path,
                     &input.album_name,
@@ -2469,6 +2470,8 @@ pub(super) fn serve_review_requests(
                     ok: false,
                     message: format!("invalid request: {}", e),
                     updated_left: None,
+                    pending: None,
+                    job_id: None,
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"updated_left\":null}"
@@ -2493,7 +2496,7 @@ pub(super) fn serve_review_requests(
 
             let parsed: Result<UploadRightImageRequest, _> = serde_json::from_str(&body);
             let resp_json = match parsed {
-                Ok(req) => serde_json::to_string(&upload_right_image(
+                Ok(req) => serde_json::to_string(&upload_right_image_async_aware(
                     &input.conn,
                     &input.db_path,
                     &input.album_name,
@@ -2510,12 +2513,52 @@ pub(super) fn serve_review_requests(
                     colnect_id: String::new(),
                     image_path: String::new(),
                     image_abs: String::new(),
+                    pending: None,
+                    job_id: None,
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"colnect_id\":\"\",\"image_path\":\"\",\"image_abs\":\"\"}"
                         .to_string()
                 }),
             };
+
+            let mut resp = Response::from_string(resp_json);
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = request.respond(resp);
+            continue;
+        }
+
+        if method == Method::Get
+            && (req_url == "/api/image-upload-status"
+                || req_url.starts_with("/api/image-upload-status?"))
+        {
+            let job_id = parse_query_param(&req_url, "job_id").unwrap_or_default();
+            let resp_obj = if job_id.trim().is_empty() {
+                ImageUploadStatusResponse {
+                    ok: false,
+                    pending: false,
+                    side: String::new(),
+                    message: "job_id parameter is required".to_string(),
+                    updated_left: None,
+                    colnect_id: None,
+                    image_path: None,
+                    image_abs: None,
+                }
+            } else {
+                poll_image_upload_status(
+                    &input.conn,
+                    &input.db_path,
+                    &input.album_name,
+                    job_id.trim(),
+                    &mut input.right_map,
+                )
+            };
+            let resp_json = serde_json::to_string(&resp_obj).unwrap_or_else(|_| {
+                "{\"ok\":false,\"pending\":false,\"side\":\"\",\"message\":\"serialization failed\"}"
+                    .to_string()
+            });
 
             let mut resp = Response::from_string(resp_json);
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {

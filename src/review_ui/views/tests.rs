@@ -434,4 +434,9 @@ fn compare_html_embeds_drag_and_drop_image_upload_hooks() {
     assert!(html.contains("id='leftEditorUploadDropZone'"));
     assert!(html.contains("id='addUploadDropZone'"));
     assert!(html.contains("Replace the existing image on"));
+    // Issue #198: apostrophe escaping in html()/imageBox() and async remote image polling
+    assert!(html.contains(".replaceAll(\"'\",'&#39;')"));
+    assert!(html.contains("const safeSrc = html(src || '');"));
+    assert!(html.contains("src='${safeSrc}'"));
+    assert!(html.contains("/api/image-upload-status?job_id="));
 }

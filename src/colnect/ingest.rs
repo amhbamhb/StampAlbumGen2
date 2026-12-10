@@ -21,20 +21,55 @@ pub fn ingest_colnect_data_with_mode(
     default_catalog_code: &str,
     clear_existing: bool,
 ) -> Result<()> {
+    let has_image_path =
+        crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "image_path");
+    let mut preserved_images: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    if has_image_path
+        && let Ok(mut img_stmt) = conn.prepare(
+            "SELECT COALESCE(colnect_id, ''), COALESCE(image_path, '')
+             FROM colnect_stamps
+             WHERE TRIM(COALESCE(colnect_id, '')) != ''
+               AND TRIM(COALESCE(image_path, '')) != ''",
+        )
+        && let Ok(rows) = img_stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+    {
+        for (cid, path) in rows.flatten() {
+            let cid_t = cid.trim().to_string();
+            let path_t = path.trim().to_string();
+            if !cid_t.is_empty() && !path_t.is_empty() {
+                preserved_images.insert(cid_t, path_t);
+            }
+        }
+    }
+
     if clear_existing {
         // Single-file mode: start with a fresh staging set.
         conn.execute("DELETE FROM colnect_catalog_codes", [])?;
         conn.execute("DELETE FROM colnect_stamps", [])?;
     }
 
-    let mut stmt = conn.prepare(
-        "INSERT OR REPLACE INTO colnect_stamps (
-            sg_number, colnect_id, name, catalog_codes, country, width, height, watermark, format, emission,
-            perforation, printing, paper, gum, ord_mi, ord_sn, ord_yt, ord_sg, themes, colnect_link, description, issued_on, expiry_date,
-            print_run, face_value, currency, colors, designers, printers, series,
-            parent_item, variant, overprint_variant, score, accuracy, list, quantity, condition, public_note, private_note
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40)",
-    )?;
+    let mut stmt = if has_image_path {
+        conn.prepare(
+            "INSERT OR REPLACE INTO colnect_stamps (
+                sg_number, colnect_id, name, catalog_codes, country, width, height, watermark, format, emission,
+                perforation, printing, paper, gum, ord_mi, ord_sn, ord_yt, ord_sg, themes, colnect_link, description, issued_on, expiry_date,
+                print_run, face_value, currency, colors, designers, printers, series,
+                parent_item, variant, overprint_variant, score, accuracy, list, quantity, condition, public_note, private_note, image_path
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41)",
+        )?
+    } else {
+        conn.prepare(
+            "INSERT OR REPLACE INTO colnect_stamps (
+                sg_number, colnect_id, name, catalog_codes, country, width, height, watermark, format, emission,
+                perforation, printing, paper, gum, ord_mi, ord_sn, ord_yt, ord_sg, themes, colnect_link, description, issued_on, expiry_date,
+                print_run, face_value, currency, colors, designers, printers, series,
+                parent_item, variant, overprint_variant, score, accuracy, list, quantity, condition, public_note, private_note
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40)",
+        )?
+    };
 
     let mut code_stmt = conn.prepare(
         "INSERT OR REPLACE INTO colnect_catalog_codes (colnect_id, catalog_type, code) VALUES (?1, ?2, ?3)",
@@ -86,48 +121,98 @@ pub fn ingest_colnect_data_with_mode(
         let public_note_ref = stamp.public_note.as_deref();
         let private_note_ref = stamp.private_note.as_deref();
 
-        stmt.execute(params![
-            catalog_number,
-            colnect_id,
-            stamp.name,
-            stamp.catalog_codes,
-            stamp.country,
-            width_ref,
-            height_ref,
-            watermark_ref,
-            format_ref,
-            emission_ref,
-            perforation_ref,
-            printing_ref,
-            paper_ref,
-            gum_ref,
-            ord_mi_ref,
-            ord_sn_ref,
-            ord_yt_ref,
-            ord_sg_ref,
-            themes_ref,
-            stamp.link,
-            description_ref,
-            stamp.issued_on,
-            expiry_date_ref,
-            print_run_ref,
-            face_value_ref,
-            currency_ref,
-            colors_ref,
-            designers_ref,
-            printers_ref,
-            stamp.series,
-            parent_item_ref,
-            variant_ref,
-            overprint_variant_ref,
-            score_ref,
-            accuracy_ref,
-            list_ref,
-            quantity_ref,
-            condition_ref,
-            public_note_ref,
-            private_note_ref,
-        ])?;
+        if has_image_path {
+            let preserved_image_path = preserved_images
+                .get(colnect_id.trim())
+                .map(String::as_str)
+                .unwrap_or("");
+            stmt.execute(params![
+                catalog_number,
+                colnect_id,
+                stamp.name,
+                stamp.catalog_codes,
+                stamp.country,
+                width_ref,
+                height_ref,
+                watermark_ref,
+                format_ref,
+                emission_ref,
+                perforation_ref,
+                printing_ref,
+                paper_ref,
+                gum_ref,
+                ord_mi_ref,
+                ord_sn_ref,
+                ord_yt_ref,
+                ord_sg_ref,
+                themes_ref,
+                stamp.link,
+                description_ref,
+                stamp.issued_on,
+                expiry_date_ref,
+                print_run_ref,
+                face_value_ref,
+                currency_ref,
+                colors_ref,
+                designers_ref,
+                printers_ref,
+                stamp.series,
+                parent_item_ref,
+                variant_ref,
+                overprint_variant_ref,
+                score_ref,
+                accuracy_ref,
+                list_ref,
+                quantity_ref,
+                condition_ref,
+                public_note_ref,
+                private_note_ref,
+                preserved_image_path,
+            ])?;
+        } else {
+            stmt.execute(params![
+                catalog_number,
+                colnect_id,
+                stamp.name,
+                stamp.catalog_codes,
+                stamp.country,
+                width_ref,
+                height_ref,
+                watermark_ref,
+                format_ref,
+                emission_ref,
+                perforation_ref,
+                printing_ref,
+                paper_ref,
+                gum_ref,
+                ord_mi_ref,
+                ord_sn_ref,
+                ord_yt_ref,
+                ord_sg_ref,
+                themes_ref,
+                stamp.link,
+                description_ref,
+                stamp.issued_on,
+                expiry_date_ref,
+                print_run_ref,
+                face_value_ref,
+                currency_ref,
+                colors_ref,
+                designers_ref,
+                printers_ref,
+                stamp.series,
+                parent_item_ref,
+                variant_ref,
+                overprint_variant_ref,
+                score_ref,
+                accuracy_ref,
+                list_ref,
+                quantity_ref,
+                condition_ref,
+                public_note_ref,
+                private_note_ref,
+            ])?;
+        }
 
         // Insert individual catalog codes
         for part in stamp.catalog_codes.split(',') {
@@ -324,3 +409,7 @@ fn extract_colnect_code(codes: &str) -> Option<String> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "ingest_tests.rs"]
+mod tests;
