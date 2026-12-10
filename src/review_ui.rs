@@ -48,6 +48,14 @@ static RUNTIME_LOG_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::Atom
 static REVIEW_UI_RUNTIME_LOG: OnceLock<Mutex<VecDeque<(usize, String)>>> = OnceLock::new();
 static STAMPWORLD_JOB_STATE: OnceLock<Mutex<StampWorldJobState>> = OnceLock::new();
 static BOOTSTRAP_ALBUMS_ROOT_OVERRIDE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+static CONFIG_FILE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+pub(super) fn lock_config_file() -> std::sync::MutexGuard<'static, ()> {
+    CONFIG_FILE_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn runtime_log_buffer() -> &'static Mutex<VecDeque<(usize, String)>> {
     REVIEW_UI_RUNTIME_LOG.get_or_init(|| Mutex::new(VecDeque::with_capacity(RUNTIME_LOG_CAP)))
@@ -762,7 +770,7 @@ fn find_global_config_path() -> Option<std::path::PathBuf> {
     search_dirs.into_iter().find(|p| p.exists())
 }
 
-fn save_runtime_string_setting_to_path(
+fn save_runtime_string_setting_to_path_unlocked(
     config_path: &Path,
     key: &str,
     value: Option<&str>,
@@ -792,11 +800,22 @@ fn save_runtime_string_setting_to_path(
     Ok(())
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
+fn save_runtime_string_setting_to_path(
+    config_path: &Path,
+    key: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
+    let _guard = lock_config_file();
+    save_runtime_string_setting_to_path_unlocked(config_path, key, value)
+}
+
 fn save_runtime_string_setting(key: &str, value: Option<&str>) -> Result<(), String> {
+    let _guard = lock_config_file();
     ensure_runtime_startup_files()?;
     let config_path =
         find_global_config_path().ok_or_else(|| "could not locate config.toml".to_string())?;
-    save_runtime_string_setting_to_path(&config_path, key, value)
+    save_runtime_string_setting_to_path_unlocked(&config_path, key, value)
 }
 
 fn ensure_runtime_startup_files() -> Result<(), String> {
@@ -881,10 +900,11 @@ pub fn save_site_credentials(
     colnect_user: Option<&str>,
     colnect_pass: Option<&str>,
 ) -> Result<(), String> {
+    let _guard = lock_config_file();
     ensure_runtime_startup_files()?;
     let config_path =
         find_global_config_path().ok_or_else(|| "could not locate config.toml".to_string())?;
-    save_site_credentials_to_path(
+    save_site_credentials_to_path_unlocked(
         &config_path,
         stampworld_user,
         stampworld_pass,
@@ -893,7 +913,25 @@ pub fn save_site_credentials(
     )
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn save_site_credentials_to_path(
+    config_path: &Path,
+    stampworld_user: Option<&str>,
+    stampworld_pass: Option<&str>,
+    colnect_user: Option<&str>,
+    colnect_pass: Option<&str>,
+) -> Result<(), String> {
+    let _guard = lock_config_file();
+    save_site_credentials_to_path_unlocked(
+        config_path,
+        stampworld_user,
+        stampworld_pass,
+        colnect_user,
+        colnect_pass,
+    )
+}
+
+fn save_site_credentials_to_path_unlocked(
     config_path: &Path,
     stampworld_user: Option<&str>,
     stampworld_pass: Option<&str>,
@@ -2658,7 +2696,6 @@ where
 fn set_bootstrap_albums_root_override(path: &str) -> Result<Option<String>, String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
-        ensure_runtime_startup_files()?;
         save_runtime_bootstrap_albums_root_path(None)?;
         {
             let mut guard = bootstrap_albums_root_override()
@@ -2695,7 +2732,6 @@ fn set_bootstrap_albums_root_override(path: &str) -> Result<Option<String>, Stri
         ));
     }
 
-    ensure_runtime_startup_files()?;
     save_runtime_bootstrap_albums_root_path(Some(&resolved.to_string_lossy()))?;
 
     let mut guard = bootstrap_albums_root_override()
@@ -2998,19 +3034,58 @@ fn album_dir_for_ui(db_path: &str, _album_name: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Normalize a folder path for Windows `explorer.exe`: strip `\\?\` / `\\?\UNC\`
+/// verbatim prefixes and convert forward slashes to backslashes so Explorer never
+/// mistakes `/` for a command-line switch or fails on verbatim paths.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn normalize_windows_explorer_path(path: &str) -> String {
+    let trimmed = path.trim();
+    let stripped = if let Some(unc) = trimmed.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{}", unc)
+    } else if let Some(rest) = trimmed.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        trimmed.to_string()
+    };
+    stripped.replace('/', "\\")
+}
+
 /// Open `path` in the OS file manager. Returns `true` if a command was
 /// successfully spawned. Works on Linux (xdg-open / gio / nautilus) and
 /// Windows (explorer.exe).
 pub(super) fn open_folder_in_file_manager(path: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
-        Command::new("explorer")
-            .arg(path)
+        let resolved = {
+            let p = Path::new(path);
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                std::env::current_dir()
+                    .map(|cwd| cwd.join(p))
+                    .unwrap_or_else(|_| p.to_path_buf())
+            }
+        };
+        let explorer_arg = normalize_windows_explorer_path(&resolved.to_string_lossy());
+        let ok = Command::new("explorer")
+            .arg(&explorer_arg)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .is_ok()
+            .is_ok();
+        if ok {
+            log_runtime_event(&format!(
+                "Opened folder in Windows Explorer: {}",
+                explorer_arg
+            ));
+        } else {
+            log_runtime_event(&format!(
+                "Failed to open folder in Windows Explorer: {}",
+                explorer_arg
+            ));
+        }
+        ok
     }
     #[cfg(not(target_os = "windows"))]
     {

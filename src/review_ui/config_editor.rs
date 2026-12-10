@@ -27,6 +27,8 @@ pub(super) fn update_default_catalog_code_for_album(
         return Err(format!("unsupported catalog code: {}", normalized).into());
     }
 
+    let _guard = super::lock_config_file();
+
     // Load any existing per-album overrides so they are preserved.
     let album_override_path = album_dir.join("config.toml");
     let mut merged: HashMap<String, String> = if album_override_path.exists() {
@@ -35,14 +37,14 @@ pub(super) fn update_default_catalog_code_for_album(
         HashMap::new()
     };
 
-    // Insert the new code (unquoted – save_album_config_diff normalises it).
+    // Insert the new code (unquoted – save_album_config_diff_unlocked normalises it).
     merged.insert(
         "stamps.default_catalog_code".to_string(),
         normalized.clone(),
     );
 
     // Re-write the album override, keeping only fields that differ from global.
-    save_album_config_diff(
+    save_album_config_diff_unlocked(
         album_dir,
         album_name,
         global_config_path,
@@ -865,6 +867,16 @@ pub(super) fn save_full_config_values(
     pdf_path: &str,
     values: &HashMap<String, String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = super::lock_config_file();
+    save_full_config_values_unlocked(config_path, template_path, pdf_path, values)
+}
+
+fn save_full_config_values_unlocked(
+    config_path: &str,
+    template_path: &str,
+    pdf_path: &str,
+    values: &HashMap<String, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
     if values.is_empty() {
         return Err("no config values were provided".into());
     }
@@ -911,6 +923,7 @@ pub(super) fn upgrade_global_config_file(
     template_path: &str,
     pdf_path: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
+    let _guard = super::lock_config_file();
     config::ensure_config_and_template_files(config_path, template_path, pdf_path)?;
     let existing_values = load_current_config_values(config_path)?;
 
@@ -924,7 +937,7 @@ pub(super) fn upgrade_global_config_file(
         .filter(|(k, _)| !is_sensitive_config_field(k))
         .collect();
 
-    save_full_config_values(config_path, template_path, pdf_path, &non_sensitive)?;
+    save_full_config_values_unlocked(config_path, template_path, pdf_path, &non_sensitive)?;
     Ok(backup_path)
 }
 
@@ -985,6 +998,25 @@ pub(super) fn build_config_editor_data_for_album(
 /// differ from the global config.  The file is written into `album_dir`.
 /// Returns the number of fields written (0 = nothing changed vs global).
 pub(super) fn save_album_config_diff(
+    album_dir: &std::path::Path,
+    album_name: &str,
+    global_config_path: &str,
+    pdf_path: &str,
+    template_path: &str,
+    all_ui_values: &HashMap<String, String>,
+) -> Result<usize, Box<dyn std::error::Error>> {
+    let _guard = super::lock_config_file();
+    save_album_config_diff_unlocked(
+        album_dir,
+        album_name,
+        global_config_path,
+        pdf_path,
+        template_path,
+        all_ui_values,
+    )
+}
+
+fn save_album_config_diff_unlocked(
     album_dir: &std::path::Path,
     album_name: &str,
     global_config_path: &str,
