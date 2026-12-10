@@ -24,7 +24,7 @@ use super::{
     document::PageSettings,
     proof::GeometryProofSettings,
     stamp_text::{ExpandedWidthLimit, StampTextPolicy, TextWidthPolicy},
-    text::TextPosition,
+    text::{TextFieldContext, TextPosition},
     units::mm_to_points,
 };
 use std::{fs, path::Path};
@@ -406,8 +406,20 @@ impl NativePdfConfig {
             )?])?;
             let minimum = number(&mut settings, "minimum_height_mm", prefix, "millimetres")?;
             footer_policy = Some((padding, minimum, colour));
-            let command =
-                AlbumPagesFooter::new(&font, size, position, &text, padding, minimum, colour)?;
+            let validation_text = if !enabled && text.trim().is_empty() {
+                "A"
+            } else {
+                &text
+            };
+            let command = AlbumPagesFooter::new(
+                &font,
+                size,
+                position,
+                validation_text,
+                padding,
+                minimum,
+                colour,
+            )?;
             if enabled {
                 page_settings.set_footer(command);
             }
@@ -438,11 +450,25 @@ impl NativePdfConfig {
                 DateSource::parse_for(&source_token, &fixed_date, "native_pdf.footer_date")?;
             let (padding, minimum, colour) = footer_policy
                 .ok_or("native_pdf.footer_date requires explicit native_pdf.footer padding/height/colour settings")?;
-            let style =
-                AlbumPagesFooter::new(&font, size, position, &fixed_date, padding, minimum, colour)
-                    .map_err(|error| {
-                        format!("native_pdf.footer_date.font/size_pt/position: {error}")
-                    })?;
+            let style = AlbumPagesFooter::new_with_context(
+                &font,
+                size,
+                position,
+                &fixed_date,
+                padding,
+                minimum,
+                colour,
+                TextFieldContext {
+                    label: "Footer date",
+                    font_section: "native_pdf.footer_date",
+                    font_key: "font",
+                    size_section: "native_pdf.footer_date",
+                    size_key: "size_pt",
+                    text_section: "native_pdf.footer_date",
+                    text_key: "fixed_date",
+                    empty_hint: "Enter a YYYY-MM-DD fixed_date in [native_pdf.footer_date]",
+                },
+            )?;
             let command =
                 AlbumPagesFooterDate::new(style, format, &separator, &before, &after, source)?;
             if enabled {
@@ -559,7 +585,7 @@ impl NativePdfConfig {
             let after = string(&mut root, "album_pages_footer_number_after", "")?;
             let (padding, minimum, colour) = footer_policy
                     .ok_or("native_pdf.footer_number requires explicit native_pdf.footer padding/height/colour settings")?;
-            let style = AlbumPagesFooter::new(
+            let style = AlbumPagesFooter::new_with_context(
                 &font,
                 size,
                 position,
@@ -567,8 +593,17 @@ impl NativePdfConfig {
                 padding,
                 minimum,
                 colour,
-            )
-            .map_err(|error| format!("album_pages_footer_number_font/size/position: {error}"))?;
+                TextFieldContext {
+                    label: "Footer page number",
+                    font_section: "footer",
+                    font_key: "album_pages_footer_number_font",
+                    size_section: "footer",
+                    size_key: "album_pages_footer_number_size",
+                    text_section: "footer",
+                    text_key: "album_pages_footer_number_start",
+                    empty_hint: "Enter a starting page number in [footer]",
+                },
+            )?;
             let command = AlbumPagesFooterNumber::new(style, start, &before, &after)?;
             numbering_enabled = opt_in && enabled;
             if numbering_enabled {
@@ -645,8 +680,20 @@ impl NativePdfConfig {
             )?])?;
             let minimum = number(&mut settings, "minimum_height_mm", prefix, "millimetres")?;
             header_policy = Some((padding, minimum, colour));
-            let command =
-                AlbumPagesHeader::new(&font, size, position, &text, padding, minimum, colour)?;
+            let validation_text = if !enabled && text.trim().is_empty() {
+                "A"
+            } else {
+                &text
+            };
+            let command = AlbumPagesHeader::new(
+                &font,
+                size,
+                position,
+                validation_text,
+                padding,
+                minimum,
+                colour,
+            )?;
             if enabled {
                 page_settings.set_header(command);
             }
@@ -676,7 +723,7 @@ impl NativePdfConfig {
             let after = string(&mut settings, "after", prefix)?;
             let (padding, minimum, colour) = header_policy
                 .ok_or("native_pdf.header_number requires explicit native_pdf.header padding/height/colour settings")?;
-            let style = AlbumPagesHeader::new(
+            let style = AlbumPagesHeader::new_with_context(
                 &font,
                 size,
                 position,
@@ -684,8 +731,17 @@ impl NativePdfConfig {
                 padding,
                 minimum,
                 colour,
-            )
-            .map_err(|error| format!("native_pdf.header_number.font/size_pt/position: {error}"))?;
+                TextFieldContext {
+                    label: "Header page number",
+                    font_section: "native_pdf.header_number",
+                    font_key: "font",
+                    size_section: "native_pdf.header_number",
+                    size_key: "size_pt",
+                    text_section: "native_pdf.header_number",
+                    text_key: "start",
+                    empty_hint: "Enter a starting page number in [native_pdf.header_number]",
+                },
+            )?;
             let command = AlbumPagesHeaderNumber::new(style, start, &before, &after)?;
             numbering_enabled |= enabled;
             if enabled {
@@ -714,13 +770,25 @@ impl NativePdfConfig {
             let source = DateSource::parse(&source_token, &fixed_date)?;
             let (padding, minimum, colour) = header_policy
                 .ok_or("native_pdf.header_date requires explicit native_pdf.header padding/height/colour settings")?;
-            let style =
-                AlbumPagesHeader::new(&font, size, position, &fixed_date, padding, minimum, colour)
-                    .map_err(|error| {
-                        format!(
-                            "native_pdf.header_date.font/size_pt/position/before/after: {error}"
-                        )
-                    })?;
+            let style = AlbumPagesHeader::new_with_context(
+                &font,
+                size,
+                position,
+                &fixed_date,
+                padding,
+                minimum,
+                colour,
+                TextFieldContext {
+                    label: "Header date",
+                    font_section: "native_pdf.header_date",
+                    font_key: "font",
+                    size_section: "native_pdf.header_date",
+                    size_key: "size_pt",
+                    text_section: "native_pdf.header_date",
+                    text_key: "fixed_date",
+                    empty_hint: "Enter a YYYY-MM-DD fixed_date in [native_pdf.header_date]",
+                },
+            )?;
             let command =
                 AlbumPagesHeaderDate::new(style, format, &separator, &before, &after, source)?;
             if enabled {
@@ -774,7 +842,13 @@ impl NativePdfConfig {
                 "native_pdf.title.",
                 "millimetres",
             )?;
-            let command = AlbumPagesTitle::new(&font, size, &text, vspace, minimum, colour)?;
+            let validation_text = if !enabled && text.trim().is_empty() {
+                "A"
+            } else {
+                &text
+            };
+            let command =
+                AlbumPagesTitle::new(&font, size, validation_text, vspace, minimum, colour)?;
             if enabled {
                 page_settings.set_title(command);
             }

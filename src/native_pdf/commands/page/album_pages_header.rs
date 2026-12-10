@@ -3,7 +3,7 @@ use crate::native_pdf::{
     Result,
     colour::NamedColour,
     document::Bounds,
-    text::{MeasuredText, PositionedTextLine},
+    text::{MeasuredText, PositionedTextLine, TextFieldContext},
     units::mm_to_points,
 };
 use oxidize_pdf::text::Font;
@@ -48,6 +48,38 @@ impl AlbumPagesHeader {
         minimum_height_mm: f64,
         colour: NamedColour,
     ) -> Result<Self> {
+        Self::new_with_context(
+            font,
+            size_pt,
+            position,
+            text,
+            padding,
+            minimum_height_mm,
+            colour,
+            TextFieldContext {
+                label: "Page header",
+                font_section: "native_pdf.header",
+                font_key: "font",
+                size_section: "native_pdf.header",
+                size_key: "size_pt",
+                text_section: "native_pdf.header",
+                text_key: "text",
+                empty_hint: "Enter header text or set enabled = false in [native_pdf.header]",
+            },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_with_context(
+        font: &str,
+        size_pt: f64,
+        position: HeaderPosition,
+        text: &str,
+        padding: HeaderPadding,
+        minimum_height_mm: f64,
+        colour: NamedColour,
+        ctx: TextFieldContext<'_>,
+    ) -> Result<Self> {
         if !minimum_height_mm.is_finite()
             || minimum_height_mm < 0.0
             || !mm_to_points(minimum_height_mm).is_finite()
@@ -56,8 +88,7 @@ impl AlbumPagesHeader {
                 "native_pdf.header.minimum_height_mm must be finite nonnegative millimetres".into(),
             );
         }
-        let text = MeasuredText::new(font, size_pt, text)
-            .map_err(|error| format!("native_pdf.header font/size_pt/text: {error}"))?;
+        let text = MeasuredText::new_for_setting(font, size_pt, text, ctx)?;
         Ok(Self {
             text,
             position,

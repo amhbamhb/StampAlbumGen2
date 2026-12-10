@@ -59,6 +59,116 @@ pub struct PositionedTextLine {
     pub width_mm: f64,
 }
 
+/// Collector-facing config context used to pinpoint the exact TOML section and
+/// setting name when header, footer, or title text validation fails.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TextFieldContext<'a> {
+    pub label: &'a str,
+    pub font_section: &'a str,
+    pub font_key: &'a str,
+    pub size_section: &'a str,
+    pub size_key: &'a str,
+    pub text_section: &'a str,
+    pub text_key: &'a str,
+    pub empty_hint: &'a str,
+}
+
+#[derive(Debug)]
+enum TextValidationError {
+    InvalidFont,
+    InvalidSize,
+    EmptyText,
+    ControlChar,
+    UnsupportedChars(Vec<String>),
+    MissingFontMetrics,
+    Overflow,
+}
+
+fn collect_unsupported_winansi_codepoints(text: &str) -> Vec<String> {
+    let mut codes = Vec::new();
+    let mut buf = [0u8; 4];
+    for ch in text.chars() {
+        if ch == '\n' || ch == '\r' {
+            continue;
+        }
+        let encoded = ch.encode_utf8(&mut buf);
+        if TextEncoding::WinAnsiEncoding
+            .encode_strict(encoded)
+            .is_err()
+        {
+            let code = format!("U+{:04X}", ch as u32);
+            if !codes.contains(&code) {
+                codes.push(code);
+                if codes.len() >= 3 {
+                    break;
+                }
+            }
+        }
+    }
+    codes
+}
+
+impl TextValidationError {
+    fn to_generic_message(&self) -> String {
+        match self {
+            Self::InvalidFont => "Font must be a supported PDF font code (HN, HB, HI, HS for Helvetica; TN, TB, TI, TS for Times; CN, CB, CI, CS for Courier)".into(),
+            Self::InvalidSize => "Font size must be a positive number in points (for example, 8 or 10)".into(),
+            Self::EmptyText => "Text cannot be blank — enter some text or disable this option".into(),
+            Self::ControlChar => "Text contains a tab or unsupported control character — replace tabs with regular spaces (line breaks are allowed)".into(),
+            Self::UnsupportedChars(codes) if codes.is_empty() => {
+                "Text contains character(s) not supported by built-in PDF fonts — replace emojis or special symbols with standard Western European letters, numbers, or punctuation".into()
+            }
+            Self::UnsupportedChars(codes) => format!(
+                "Text contains character(s) not supported by built-in PDF fonts ({}) — replace emojis or special symbols with standard Western European letters, numbers, or punctuation",
+                codes.join(", ")
+            ),
+            Self::MissingFontMetrics => "Selected PDF font has no built-in font metrics".into(),
+            Self::Overflow => "Font size is too large for PDF text measurements — choose a smaller point size".into(),
+        }
+    }
+
+    fn to_setting_message(&self, ctx: TextFieldContext<'_>) -> String {
+        match self {
+            Self::InvalidFont => format!(
+                "{} setting [{}] -> {} is not a supported PDF font code. Use HN, HB, HI, HS (Helvetica), TN, TB, TI, TS (Times), or CN, CB, CI, CS (Courier) in Review UI -> Config Editor or config.toml.",
+                ctx.label, ctx.font_section, ctx.font_key
+            ),
+            Self::InvalidSize => format!(
+                "{} setting [{}] -> {} must be a positive font size in points (for example, 8 or 10). Update [{}] in Review UI -> Config Editor or config.toml.",
+                ctx.label, ctx.size_section, ctx.size_key, ctx.size_section
+            ),
+            Self::EmptyText => format!(
+                "{} setting [{}] -> {} cannot be blank. {} (in Review UI -> Config Editor or config.toml).",
+                ctx.label, ctx.text_section, ctx.text_key, ctx.empty_hint
+            ),
+            Self::ControlChar => format!(
+                "{} setting [{}] -> {} contains a tab or unsupported control character. Replace tabs with regular spaces (line breaks are allowed) in [{}] (in Review UI -> Config Editor or config.toml).",
+                ctx.label, ctx.text_section, ctx.text_key, ctx.text_section
+            ),
+            Self::UnsupportedChars(codes) if codes.is_empty() => format!(
+                "{} setting [{}] -> {} contains character(s) not supported by built-in PDF fonts. Replace emojis or special symbols with standard Western European letters, numbers, or punctuation in [{}] (in Review UI -> Config Editor or config.toml).",
+                ctx.label, ctx.text_section, ctx.text_key, ctx.text_section
+            ),
+            Self::UnsupportedChars(codes) => format!(
+                "{} setting [{}] -> {} contains character(s) not supported by built-in PDF fonts ({}). Replace emojis or special symbols with standard Western European letters, numbers, or punctuation in [{}] (in Review UI -> Config Editor or config.toml).",
+                ctx.label,
+                ctx.text_section,
+                ctx.text_key,
+                codes.join(", "),
+                ctx.text_section
+            ),
+            Self::MissingFontMetrics => format!(
+                "{} setting [{}] -> {} has no built-in PDF font metrics. Choose a standard font code such as HN, HB, TN, or TB.",
+                ctx.label, ctx.font_section, ctx.font_key
+            ),
+            Self::Overflow => format!(
+                "{} setting [{}] -> {} is too large for PDF text measurements. Choose a smaller font size in points (for example, 8 to 24).",
+                ctx.label, ctx.size_section, ctx.size_key
+            ),
+        }
+    }
+}
+
 /// Intersects actual per-line AFM boxes, not the larger reserved hint rectangle.
 pub(crate) fn text_lines_overlap(
     a: &[PositionedTextLine],
@@ -109,6 +219,23 @@ pub struct MeasuredText {
 
 impl MeasuredText {
     pub fn new(token: &str, size_pt: f64, text: &str) -> Result<Self> {
+        Self::parse_and_measure(token, size_pt, text).map_err(|err| err.to_generic_message())
+    }
+
+    pub(crate) fn new_for_setting(
+        token: &str,
+        size_pt: f64,
+        text: &str,
+        ctx: TextFieldContext<'_>,
+    ) -> Result<Self> {
+        Self::parse_and_measure(token, size_pt, text).map_err(|err| err.to_setting_message(ctx))
+    }
+
+    fn parse_and_measure(
+        token: &str,
+        size_pt: f64,
+        text: &str,
+    ) -> std::result::Result<Self, TextValidationError> {
         let font = match token {
             "HN" => Font::Helvetica,
             "HB" => Font::HelveticaBold,
@@ -122,13 +249,14 @@ impl MeasuredText {
             "CB" => Font::CourierBold,
             "CI" => Font::CourierOblique,
             "CS" => Font::CourierBoldOblique,
-            _ => return Err("Text font must be a supported built-in AlbumEasy font token".into()),
+            _ => return Err(TextValidationError::InvalidFont),
         };
-        Self::new_with_font(font, size_pt, text)
+        Self::new_with_font_checked(font, size_pt, text)
     }
 
     pub fn with_text(&self, text: &str) -> Result<Self> {
-        Self::new_with_font(self.font.clone(), self.size_pt, text)
+        Self::new_with_font_checked(self.font.clone(), self.size_pt, text)
+            .map_err(|err| err.to_generic_message())
     }
 
     /// Word wrapping preserves explicit lines; repeated spaces are normalized.
@@ -172,23 +300,31 @@ impl MeasuredText {
         self.with_text(&lines.join("\n"))
     }
 
-    fn new_with_font(font: Font, size_pt: f64, text: &str) -> Result<Self> {
+    fn new_with_font_checked(
+        font: Font,
+        size_pt: f64,
+        text: &str,
+    ) -> std::result::Result<Self, TextValidationError> {
         if !size_pt.is_finite() || size_pt <= 0.0 {
-            return Err("Text size must be finite and positive points".into());
+            return Err(TextValidationError::InvalidSize);
         }
         let text = text.replace("\r\n", "\n");
-        if text.trim().is_empty()
-            || text.chars().any(|c| c.is_control() && c != '\n')
-            || TextEncoding::WinAnsiEncoding
-                .encode_strict(&text.replace('\n', ""))
-                .is_err()
-        {
-            return Err(
-                "Text must be nonempty WinAnsi text; only newline controls are supported".into(),
-            );
+        if text.trim().is_empty() {
+            return Err(TextValidationError::EmptyText);
         }
-        let metrics = get_standard_font_metrics(&font)
-            .ok_or("Text font has no verified standard-font metrics")?;
+        if text.chars().any(|c| c.is_control() && c != '\n') {
+            return Err(TextValidationError::ControlChar);
+        }
+        if TextEncoding::WinAnsiEncoding
+            .encode_strict(&text.replace('\n', ""))
+            .is_err()
+        {
+            return Err(TextValidationError::UnsupportedChars(
+                collect_unsupported_winansi_codepoints(&text),
+            ));
+        }
+        let metrics =
+            get_standard_font_metrics(&font).ok_or(TextValidationError::MissingFontMetrics)?;
         let ascent_mm = points_to_mm(metrics.to_user_space(metrics.ascender, size_pt));
         let descent_mm = -points_to_mm(metrics.to_user_space(metrics.descender, size_pt));
         let line_advance_mm = points_to_mm(size_pt).max(ascent_mm + descent_mm);
@@ -206,7 +342,7 @@ impl MeasuredText {
                 .iter()
                 .any(|line| !line.width_mm.is_finite() || !mm_to_points(line.width_mm).is_finite())
         {
-            return Err("Text size overflows native text measurements".into());
+            return Err(TextValidationError::Overflow);
         }
         Ok(Self {
             font,

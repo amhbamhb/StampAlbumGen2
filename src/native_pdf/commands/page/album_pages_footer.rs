@@ -3,7 +3,7 @@ use crate::native_pdf::{
     Result,
     colour::NamedColour,
     document::Bounds,
-    text::{MeasuredText, PositionedTextLine, TextPosition},
+    text::{MeasuredText, PositionedTextLine, TextFieldContext, TextPosition},
     units::{mm_to_points, points_to_mm},
 };
 use oxidize_pdf::text::Font;
@@ -40,6 +40,38 @@ impl AlbumPagesFooter {
         minimum_height_mm: f64,
         colour: NamedColour,
     ) -> Result<Self> {
+        Self::new_with_context(
+            font,
+            size_pt,
+            position,
+            text,
+            padding,
+            minimum_height_mm,
+            colour,
+            TextFieldContext {
+                label: "Page footer",
+                font_section: "native_pdf.footer",
+                font_key: "font",
+                size_section: "native_pdf.footer",
+                size_key: "size_pt",
+                text_section: "native_pdf.footer",
+                text_key: "text",
+                empty_hint: "Enter footer text or set enabled = false in [native_pdf.footer]",
+            },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_with_context(
+        font: &str,
+        size_pt: f64,
+        position: TextPosition,
+        text: &str,
+        padding: FooterPadding,
+        minimum_height_mm: f64,
+        colour: NamedColour,
+        ctx: TextFieldContext<'_>,
+    ) -> Result<Self> {
         if !minimum_height_mm.is_finite()
             || minimum_height_mm < 0.0
             || !mm_to_points(minimum_height_mm).is_finite()
@@ -48,8 +80,7 @@ impl AlbumPagesFooter {
                 "native_pdf.footer.minimum_height_mm must be finite nonnegative millimetres".into(),
             );
         }
-        let text = MeasuredText::new(font, size_pt, text)
-            .map_err(|error| format!("native_pdf.footer font/size_pt/text: {error}"))?;
+        let text = MeasuredText::new_for_setting(font, size_pt, text, ctx)?;
         Ok(Self {
             text,
             position,
@@ -136,10 +167,7 @@ impl AlbumPagesFooter {
 
     pub fn with_text(&self, text: &str) -> Result<Self> {
         let mut footer = self.clone();
-        footer.text = self
-            .text
-            .with_text(text)
-            .map_err(|error| format!("native_pdf.footer.text: {error}"))?;
+        footer.text = self.text.with_text(text)?;
         Ok(footer)
     }
 }
