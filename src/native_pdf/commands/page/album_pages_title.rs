@@ -2,7 +2,7 @@ use crate::native_pdf::{
     Result,
     colour::NamedColour,
     document::Bounds,
-    text::MeasuredText,
+    text::{MeasuredText, TextFieldContext},
     units::{mm_to_points, points_to_mm},
 };
 use oxidize_pdf::text::Font;
@@ -52,9 +52,21 @@ impl AlbumPagesTitle {
             );
         }
         Ok(Self {
-            text: MeasuredText::new(font, size_pt, text).map_err(|error| {
-                format!("ALBUM_PAGES_TITLE (album_pages_title_font/album_pages_title_size/native_pdf.title.text): {error}")
-            })?,
+            text: MeasuredText::new_for_setting(
+                font,
+                size_pt,
+                text,
+                TextFieldContext {
+                    label: "Page title",
+                    font_section: "header",
+                    font_key: "album_pages_title_font",
+                    size_section: "header",
+                    size_key: "album_pages_title_size",
+                    text_section: "native_pdf.title",
+                    text_key: "text",
+                    empty_hint: "Enter title text or set enabled = false in [native_pdf.title]",
+                },
+            )?,
             vspace_after_mm,
             minimum_height_mm,
             colour,

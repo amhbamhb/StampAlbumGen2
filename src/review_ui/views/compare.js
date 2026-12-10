@@ -895,9 +895,30 @@ function effectiveCatalogCodeForItem(item) {
     );
     return inferred || getEffectiveDefaultCatalogCode();
 }
-function imageBox(src, label) {
-  if (b(src)) return `<div class='imgbox'><img src='${src}' alt='${html(label)}'/></div>`;
-  return `<div class='imgbox'><div class='imgph'>${html(label)}<br/>No image available</div></div>`;
+function imageBox(src, label, opts) {
+  const side = opts && (opts.side === 'left' || opts.side === 'right') ? opts.side : '';
+  const hasImg = b(src);
+  if (!side) {
+    if (hasImg) return `<div class='imgbox'><img src='${src}' alt='${html(label)}'/></div>`;
+    return `<div class='imgbox'><div class='imgph'>${html(label)}<br/>No image available</div></div>`;
+  }
+  const imgPathAttr = html((opts && opts.imagePath) || '');
+  const imgUrlAttr = html((opts && opts.imageUrl) || '');
+  const titleAttr = hasImg
+    ? 'Drop an image file, drag from another browser tab, or drag from the other panel to replace this image'
+    : 'Drop an image file, drag from another browser tab, or click to choose an image';
+  const overlayTitle = hasImg ? 'Drop image to replace' : 'Drop image to add';
+  if (hasImg) {
+    return `<div class='imgbox imgbox-droppable' data-drop-side='${side}' data-has-image='1' title='${titleAttr}'>`
+      + `<img src='${src}' alt='${html(label)}' draggable='true' data-drag-side='${side}' data-image-path='${imgPathAttr}' data-image-url='${imgUrlAttr}'/>`
+      + `<button type='button' class='imgbox-hover-pill' data-quick-upload-side='${side}' title='Choose a local image file to replace this image'>Replace Image&#8230;</button>`
+      + `<div class='imgbox-drop-overlay'><span>${overlayTitle}</span><small>Local file, browser tab image, or other panel</small></div>`
+      + `</div>`;
+  }
+  return `<div class='imgbox imgbox-droppable' data-drop-side='${side}' data-has-image='0' title='${titleAttr}'>`
+    + `<div class='imgph'>${html(label)}<br/>No image available<span class='imgbox-empty-hint'>Drop an image file, drag from a browser tab, or click to browse</span></div>`
+    + `<div class='imgbox-drop-overlay'><span>${overlayTitle}</span><small>Local file, browser tab image, or other panel</small></div>`
+    + `</div>`;
 }
 
 function leftSortKey(item) {
@@ -2340,7 +2361,7 @@ function render(options) {
                 <strong>Base Stamp</strong> ${html(leftCatalogTypeLabel)} #=${html(fmt(l.sg_number))} | Year=${html(fmt(l.year))} | Series=${html(fmt(l.series))}${b(l.series) ? ` <button type='button' id='seriesNoteShortcutBtn' class='seriesNoteShortcutBtn' onclick='openCurrentLeftSeriesNote()' title='Add or edit a Markdown note placed above or below this stamp series'>+ Series Note</button>` : ''}
             </div>
             <div class='panelBody'>
-                ${imageBox(leftImg, 'StampWorld image')}
+                ${imageBox(leftImg, 'StampWorld image', { side: 'left', imagePath: l.image_path || '', imageUrl: l.stampworld_image_url || '' })}
                 ${renderStampStylePillsHtml(leftStylePills)}
                 <table class='kv'>
                     ${row('Colnect ID', l.colnect_id)}
@@ -2537,7 +2558,7 @@ function render(options) {
                 <strong>Colnect Candidate</strong> ${html(rightCatalogTypeLabel)} #=${html(fmt(r.sg_number))} | Year=${html(fmt(r.year))} | Series=${html(fmt(r.series))}
             </div>
             <div class='panelBody'>
-                ${imageBox(rightImg, 'Colnect candidate image')}
+                ${imageBox(rightImg, 'Colnect candidate image', { side: 'right', imagePath: r.image_path || '', imageUrl: r.image_url || '' })}
                 <table class='kv'>
                     ${row('Colnect ID', r.colnect_id)}
                     ${row('Catalog Type', rightCatalogTypeLabel)}
@@ -2726,6 +2747,15 @@ function applySuccessfulMatchToLocalLeft(match, candidate, fields) {
         leftRow.colnect_public_note = candidate.public_note || leftRow.colnect_public_note;
         leftRow.colnect_private_note = candidate.private_note || leftRow.colnect_private_note;
     }
+
+    const leftPath = String(leftRow.image_path || '').trim();
+    const leftIsPlaceholder = !leftPath || leftPath.toLowerCase().startsWith('images/no_image');
+    if (leftIsPlaceholder && b(candidate.own_image_path)) {
+        leftRow.image_path = candidate.own_image_path;
+        if (b(candidate.image_abs)) {
+            leftRow.image_abs = candidate.image_abs;
+        }
+    }
 }
 
 async function applyMatches() {
@@ -2823,10 +2853,21 @@ function openAddDialog() {
     document.getElementById('addYear').value = Number.isFinite(r.year) ? r.year : '';
     document.getElementById('addSeries').value = r.series || '';
     document.getElementById('addAssociateImage').checked = true;
+    const candWrap = document.getElementById('addModeCandidateWrap');
+    const radioCandidate = document.getElementById('addModeCandidate');
     const radioCurrent = document.querySelector("input[name='addImageMode'][value='current_left']");
-    if (radioCurrent) radioCurrent.checked = true;
+    const hasCandImg = b(r.image_abs) || b(r.own_image_path);
+    if (candWrap) candWrap.style.display = hasCandImg ? '' : 'none';
+    if (b(r.own_image_path) && radioCandidate) {
+        radioCandidate.checked = true;
+    } else if (radioCurrent) {
+        radioCurrent.checked = true;
+    }
     const upload = document.getElementById('addUploadFile');
     if (upload) upload.value = '';
+    droppedAddUploadFile = null;
+    const addHint = document.getElementById('addUploadDropHint');
+    if (addHint) addHint.textContent = 'Drop an image file here, or click Choose File above.';
     toggleAddImageOptions();
     document.getElementById('addModalBackdrop').style.display = 'flex';
 }
@@ -3585,6 +3626,9 @@ function openLeftEditor(mode) {
     }
     const uploadInput = document.getElementById('leftEditorUploadFile');
     if (uploadInput) uploadInput.value = '';
+    droppedLeftEditorUploadFile = null;
+    const leftDropHint = document.getElementById('leftEditorUploadDropHint');
+    if (leftDropHint) leftDropHint.textContent = 'Drop an image file here, or click Choose File above.';
     toggleLeftEditorImageOptions();
 
     const thumbEl = document.getElementById('leftEditorPreviewThumb');
@@ -3707,7 +3751,7 @@ async function submitLeftEditor() {
     let uploadDataUrl = null;
     let uploadFilename = null;
     if (mode === 'upload') {
-        const file = document.getElementById('leftEditorUploadFile')?.files?.[0];
+        const file = document.getElementById('leftEditorUploadFile')?.files?.[0] || droppedLeftEditorUploadFile;
         if (!file) {
             alert('Choose an image file to upload.');
             switchLeftEditorTab('image');
@@ -3929,7 +3973,7 @@ async function addCurrentColnectAsStamp() {
     let uploadFilename = null;
     if (assoc && mode === 'upload') {
         const input = document.getElementById('addUploadFile');
-        const file = input?.files?.[0];
+        const file = input?.files?.[0] || droppedAddUploadFile;
         if (!file) {
             alert('Choose an image file to upload, or switch image mode.');
             return;
@@ -6555,8 +6599,435 @@ async function restoreSelectedDbBackupByIndex(idx) {
     }
 }
 
+const STAMP_DRAG_MIME = 'application/x-stampalbum-image';
+let droppedLeftEditorUploadFile = null;
+let droppedAddUploadFile = null;
+let quickUploadTargetSide = null;
+
+function isLikelyImageFile(file) {
+    if (!file) return false;
+    const type = String(file.type || '').toLowerCase();
+    if (type.startsWith('image/')) return true;
+    const name = String(file.name || '').toLowerCase();
+    return /\.(png|jpe?g|webp|gif|bmp|tiff?|ico)$/.test(name);
+}
+
+function extractImageUrlFromHtmlSnippet(htmlText) {
+    if (!b(htmlText)) return '';
+    try {
+        const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+        const img = doc.querySelector('img[src]');
+        const src = img ? String(img.getAttribute('src') || '').trim() : '';
+        if (src) return src;
+    } catch (_) {}
+    const m = String(htmlText).match(/<img[^>]+src=["']([^"']+)["']/i);
+    return m && m[1] ? m[1].trim() : '';
+}
+
+function extractFirstUrlFromUriList(uriList) {
+    if (!b(uriList)) return '';
+    const lines = String(uriList).split(/\r?\n/);
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        return line;
+    }
+    return '';
+}
+
+function extractDroppedImagePayload(dataTransfer) {
+    if (!dataTransfer) return null;
+
+    // 1. Cross-panel drag inside Review UI
+    try {
+        const rawCustom = dataTransfer.getData(STAMP_DRAG_MIME);
+        if (b(rawCustom)) {
+            const parsed = JSON.parse(rawCustom);
+            if (parsed && (parsed.side === 'left' || parsed.side === 'right')) {
+                return {
+                    kind: 'panel',
+                    fromSide: parsed.side,
+                    imagePath: String(parsed.imagePath || '').trim(),
+                    imageUrl: String(parsed.imageUrl || '').trim(),
+                    label: parsed.side === 'left' ? 'the Left (Base Stamp) image' : 'the Right (Colnect Candidate) image'
+                };
+            }
+        }
+    } catch (_) {}
+
+    // 2. Local image file dropped from Finder/Explorer
+    const files = dataTransfer.files;
+    if (files && files.length > 0) {
+        for (let i = 0; i < files.length; i++) {
+            const f = files[i];
+            if (isLikelyImageFile(f)) {
+                return { kind: 'file', file: f, label: f.name || 'dropped image file' };
+            }
+        }
+        return { kind: 'unsupported_file', label: files[0]?.name || 'file' };
+    }
+
+    // 3. Image dragged from another browser tab or web page
+    let candidateUrl = extractImageUrlFromHtmlSnippet(dataTransfer.getData('text/html'));
+    if (!candidateUrl) {
+        candidateUrl = extractFirstUrlFromUriList(dataTransfer.getData('text/uri-list'));
+    }
+    if (!candidateUrl) {
+        const plain = String(dataTransfer.getData('text/plain') || '').trim();
+        if (/^(https?:\/\/|data:image\/)/i.test(plain)) {
+            candidateUrl = plain;
+        }
+    }
+
+    if (candidateUrl) {
+        if (/^data:image\//i.test(candidateUrl)) {
+            return { kind: 'data_url', dataUrl: candidateUrl, label: 'dragged browser image' };
+        }
+        try {
+            const u = new URL(candidateUrl, window.location.href);
+            if (u.origin === window.location.origin && u.pathname === '/image') {
+                const absPath = u.searchParams.get('path') || '';
+                const norm = absPath.replace(/\\/g, '/');
+                const idx = norm.lastIndexOf('/images/');
+                if (idx >= 0) {
+                    const rel = norm.slice(idx + 1);
+                    return { kind: 'album_path', imagePath: rel, label: rel };
+                }
+            }
+            if (u.protocol === 'http:' || u.protocol === 'https:') {
+                const shortName = u.pathname.split('/').filter(Boolean).pop() || u.hostname;
+                return { kind: 'url', imageUrl: u.href, label: shortName };
+            }
+        } catch (_) {}
+    }
+
+    return null;
+}
+
+function setImgboxUploadingState(side, uploading, text) {
+    const panelId = side === 'left' ? 'leftPanel' : 'rightPanel';
+    const box = document.querySelector(`#${panelId} .imgbox-droppable[data-drop-side="${side}"]`);
+    if (!box) return;
+    box.classList.remove('is-dragover');
+    box.classList.toggle('is-uploading', !!uploading);
+    const overlay = box.querySelector('.imgbox-drop-overlay');
+    if (overlay && uploading) {
+        overlay.innerHTML = `<span>${html(text || 'Saving image\u2026')}</span><small>Validating and writing to album images/</small>`;
+    }
+}
+
+async function handlePanelImageDrop(side, payload) {
+    if (!payload) {
+        setMatchStatus('Could not detect an image from that drop. Try dropping a local image file or dragging directly from an image.');
+        return;
+    }
+    if (payload.kind === 'unsupported_file') {
+        alert(`"${payload.label}" does not appear to be a supported image file (PNG, JPG, WebP, GIF, BMP, or TIFF).`);
+        return;
+    }
+    if (payload.kind === 'panel' && payload.fromSide === side) {
+        return;
+    }
+
+    const l = (Array.isArray(left) && leftIdx >= 0 && leftIdx < left.length) ? left[leftIdx] : null;
+    const r = currentRightCandidate();
+
+    if (side === 'left' && !l) {
+        setMatchStatus('No current Base Stamp selected to receive an image.');
+        return;
+    }
+    if (side === 'right' && !r) {
+        setMatchStatus('No current Colnect Candidate selected to receive an image.');
+        return;
+    }
+
+    const hasExisting = side === 'left'
+        ? (b(l.image_abs) || b(l.stampworld_image_url))
+        : (b(r.image_abs) || b(r.image_url));
+
+    if (hasExisting) {
+        const targetLabel = side === 'left'
+            ? `Base Stamp #${fmt(l.sg_number) || l.rowid}`
+            : `Colnect Candidate #${fmt(r.colnect_id)}`;
+        const sourceDesc = payload.label || 'the dropped image';
+        const ok = window.confirm(
+            `Replace the existing image on ${targetLabel} with ${sourceDesc}?\n\nThe new image will be saved into this album's images/ folder.`
+        );
+        if (!ok) return;
+    }
+
+    const reqBody = side === 'left'
+        ? { rowid: Number(l.rowid) }
+        : { colnect_id: String(r.colnect_id || '') };
+
+    try {
+        if (payload.kind === 'file') {
+            setImgboxUploadingState(side, true, 'Reading dropped image\u2026');
+            reqBody.upload_data_url = await fileToDataUrl(payload.file);
+            reqBody.upload_filename = payload.file.name || 'upload.png';
+        } else if (payload.kind === 'data_url') {
+            setImgboxUploadingState(side, true, 'Saving dropped image\u2026');
+            reqBody.upload_data_url = payload.dataUrl;
+            reqBody.upload_filename = 'dropped.png';
+        } else if (payload.kind === 'album_path') {
+            setImgboxUploadingState(side, true, 'Linking album image\u2026');
+            reqBody.source_image_path = payload.imagePath;
+        } else if (payload.kind === 'panel') {
+            setImgboxUploadingState(side, true, 'Copying image across panels\u2026');
+            if (b(payload.imagePath)) {
+                reqBody.source_image_path = payload.imagePath;
+            } else if (b(payload.imageUrl)) {
+                reqBody.image_url = payload.imageUrl;
+            } else {
+                setImgboxUploadingState(side, false);
+                alert('The dragged panel does not have a transferable image source.');
+                return;
+            }
+        } else if (payload.kind === 'url') {
+            setImgboxUploadingState(side, true, 'Downloading image from browser link\u2026');
+            reqBody.image_url = payload.imageUrl;
+        } else {
+            return;
+        }
+
+        const endpoint = side === 'left' ? '/api/upload-left-image' : '/api/upload-right-image';
+        const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reqBody)
+        });
+        const j = await res.json();
+        if (!res.ok || !j.ok) {
+            setImgboxUploadingState(side, false);
+            const errMsg = (j && j.message) || 'Image upload failed.';
+            setMatchStatus(`Image update failed: ${errMsg}`);
+            alert(errMsg);
+            return;
+        }
+
+        if (side === 'left') {
+            if (j.updated_left) {
+                const idx = left.findIndex(item => Number(item.rowid) === Number(j.updated_left.rowid));
+                if (idx >= 0) {
+                    left[idx] = j.updated_left;
+                }
+            }
+            setMatchStatus(j.message || 'Updated Base Stamp image.');
+            render({ preserveRightScroll: true });
+        } else {
+            const target = rightAll.find(item => String(item.colnect_id) === String(j.colnect_id));
+            if (target) {
+                target.image_path = j.image_path || target.image_path;
+                target.own_image_path = j.image_path || target.own_image_path;
+                target.image_abs = j.image_abs || target.image_abs;
+            }
+            setMatchStatus(j.message || 'Updated Colnect Candidate image.');
+            render({ preserveRightScroll: true });
+        }
+    } catch (err) {
+        setImgboxUploadingState(side, false);
+        const msg = `Image update failed: ${String(err)}`;
+        setMatchStatus(msg);
+        alert(msg);
+    }
+}
+
+function openQuickImagePickerForSide(side) {
+    const input = document.getElementById('reviewQuickImageFileInput');
+    if (!input) return;
+    quickUploadTargetSide = side;
+    input.value = '';
+    input.click();
+}
+
+function assignFileToModalInput(inputEl, file, hintEl, storeFn) {
+    if (!file) return;
+    if (!isLikelyImageFile(file)) {
+        alert(`"${file.name || 'file'}" does not appear to be a supported image file.`);
+        return;
+    }
+    storeFn(file);
+    try {
+        if (typeof DataTransfer === 'function' && inputEl) {
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            inputEl.files = dt.files;
+        }
+    } catch (_) {
+        // Fallback variable stored via storeFn will still be used on submit.
+    }
+    if (hintEl) {
+        hintEl.textContent = `Selected: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB) — drop another image to replace.`;
+    }
+}
+
+function wireModalDropZone(zoneId, inputId, hintId, onFileSelected) {
+    const zone = document.getElementById(zoneId);
+    const input = document.getElementById(inputId);
+    const hint = document.getElementById(hintId);
+    if (!zone || !input) return;
+
+    input.addEventListener('change', () => {
+        const f = input.files?.[0] || null;
+        onFileSelected(f);
+        if (hint) {
+            hint.textContent = f
+                ? `Selected: ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB) — drop another image to replace.`
+                : 'Drop an image file here, or click Choose File above.';
+        }
+    });
+
+    zone.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.add('is-dragover');
+    });
+    zone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        zone.classList.add('is-dragover');
+    });
+    zone.addEventListener('dragleave', (e) => {
+        if (e.relatedTarget && zone.contains(e.relatedTarget)) return;
+        zone.classList.remove('is-dragover');
+    });
+    zone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.remove('is-dragover');
+        const f = e.dataTransfer?.files?.[0] || null;
+        if (f) {
+            assignFileToModalInput(input, f, hint, onFileSelected);
+        }
+    });
+}
+
+function wireComparePanelImageDrop(panelId, side) {
+    const panel = document.getElementById(panelId);
+    if (!panel) return;
+
+    panel.addEventListener('dragstart', (e) => {
+        const img = e.target?.closest?.('.imgbox-droppable img[data-drag-side]');
+        if (!img || !e.dataTransfer) return;
+        const dragSide = img.getAttribute('data-drag-side') || side;
+        const payload = {
+            side: dragSide,
+            imagePath: img.getAttribute('data-image-path') || '',
+            imageUrl: img.getAttribute('data-image-url') || ''
+        };
+        try {
+            e.dataTransfer.setData(STAMP_DRAG_MIME, JSON.stringify(payload));
+            e.dataTransfer.effectAllowed = 'copy';
+        } catch (_) {}
+    });
+
+    panel.addEventListener('dragenter', (e) => {
+        const box = e.target?.closest?.('.imgbox-droppable');
+        if (!box) return;
+        e.preventDefault();
+        box.classList.add('is-dragover');
+    });
+
+    panel.addEventListener('dragover', (e) => {
+        const box = e.target?.closest?.('.imgbox-droppable');
+        if (!box) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        box.classList.add('is-dragover');
+    });
+
+    panel.addEventListener('dragleave', (e) => {
+        const box = e.target?.closest?.('.imgbox-droppable');
+        if (!box) return;
+        if (e.relatedTarget && box.contains(e.relatedTarget)) return;
+        box.classList.remove('is-dragover');
+    });
+
+    panel.addEventListener('drop', (e) => {
+        const box = e.target?.closest?.('.imgbox-droppable');
+        if (!box) return;
+        e.preventDefault();
+        e.stopPropagation();
+        box.classList.remove('is-dragover');
+        const dropSide = box.getAttribute('data-drop-side') || side;
+        const payload = extractDroppedImagePayload(e.dataTransfer);
+        handlePanelImageDrop(dropSide, payload);
+    });
+
+    panel.addEventListener('click', (e) => {
+        const btn = e.target?.closest?.('.imgbox-hover-pill[data-quick-upload-side]');
+        if (btn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const targetSide = btn.getAttribute('data-quick-upload-side') || side;
+            openQuickImagePickerForSide(targetSide);
+            return;
+        }
+        const emptyBox = e.target?.closest?.('.imgbox-droppable[data-has-image="0"]');
+        if (emptyBox) {
+            e.preventDefault();
+            const targetSide = emptyBox.getAttribute('data-drop-side') || side;
+            openQuickImagePickerForSide(targetSide);
+        }
+    });
+}
+
+function initImageDragAndDrop() {
+    wireComparePanelImageDrop('leftPanel', 'left');
+    wireComparePanelImageDrop('rightPanel', 'right');
+
+    const quickInput = document.getElementById('reviewQuickImageFileInput');
+    if (quickInput) {
+        quickInput.addEventListener('change', () => {
+            const file = quickInput.files?.[0] || null;
+            const side = quickUploadTargetSide;
+            quickUploadTargetSide = null;
+            quickInput.value = '';
+            if (!file || (side !== 'left' && side !== 'right')) return;
+            handlePanelImageDrop(side, {
+                kind: isLikelyImageFile(file) ? 'file' : 'unsupported_file',
+                file,
+                label: file.name || 'selected image'
+            });
+        });
+    }
+
+    wireModalDropZone('leftEditorUploadDropZone', 'leftEditorUploadFile', 'leftEditorUploadDropHint', (f) => {
+        droppedLeftEditorUploadFile = f;
+        if (f) {
+            const uploadRadio = document.getElementById('leftModeUpload');
+            if (uploadRadio) uploadRadio.checked = true;
+            toggleLeftEditorImageOptions();
+        }
+    });
+    wireModalDropZone('addUploadDropZone', 'addUploadFile', 'addUploadDropHint', (f) => {
+        droppedAddUploadFile = f;
+        if (f) {
+            const assoc = document.getElementById('addAssociateImage');
+            if (assoc) assoc.checked = true;
+            const uploadRadio = document.querySelector("input[name='addImageMode'][value='upload']");
+            if (uploadRadio) uploadRadio.checked = true;
+            toggleAddImageOptions();
+        }
+    });
+
+    // Prevent the browser from navigating away if a collector misses the drop zone slightly.
+    window.addEventListener('dragover', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+            e.preventDefault();
+        }
+    });
+    window.addEventListener('drop', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+            e.preventDefault();
+        }
+    });
+}
+
 initCollapsibleSections();
 initCompareScrollSync();
+initImageDragAndDrop();
 render();
 function openCurrentLeftSeriesNote() {
     const cur = (Array.isArray(left) && leftIdx >= 0 && leftIdx < left.length) ? left[leftIdx] : null;

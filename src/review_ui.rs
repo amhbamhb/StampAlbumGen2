@@ -318,6 +318,8 @@ struct RightCandidate {
     page_url: String,
     image_url: String,
     image_path: String,
+    #[serde(default)]
+    own_image_path: String,
     image_abs: String,
     description: String,
     watermark: String,
@@ -1281,6 +1283,42 @@ struct AddColnectStampResponse {
     message: String,
     added_left: Option<LeftStamp>,
     processed_colnect_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct UploadLeftImageRequest {
+    rowid: i64,
+    upload_data_url: Option<String>,
+    upload_filename: Option<String>,
+    image_url: Option<String>,
+    source_image_path: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct UploadLeftImageResponse {
+    ok: bool,
+    message: String,
+    updated_left: Option<LeftStamp>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct UploadRightImageRequest {
+    colnect_id: String,
+    upload_data_url: Option<String>,
+    upload_filename: Option<String>,
+    image_url: Option<String>,
+    source_image_path: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct UploadRightImageResponse {
+    ok: bool,
+    message: String,
+    colnect_id: String,
+    image_path: String,
+    image_abs: String,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -3026,39 +3064,66 @@ fn ext_from_data_url(data_url: &str, fallback_name: &str) -> &'static str {
     }
 }
 
-fn store_uploaded_image_from_data_url(
+const MAX_UPLOADED_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+
+#[derive(Debug, Clone)]
+struct StoredUploadedImage {
+    rel_path: String,
+    width_px: u32,
+    height_px: u32,
+}
+
+fn store_uploaded_image_bytes(
     db_path: &str,
     album_name: &str,
-    colnect_id: &str,
-    upload_data_url: &str,
-    upload_filename: Option<&str>,
-) -> Result<String, String> {
-    let (header, payload) = upload_data_url
-        .split_once(',')
-        .ok_or_else(|| "upload data URL missing comma separator".to_string())?;
-
-    if !header.contains(";base64") {
-        return Err("upload data URL must be base64-encoded".to_string());
-    }
-
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(payload.trim())
-        .map_err(|e| format!("failed to decode upload bytes: {}", e))?;
-
+    prefix: &str,
+    token: &str,
+    bytes: &[u8],
+    preferred_ext: Option<&str>,
+) -> Result<StoredUploadedImage, String> {
     if bytes.is_empty() {
         return Err("upload bytes are empty".to_string());
     }
-
-    if image::load_from_memory(&bytes).is_err() {
-        return Err("uploaded bytes are not a valid image".to_string());
+    if bytes.len() > MAX_UPLOADED_IMAGE_BYTES {
+        return Err(format!(
+            "image exceeds maximum allowed size of {} MB",
+            MAX_UPLOADED_IMAGE_BYTES / (1024 * 1024)
+        ));
     }
 
-    let fallback_name = upload_filename.unwrap_or("upload.jpg");
-    let ext = ext_from_data_url(upload_data_url, fallback_name);
+    let decoded = image::load_from_memory(bytes)
+        .map_err(|_| "uploaded bytes are not a valid image".to_string())?;
+    let width_px = decoded.width();
+    let height_px = decoded.height();
 
-    let ts = chrono::Utc::now().format("%Y%m%d%H%M%S");
-    let cid = safe_filename_token(colnect_id);
-    let file_name = format!("colnect_{}_{}.{}", cid, ts, ext);
+    let detected_ext = match image::guess_format(bytes).ok() {
+        Some(image::ImageFormat::Png) => Some("png"),
+        Some(image::ImageFormat::Jpeg) => Some("jpg"),
+        Some(image::ImageFormat::WebP) => Some("webp"),
+        Some(image::ImageFormat::Gif) => Some("gif"),
+        Some(image::ImageFormat::Bmp) => Some("bmp"),
+        _ => None,
+    };
+
+    let (final_bytes, ext): (std::borrow::Cow<'_, [u8]>, &str) = match detected_ext {
+        Some(e) => (std::borrow::Cow::Borrowed(bytes), e),
+        None => {
+            // Re-encode uncommon formats (e.g. TIFF/ICO/PNM) to PNG for universal browser/PDF support.
+            let mut png_buf = std::io::Cursor::new(Vec::new());
+            decoded
+                .write_to(&mut png_buf, image::ImageFormat::Png)
+                .map_err(|e| format!("failed to convert image to PNG: {}", e))?;
+            let ext = preferred_ext
+                .filter(|v| matches!(*v, "png"))
+                .unwrap_or("png");
+            (std::borrow::Cow::Owned(png_buf.into_inner()), ext)
+        }
+    };
+
+    let ts = chrono::Utc::now().format("%Y%m%d%H%M%S%3f");
+    let safe_prefix = safe_filename_token(prefix);
+    let safe_tok = safe_filename_token(token);
+    let file_name = format!("{}_{}_{}.{}", safe_prefix, safe_tok, ts, ext);
 
     let album_dir = album_dir_for_ui(db_path, album_name);
     let images_dir = album_dir.join("images");
@@ -3071,7 +3136,7 @@ fn store_uploaded_image_from_data_url(
     })?;
 
     let abs_path = images_dir.join(&file_name);
-    fs::write(&abs_path, &bytes).map_err(|e| {
+    fs::write(&abs_path, final_bytes.as_ref()).map_err(|e| {
         format!(
             "failed to write uploaded image {}: {}",
             abs_path.display(),
@@ -3079,7 +3144,309 @@ fn store_uploaded_image_from_data_url(
         )
     })?;
 
-    Ok(format!("images/{}", file_name))
+    Ok(StoredUploadedImage {
+        rel_path: format!("images/{}", file_name),
+        width_px,
+        height_px,
+    })
+}
+
+fn store_uploaded_image_from_data_url_with_dims(
+    db_path: &str,
+    album_name: &str,
+    prefix: &str,
+    token: &str,
+    upload_data_url: &str,
+    upload_filename: Option<&str>,
+) -> Result<StoredUploadedImage, String> {
+    let (header, payload) = upload_data_url
+        .split_once(',')
+        .ok_or_else(|| "upload data URL missing comma separator".to_string())?;
+
+    if !header.contains(";base64") {
+        return Err("upload data URL must be base64-encoded".to_string());
+    }
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .map_err(|e| format!("failed to decode upload bytes: {}", e))?;
+
+    let fallback_name = upload_filename.unwrap_or("upload.jpg");
+    let preferred_ext = ext_from_data_url(upload_data_url, fallback_name);
+
+    store_uploaded_image_bytes(
+        db_path,
+        album_name,
+        prefix,
+        token,
+        &bytes,
+        Some(preferred_ext),
+    )
+}
+
+fn store_uploaded_image_from_data_url(
+    db_path: &str,
+    album_name: &str,
+    colnect_id: &str,
+    upload_data_url: &str,
+    upload_filename: Option<&str>,
+) -> Result<String, String> {
+    store_uploaded_image_from_data_url_with_dims(
+        db_path,
+        album_name,
+        "colnect",
+        colnect_id,
+        upload_data_url,
+        upload_filename,
+    )
+    .map(|stored| stored.rel_path)
+}
+
+fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || ((v6.segments()[0] & 0xfe00) == 0xfc00)
+                || ((v6.segments()[0] & 0xffc0) == 0xfe80)
+        }
+    }
+}
+
+fn validate_remote_image_url(raw_url: &str) -> Result<reqwest::Url, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("image URL is empty".to_string());
+    }
+    let parsed = reqwest::Url::parse(trimmed).map_err(|e| format!("invalid image URL: {}", e))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => {
+            return Err(format!(
+                "unsupported image URL scheme '{}' (only http/https allowed)",
+                other
+            ));
+        }
+    }
+    let Some(host_str) = parsed.host_str() else {
+        return Err("image URL is missing a host".to_string());
+    };
+    let unbracketed = host_str
+        .strip_prefix('[')
+        .and_then(|v| v.strip_suffix(']'))
+        .unwrap_or(host_str);
+    if let Ok(ip) = unbracketed.parse::<std::net::IpAddr>() {
+        if is_disallowed_ip(ip) {
+            return Err(
+                "downloading images from local or private IP addresses is not allowed".to_string(),
+            );
+        }
+    } else {
+        let lower = unbracketed.to_ascii_lowercase();
+        if lower == "localhost"
+            || lower.ends_with(".localhost")
+            || lower.ends_with(".local")
+            || lower.ends_with(".internal")
+        {
+            return Err("downloading images from local network hosts is not allowed".to_string());
+        }
+    }
+    Ok(parsed)
+}
+
+fn fetch_remote_image_bytes_on_worker_thread(
+    url: String,
+    origin_referer: String,
+) -> Result<Vec<u8>, String> {
+    // Run the HTTP fetch on a dedicated OS thread outside the caller's Tokio
+    // runtime so creating/dropping a client runtime never panics inside
+    // #[tokio::main] / async contexts.
+    let handle = std::thread::spawn(move || -> Result<Vec<u8>, String> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("failed to create async runtime for image download: {}", e))?;
+
+        rt.block_on(async move {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::USER_AGENT,
+                reqwest::header::HeaderValue::from_static(
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+                ),
+            );
+            headers.insert(
+                reqwest::header::ACCEPT,
+                reqwest::header::HeaderValue::from_static(
+                    "image/webp,image/apng,image/*,*/*;q=0.8",
+                ),
+            );
+            if let Ok(ref_val) =
+                reqwest::header::HeaderValue::from_str(&format!("{}/", origin_referer))
+            {
+                headers.insert(reqwest::header::REFERER, ref_val);
+            }
+
+            let client = reqwest::Client::builder()
+                .default_headers(headers)
+                .redirect(reqwest::redirect::Policy::limited(5))
+                .timeout(Duration::from_secs(20))
+                .build()
+                .map_err(|e| format!("failed to create HTTP client: {}", e))?;
+
+            let mut resp = client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| format!("failed to download image from URL: {}", e))?;
+
+            // Verify final URL after redirects is still a safe public HTTP(S) target.
+            validate_remote_image_url(resp.url().as_str())?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                return Err(format!(
+                    "remote server returned HTTP {} when downloading image (try saving the image to your computer and dropping the file instead)",
+                    status.as_u16()
+                ));
+            }
+
+            let mut bytes = Vec::new();
+            while let Some(chunk) = resp
+                .chunk()
+                .await
+                .map_err(|e| format!("failed reading image download: {}", e))?
+            {
+                if bytes.len().saturating_add(chunk.len()) > MAX_UPLOADED_IMAGE_BYTES {
+                    return Err(format!(
+                        "downloaded image exceeds maximum allowed size of {} MB",
+                        MAX_UPLOADED_IMAGE_BYTES / (1024 * 1024)
+                    ));
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+
+            Ok(bytes)
+        })
+    });
+
+    handle
+        .join()
+        .map_err(|_| "image download worker thread panicked".to_string())?
+}
+
+fn download_and_store_remote_image(
+    db_path: &str,
+    album_name: &str,
+    prefix: &str,
+    token: &str,
+    image_url: &str,
+) -> Result<StoredUploadedImage, String> {
+    let parsed_url = validate_remote_image_url(image_url)?;
+    let origin_referer = parsed_url.origin().ascii_serialization();
+    let bytes =
+        fetch_remote_image_bytes_on_worker_thread(parsed_url.as_str().to_string(), origin_referer)?;
+
+    store_uploaded_image_bytes(db_path, album_name, prefix, token, &bytes, None).map_err(|_| {
+        "The dropped link did not return a valid image (the website may block direct image downloads — try saving the image to your computer and dropping the file instead).".to_string()
+    })
+}
+
+fn validate_and_resolve_existing_album_image(
+    db_path: &str,
+    album_name: &str,
+    source_image_path: &str,
+) -> Result<StoredUploadedImage, String> {
+    let normalized = source_image_path.trim().replace('\\', "/");
+    if normalized.is_empty()
+        || normalized.starts_with('/')
+        || normalized.contains("..")
+        || !normalized.starts_with("images/")
+    {
+        return Err("source image path must be a valid relative path inside images/".to_string());
+    }
+
+    if !http_handlers::is_allowed_image_file(Path::new(&normalized)) {
+        return Err("source image path is not an allowed image file".to_string());
+    }
+
+    let album_dir = album_dir_for_ui(db_path, album_name);
+    let images_dir = album_dir.join("images");
+    let abs_path = album_dir.join(&normalized);
+    if !abs_path.is_file() {
+        return Err(format!("source image file not found: {}", normalized));
+    }
+    if let (Ok(canon_images), Ok(canon_file)) = (images_dir.canonicalize(), abs_path.canonicalize())
+        && !canon_file.starts_with(&canon_images)
+    {
+        return Err("source image path escapes album images/ directory".to_string());
+    }
+    let (width_px, height_px) = image::image_dimensions(&abs_path).unwrap_or((0, 0));
+    Ok(StoredUploadedImage {
+        rel_path: normalized,
+        width_px,
+        height_px,
+    })
+}
+
+struct DroppedImageInput<'a> {
+    db_path: &'a str,
+    album_name: &'a str,
+    prefix: &'a str,
+    token: &'a str,
+    upload_data_url: Option<&'a str>,
+    upload_filename: Option<&'a str>,
+    image_url: Option<&'a str>,
+    source_image_path: Option<&'a str>,
+}
+
+fn ingest_dropped_image(input: DroppedImageInput<'_>) -> Result<StoredUploadedImage, String> {
+    if let Some(src_path) = input
+        .source_image_path
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return validate_and_resolve_existing_album_image(
+            input.db_path,
+            input.album_name,
+            src_path,
+        );
+    }
+    if let Some(data_url) = input
+        .upload_data_url
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return store_uploaded_image_from_data_url_with_dims(
+            input.db_path,
+            input.album_name,
+            input.prefix,
+            input.token,
+            data_url,
+            input.upload_filename,
+        );
+    }
+    if let Some(url) = input.image_url.map(str::trim).filter(|s| !s.is_empty()) {
+        return download_and_store_remote_image(
+            input.db_path,
+            input.album_name,
+            input.prefix,
+            input.token,
+            url,
+        );
+    }
+    Err("no image file, URL, or source image path provided".to_string())
 }
 
 fn colnect_import_data(

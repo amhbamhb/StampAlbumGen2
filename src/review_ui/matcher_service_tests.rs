@@ -173,6 +173,7 @@ fn apply_matches_and_save_left_stamp_use_uuid_uniq_key_without_collision() {
         page_url: candidate_id.clone(),
         image_url: String::new(),
         image_path: String::new(),
+        own_image_path: String::new(),
         image_abs: String::new(),
         description: "Coil stamp".to_string(),
         watermark: String::new(),
@@ -986,4 +987,310 @@ fn save_style_and_field_visibility_reject_missing_and_zero_rowids() {
         assert_eq!(style_resp.updated_count, 0);
         assert!(style_resp.updated_styles.is_empty());
     }
+}
+
+fn make_test_png_data_url(width: u32, height: u32) -> String {
+    let img = image::RgbaImage::from_pixel(width, height, image::Rgba([40, 110, 200, 255]));
+    let mut buf = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .expect("encode png");
+    let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
+    format!("data:image/png;base64,{}", b64)
+}
+
+#[test]
+fn upload_left_image_saves_png_updates_db_and_dimensions() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_file = dir.path().join("TestCountry.db");
+    let db_str = db_file.to_string_lossy().to_string();
+    let conn = crate::db_utils::init::init_db(&db_str).expect("init db");
+
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params!["TestCountry", "Classic", 1950, "42", ""],
+    )
+    .expect("insert stamp");
+    let rowid = conn.last_insert_rowid();
+
+    let resp = upload_left_image(
+        &conn,
+        &db_str,
+        "TestCountry",
+        UploadLeftImageRequest {
+            rowid,
+            upload_data_url: Some(make_test_png_data_url(6, 9)),
+            upload_filename: Some("dropped_stamp.png".to_string()),
+            image_url: None,
+            source_image_path: None,
+        },
+    );
+    assert!(resp.ok, "upload_left_image failed: {}", resp.message);
+    let updated = resp.updated_left.expect("updated_left should be returned");
+    assert!(updated.image_path.starts_with("images/left_42_"));
+    assert!(updated.image_path.ends_with(".png"));
+    assert!(std::path::Path::new(&updated.image_abs).is_file());
+
+    let (w, h): (i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(image_width_px, 0), COALESCE(image_height_px, 0) FROM stamps WHERE rowid = ?1",
+            params![rowid],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("read dimensions");
+    assert_eq!((w, h), (6, 9));
+}
+
+#[test]
+fn upload_right_image_persists_carries_over_on_add_and_match_without_overwriting_existing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_file = dir.path().join("TestCountry.db");
+    let db_str = db_file.to_string_lossy().to_string();
+    let conn = crate::db_utils::init::init_db(&db_str).expect("init db");
+
+    // Two base stamps: row 1 has no image, row 2 already has a real image
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path, uniq_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params!["TestCountry", "Birds", 1961, "10", "", "testcountry|birds|10"],
+    )
+    .expect("insert imageless stamp");
+    let imageless_rowid = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path, uniq_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params!["TestCountry", "Birds", 1961, "11", "images/existing_base.png", "testcountry|birds|11"],
+    )
+    .expect("insert stamp with image");
+    let imaged_rowid = conn.last_insert_rowid();
+
+    // Three Colnect candidates
+    for (cid, sg) in [("C100", "10"), ("C101", "11"), ("C102", "12")] {
+        conn.execute(
+            "INSERT INTO colnect_stamps (colnect_id, sg_number, issued_on, series, name, country)
+             VALUES (?1, ?2, '1961-05-01', 'Birds', 'Robin', 'TestCountry')",
+            params![cid, sg],
+        )
+        .expect("insert candidate");
+    }
+
+    let loaded = load_right_candidates(&conn, &db_str, "TestCountry").expect("load candidates");
+    let mut right_map: HashMap<String, RightCandidate> = loaded
+        .into_iter()
+        .map(|c| (c.colnect_id.clone(), c))
+        .collect();
+
+    // Upload dropped image to all 3 candidates
+    for cid in ["C100", "C101", "C102"] {
+        let up = upload_right_image(
+            &conn,
+            &db_str,
+            "TestCountry",
+            UploadRightImageRequest {
+                colnect_id: cid.to_string(),
+                upload_data_url: Some(make_test_png_data_url(4, 5)),
+                upload_filename: Some("cand.png".to_string()),
+                image_url: None,
+                source_image_path: None,
+            },
+            &mut right_map,
+        );
+        assert!(up.ok, "upload_right_image({}) failed: {}", cid, up.message);
+        assert!(up.image_path.starts_with("images/colnect_"));
+        assert!(std::path::Path::new(&up.image_abs).is_file());
+    }
+
+    // Verify reload from DB preserves own_image_path and prioritizes it over stamps fallback
+    let reloaded = load_right_candidates(&conn, &db_str, "TestCountry").expect("reload candidates");
+    let c101 = reloaded
+        .iter()
+        .find(|c| c.colnect_id == "C101")
+        .expect("C101 present");
+    assert!(
+        c101.own_image_path.starts_with("images/colnect_c101_"),
+        "expected own_image_path on C101, got {}",
+        c101.own_image_path
+    );
+    assert_eq!(c101.image_path, c101.own_image_path);
+
+    // apply_matches: C100 -> imageless_rowid SHOULD carry over image; C101 -> imaged_rowid MUST keep existing base image
+    let c100_path = right_map.get("C100").expect("C100").own_image_path.clone();
+    let applied = apply_matches(
+        &conn,
+        &db_str,
+        "TestCountry",
+        vec![
+            SelectedMatch {
+                left_rowid: imageless_rowid,
+                colnect_id: "C100".to_string(),
+                selected_catalog_code: None,
+                selected_catalog_type: None,
+                width: None,
+                height: None,
+            },
+            SelectedMatch {
+                left_rowid: imaged_rowid,
+                colnect_id: "C101".to_string(),
+                selected_catalog_code: None,
+                selected_catalog_type: None,
+                width: None,
+                height: None,
+            },
+        ],
+        FieldSelection {
+            update_colnect_metadata: true,
+            ..Default::default()
+        },
+        &right_map,
+    );
+    assert_eq!(applied.updated_rows, 2);
+    assert!(applied.errors.is_empty());
+
+    let row1_img: String = conn
+        .query_row(
+            "SELECT COALESCE(image_path, '') FROM stamps WHERE rowid = ?1",
+            params![imageless_rowid],
+            |r| r.get(0),
+        )
+        .expect("read row1 img");
+    assert_eq!(row1_img, c100_path);
+
+    let row2_img: String = conn
+        .query_row(
+            "SELECT COALESCE(image_path, '') FROM stamps WHERE rowid = ?1",
+            params![imaged_rowid],
+            |r| r.get(0),
+        )
+        .expect("read row2 img");
+    assert_eq!(row2_img, "images/existing_base.png");
+
+    // add_colnect_stamp with candidate_image mode carries over C102's dropped image
+    let c102_path = right_map.get("C102").expect("C102").own_image_path.clone();
+    let added = add_colnect_stamp_to_stamps(
+        &conn,
+        &db_str,
+        "TestCountry",
+        AddColnectStampRequest {
+            colnect_id: "C102".to_string(),
+            source_left_rowid: Some(imaged_rowid),
+            target_sg_number: Some("12".to_string()),
+            target_year: Some(1961),
+            target_series: Some("Birds".to_string()),
+            associate_image: true,
+            image_mode: Some("candidate_image".to_string()),
+            upload_data_url: None,
+            upload_filename: None,
+        },
+    );
+    assert!(added.ok, "add_colnect_stamp failed: {}", added.message);
+    let added_left = added.added_left.expect("added_left returned");
+    assert_eq!(added_left.image_path, c102_path);
+}
+
+#[test]
+fn upload_image_cross_panel_reuse_and_security_guards() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_file = dir.path().join("TestCountry.db");
+    let db_str = db_file.to_string_lossy().to_string();
+    let conn = crate::db_utils::init::init_db(&db_str).expect("init db");
+
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params!["TestCountry", "Ships", 1970, "7", ""],
+    )
+    .expect("insert stamp");
+    let rowid = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO colnect_stamps (colnect_id, sg_number, issued_on, series, name, country)
+         VALUES ('C777', '7', '1970-01-01', 'Ships', 'Sloop', 'TestCountry')",
+        [],
+    )
+    .expect("insert candidate");
+
+    // Seed an uploaded image on Left first
+    let left_up = upload_left_image(
+        &conn,
+        &db_str,
+        "TestCountry",
+        UploadLeftImageRequest {
+            rowid,
+            upload_data_url: Some(make_test_png_data_url(3, 3)),
+            upload_filename: Some("sloop.png".to_string()),
+            image_url: None,
+            source_image_path: None,
+        },
+    );
+    assert!(left_up.ok);
+    let rel = left_up.updated_left.expect("updated_left").image_path;
+
+    // Reuse Left's image on Right via source_image_path (cross-panel drag)
+    let mut right_map = HashMap::new();
+    let right_copy = upload_right_image(
+        &conn,
+        &db_str,
+        "TestCountry",
+        UploadRightImageRequest {
+            colnect_id: "C777".to_string(),
+            upload_data_url: None,
+            upload_filename: None,
+            image_url: None,
+            source_image_path: Some(rel.clone()),
+        },
+        &mut right_map,
+    );
+    assert!(
+        right_copy.ok,
+        "cross-panel reuse failed: {}",
+        right_copy.message
+    );
+    assert_eq!(right_copy.image_path, rel);
+
+    // Reject path traversal in source_image_path
+    let bad_path = upload_left_image(
+        &conn,
+        &db_str,
+        "TestCountry",
+        UploadLeftImageRequest {
+            rowid,
+            upload_data_url: None,
+            upload_filename: None,
+            image_url: None,
+            source_image_path: Some("images/../../config.toml".to_string()),
+        },
+    );
+    assert!(!bad_path.ok, "path traversal must be rejected");
+
+    // Reject SSRF / unsafe URL schemes
+    for bad_url in [
+        "file:///etc/passwd",
+        "http://localhost/stamp.png",
+        "http://127.0.0.1:8080/stamp.png",
+        "http://192.168.1.10/stamp.png",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::1]/stamp.png",
+        "javascript:alert(1)",
+    ] {
+        assert!(
+            validate_remote_image_url(bad_url).is_err(),
+            "expected unsafe URL to be rejected: {}",
+            bad_url
+        );
+    }
+    assert!(validate_remote_image_url("https://i.colnect.net/b/1234/5678.jpg").is_ok());
+}
+
+#[tokio::test]
+async fn fetch_remote_image_on_worker_thread_does_not_panic_inside_tokio_runtime() {
+    // Regression test: previously reqwest::blocking::Client dropped a nested
+    // Tokio runtime inside an async context and panicked on shutdown.
+    // Using a guaranteed-invalid local URL or unreachable port verifies the
+    // worker thread builds and tears down cleanly inside #[tokio::test].
+    let res = fetch_remote_image_bytes_on_worker_thread(
+        "http://127.0.0.1:1/test.png".to_string(),
+        "http://127.0.0.1:1".to_string(),
+    );
+    assert!(
+        res.is_err(),
+        "unreachable local URL should return Err cleanly without panicking"
+    );
 }
