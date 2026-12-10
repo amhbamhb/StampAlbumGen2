@@ -1283,14 +1283,477 @@ fn upload_image_cross_panel_reuse_and_security_guards() {
 async fn fetch_remote_image_on_worker_thread_does_not_panic_inside_tokio_runtime() {
     // Regression test: previously reqwest::blocking::Client dropped a nested
     // Tokio runtime inside an async context and panicked on shutdown.
-    // Using a guaranteed-invalid local URL or unreachable port verifies the
-    // worker thread builds and tears down cleanly inside #[tokio::test].
-    let res = fetch_remote_image_bytes_on_worker_thread(
-        "http://127.0.0.1:1/test.png".to_string(),
-        "http://127.0.0.1:1".to_string(),
-    );
+    // Using a blocked loopback URL verifies the worker thread builds, rejects
+    // the private destination before connecting, and tears down cleanly inside #[tokio::test].
+    let res = fetch_remote_image_bytes_on_worker_thread("http://127.0.0.1:1/test.png".to_string());
     assert!(
         res.is_err(),
-        "unreachable local URL should return Err cleanly without panicking"
+        "blocked local URL should return Err cleanly without panicking"
+    );
+    let mapped_res =
+        fetch_remote_image_bytes_on_worker_thread("http://[::ffff:127.0.0.1]/test.png".to_string());
+    assert!(
+        mapped_res.is_err(),
+        "IPv4-mapped IPv6 loopback URL should be rejected cleanly without panicking"
+    );
+}
+
+#[test]
+fn ssrf_guards_reject_ipv4_mapped_ipv6_and_private_resolved_addresses() {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+    // IPv4-mapped IPv6 and IPv4-compatible IPv6 loopback/private/link-local addresses must be rejected
+    for addr_str in [
+        "::ffff:127.0.0.1",
+        "::ffff:10.0.0.1",
+        "::ffff:192.168.1.10",
+        "::ffff:169.254.169.254",
+        "::ffff:100.64.0.1",
+        "::ffff:198.18.0.1",
+        "::1",
+        "::",
+        "0.0.0.1",
+        "::ffff:0.0.0.1",
+        "::127.0.0.1",
+        "2001:db8::1",
+        "fe80::1",
+        "fc00::1",
+    ] {
+        let ip: IpAddr = addr_str.parse().expect("valid ip literal");
+        assert!(
+            is_disallowed_ip(ip),
+            "expected IP to be disallowed: {}",
+            addr_str
+        );
+    }
+
+    // Public IPv4 / IPv6 addresses should be allowed
+    assert!(!is_disallowed_ip(IpAddr::V4(Ipv4Addr::new(
+        93, 184, 216, 34
+    ))));
+    assert!(!is_disallowed_ip(IpAddr::V6(
+        "2606:2800:220:1:248:1893:25c8:1946"
+            .parse::<Ipv6Addr>()
+            .expect("valid public v6")
+    )));
+
+    // URL validation must reject IPv4-mapped IPv6 URLs immediately
+    for bad_url in [
+        "http://[::ffff:127.0.0.1]/stamp.png",
+        "http://[::ffff:10.0.0.1]/stamp.png",
+        "http://[::ffff:169.254.169.254]/latest/meta-data/",
+        "http://[::127.0.0.1]/stamp.png",
+    ] {
+        assert!(
+            validate_remote_image_url(bad_url).is_err(),
+            "expected IPv4-mapped IPv6 URL to be rejected: {}",
+            bad_url
+        );
+    }
+
+    // Resolved DNS address list validation must reject empty lists or any private/mapped IP
+    let public_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)), 443);
+    let loopback_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 443);
+    let mapped_loopback = SocketAddr::new(
+        IpAddr::V6("::ffff:127.0.0.1".parse::<Ipv6Addr>().expect("v6")),
+        443,
+    );
+    assert!(validate_resolved_remote_addrs(&[]).is_err());
+    assert!(validate_resolved_remote_addrs(&[public_addr, loopback_addr]).is_err());
+    assert!(validate_resolved_remote_addrs(&[public_addr, mapped_loopback]).is_err());
+    assert!(validate_resolved_remote_addrs(&[public_addr]).is_ok());
+}
+
+#[test]
+fn store_uploaded_image_converts_gif_bmp_and_webp_to_png_for_native_pdf() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_file = dir.path().join("TestCountry.db");
+    let db_str = db_file.to_string_lossy().to_string();
+
+    let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        8,
+        10,
+        image::Rgba([30, 120, 210, 255]),
+    ));
+
+    for (fmt, name) in [
+        (image::ImageFormat::Gif, "sample.gif"),
+        (image::ImageFormat::Bmp, "sample.bmp"),
+        (image::ImageFormat::WebP, "sample.webp"),
+    ] {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, fmt)
+            .unwrap_or_else(|e| panic!("encode {:?} failed: {}", fmt, e));
+        let raw_bytes = buf.into_inner();
+        let stored = store_uploaded_image_bytes(
+            &db_str,
+            "TestCountry",
+            "left",
+            "conv",
+            &raw_bytes,
+            Some(name),
+        )
+        .unwrap_or_else(|e| panic!("store {:?} failed: {}", fmt, e));
+
+        assert!(
+            stored.rel_path.ends_with(".png"),
+            "expected {:?} to be converted to .png for Native PDF, got {}",
+            fmt,
+            stored.rel_path
+        );
+        assert_eq!((stored.width_px, stored.height_px), (8, 10));
+
+        let saved_abs = album_dir_for_ui(&db_str, "TestCountry").join(&stored.rel_path);
+        let saved_bytes = std::fs::read(&saved_abs).expect("read converted png");
+        assert_eq!(
+            image::guess_format(&saved_bytes).expect("guess converted format"),
+            image::ImageFormat::Png,
+            "saved file for {:?} must be valid PNG bytes",
+            fmt
+        );
+    }
+}
+
+#[test]
+fn apply_matches_refreshes_cached_dimensions_when_adopting_candidate_image() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_file = dir.path().join("TestCountry.db");
+    let db_str = db_file.to_string_lossy().to_string();
+    let conn = crate::db_utils::init::init_db(&db_str).expect("init db");
+
+    // Base stamp 1 has placeholder image with stale cached dimensions (999 x 888)
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path, image_width_px, image_height_px, uniq_key)
+         VALUES ('TestCountry', 'Flowers', 1972, '100', 'images/no_image.png', 999, 888, 'tc|flowers|100')",
+        [],
+    )
+    .expect("insert stamp 1");
+    let row_placeholder = conn.last_insert_rowid();
+
+    // Base stamp 2 also has placeholder image with stale dimensions, matched to candidate whose image file is missing on disk
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path, image_width_px, image_height_px, uniq_key)
+         VALUES ('TestCountry', 'Flowers', 1972, '101', 'images/no_image.png', 777, 666, 'tc|flowers|101')",
+        [],
+    )
+    .expect("insert stamp 2");
+    let row_missing_img = conn.last_insert_rowid();
+
+    // Base stamp 3 already has a real image and dimensions — must NOT be overwritten
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path, image_width_px, image_height_px, uniq_key)
+         VALUES ('TestCountry', 'Flowers', 1972, '102', 'images/real_base.png', 320, 480, 'tc|flowers|102')",
+        [],
+    )
+    .expect("insert stamp 3");
+    let row_real_img = conn.last_insert_rowid();
+
+    for (cid, sg) in [("C200", "100"), ("C201", "101"), ("C202", "102")] {
+        conn.execute(
+            "INSERT INTO colnect_stamps (colnect_id, sg_number, issued_on, series, name, country)
+             VALUES (?1, ?2, '1972-04-01', 'Flowers', 'Tulip', 'TestCountry')",
+            params![cid, sg],
+        )
+        .expect("insert colnect candidate");
+    }
+
+    let loaded = load_right_candidates(&conn, &db_str, "TestCountry").expect("load candidates");
+    let mut right_map: HashMap<String, RightCandidate> = loaded
+        .into_iter()
+        .map(|c| (c.colnect_id.clone(), c))
+        .collect();
+
+    // Upload a real 12x18 PNG onto C200 and C202
+    for cid in ["C200", "C202"] {
+        let up = upload_right_image(
+            &conn,
+            &db_str,
+            "TestCountry",
+            UploadRightImageRequest {
+                colnect_id: cid.to_string(),
+                upload_data_url: Some(make_test_png_data_url(12, 18)),
+                upload_filename: Some("tulip.png".to_string()),
+                image_url: None,
+                source_image_path: None,
+            },
+            &mut right_map,
+        );
+        assert!(up.ok, "upload {} failed: {}", cid, up.message);
+    }
+
+    // Give C201 a non-existent image path to verify stale dimensions get cleared to NULL
+    if let Some(c201) = right_map.get_mut("C201") {
+        c201.own_image_path = "images/missing_candidate.png".to_string();
+        c201.image_path = "images/missing_candidate.png".to_string();
+    }
+
+    let applied = apply_matches(
+        &conn,
+        &db_str,
+        "TestCountry",
+        vec![
+            SelectedMatch {
+                left_rowid: row_placeholder,
+                colnect_id: "C200".to_string(),
+                selected_catalog_code: None,
+                selected_catalog_type: None,
+                width: None,
+                height: None,
+            },
+            SelectedMatch {
+                left_rowid: row_missing_img,
+                colnect_id: "C201".to_string(),
+                selected_catalog_code: None,
+                selected_catalog_type: None,
+                width: None,
+                height: None,
+            },
+            SelectedMatch {
+                left_rowid: row_real_img,
+                colnect_id: "C202".to_string(),
+                selected_catalog_code: None,
+                selected_catalog_type: None,
+                width: None,
+                height: None,
+            },
+        ],
+        FieldSelection {
+            update_colnect_metadata: true,
+            ..Default::default()
+        },
+        &right_map,
+    );
+    assert_eq!(applied.updated_rows, 3);
+    assert!(applied.errors.is_empty(), "errors: {:?}", applied.errors);
+
+    // Row 1 adopted C200's 12x18 PNG -> cached dimensions must be refreshed to (12, 18)
+    let (w1, h1): (Option<i64>, Option<i64>) = conn
+        .query_row(
+            "SELECT image_width_px, image_height_px FROM stamps WHERE rowid = ?1",
+            params![row_placeholder],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("query row 1 dims");
+    assert_eq!((w1, h1), (Some(12), Some(18)));
+
+    // Row 2 adopted missing file -> stale (777, 666) must be cleared to (NULL, NULL)
+    let (w2, h2): (Option<i64>, Option<i64>) = conn
+        .query_row(
+            "SELECT image_width_px, image_height_px FROM stamps WHERE rowid = ?1",
+            params![row_missing_img],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("query row 2 dims");
+    assert_eq!((w2, h2), (None, None));
+
+    // Row 3 kept its existing real base image -> original (320, 480) preserved
+    let (w3, h3): (Option<i64>, Option<i64>) = conn
+        .query_row(
+            "SELECT image_width_px, image_height_px FROM stamps WHERE rowid = ?1",
+            params![row_real_img],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("query row 3 dims");
+    assert_eq!((w3, h3), (Some(320), Some(480)));
+}
+
+#[test]
+fn async_remote_image_upload_rejects_private_url_immediately_and_handles_missing_job() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_file = dir.path().join("TestCountry.db");
+    let db_str = db_file.to_string_lossy().to_string();
+    let conn = crate::db_utils::init::init_db(&db_str).expect("init db");
+
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, image_path) VALUES ('TestCountry', 'S', 1980, '5', '')",
+        [],
+    )
+    .expect("insert stamp");
+    let rowid = conn.last_insert_rowid();
+
+    let left_resp = upload_left_image_async_aware(
+        &conn,
+        &db_str,
+        "TestCountry",
+        UploadLeftImageRequest {
+            rowid,
+            upload_data_url: None,
+            upload_filename: None,
+            image_url: Some("http://[::ffff:127.0.0.1]/bad.png".to_string()),
+            source_image_path: None,
+        },
+    );
+    assert!(!left_resp.ok);
+    assert!(left_resp.pending.is_none());
+    assert!(left_resp.job_id.is_none());
+
+    let mut right_map = HashMap::new();
+    let missing_poll = poll_image_upload_status(
+        &conn,
+        &db_str,
+        "TestCountry",
+        "nonexistent-job-id",
+        &mut right_map,
+    );
+    assert!(!missing_poll.ok);
+    assert!(!missing_poll.pending);
+}
+
+#[test]
+fn remote_image_job_binds_to_album_finalizes_server_side_and_rejects_superseded_completions() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_a_file = dir.path().join("AlbumA.db");
+    let db_b_file = dir.path().join("AlbumB.db");
+    let db_a = db_a_file.to_string_lossy().to_string();
+    let db_b = db_b_file.to_string_lossy().to_string();
+    let conn_a = crate::db_utils::init::init_db(&db_a).expect("init db A");
+    let conn_b = crate::db_utils::init::init_db(&db_b).expect("init db B");
+
+    conn_a
+        .execute(
+            "INSERT INTO stamps (country, series, year, sg_number, image_path) VALUES ('AlbumA', 'S', 1970, '1', '')",
+            [],
+        )
+        .expect("insert A1");
+    let row_a = conn_a.last_insert_rowid();
+
+    conn_b
+        .execute(
+            "INSERT INTO stamps (country, series, year, sg_number, image_path) VALUES ('AlbumB', 'S', 1970, '1', 'images/keep_b.png')",
+            [],
+        )
+        .expect("insert B1");
+    let row_b = conn_b.last_insert_rowid();
+
+    // 1. Server-side finalization: register job for AlbumA and finalize WITHOUT polling first
+    let job_a = register_remote_image_upload_job(
+        RemoteImageUploadTarget::Left {
+            rowid: row_a,
+            sg_token: "1".to_string(),
+        },
+        &db_a,
+        "AlbumA",
+    )
+    .expect("register job_a");
+
+    let stored_a = store_uploaded_image_from_data_url_with_dims(
+        &db_a,
+        "AlbumA",
+        "left",
+        "1",
+        &make_test_png_data_url(10, 14),
+        Some("remote_a.png"),
+    )
+    .expect("store remote_a");
+    finalize_remote_image_job_result(&job_a, Ok(stored_a.clone()));
+
+    // Before any poll occurs, AlbumA's DB row MUST already be attached!
+    let (img_before_poll, w_before, h_before): (String, Option<i64>, Option<i64>) = conn_a
+        .query_row(
+            "SELECT COALESCE(image_path, ''), image_width_px, image_height_px FROM stamps WHERE rowid = ?1",
+            params![row_a],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("read AlbumA before poll");
+    assert_eq!(img_before_poll, stored_a.rel_path);
+    assert_eq!((w_before, h_before), (Some(10), Some(14)));
+
+    // 2. Cross-album poll MUST be rejected and MUST NOT consume job_a or touch AlbumB
+    let mut right_map_b = HashMap::new();
+    let mismatch = poll_image_upload_status(&conn_b, &db_b, "AlbumB", &job_a, &mut right_map_b);
+    assert!(!mismatch.ok);
+    assert!(!mismatch.pending);
+    assert!(
+        mismatch.message.contains("different album"),
+        "expected album mismatch error, got: {}",
+        mismatch.message
+    );
+    let img_b: String = conn_b
+        .query_row(
+            "SELECT COALESCE(image_path, '') FROM stamps WHERE rowid = ?1",
+            params![row_b],
+            |r| r.get(0),
+        )
+        .expect("read AlbumB");
+    assert_eq!(img_b, "images/keep_b.png");
+
+    // Polling from the originating AlbumA still succeeds cleanly
+    let mut right_map_a = HashMap::new();
+    let ok_poll = poll_image_upload_status(&conn_a, &db_a, "AlbumA", &job_a, &mut right_map_a);
+    assert!(
+        ok_poll.ok,
+        "originating album poll failed: {}",
+        ok_poll.message
+    );
+    assert!(!ok_poll.pending);
+    assert_eq!(
+        ok_poll.updated_left.expect("updated_left").image_path,
+        stored_a.rel_path
+    );
+
+    // 3. Supersession guard: start a slow remote job, then drop a newer local upload before the remote job finishes
+    let stale_job = register_remote_image_upload_job(
+        RemoteImageUploadTarget::Left {
+            rowid: row_a,
+            sg_token: "1".to_string(),
+        },
+        &db_a,
+        "AlbumA",
+    )
+    .expect("register stale_job");
+
+    let newer_sync = upload_left_image(
+        &conn_a,
+        &db_a,
+        "AlbumA",
+        UploadLeftImageRequest {
+            rowid: row_a,
+            upload_data_url: Some(make_test_png_data_url(20, 24)),
+            upload_filename: Some("newer_local.png".to_string()),
+            image_url: None,
+            source_image_path: None,
+        },
+    );
+    assert!(newer_sync.ok);
+    let newer_path = newer_sync.updated_left.expect("newer_left").image_path;
+
+    // Now the older remote job finishes with an older file -> must NOT overwrite newer_path and must delete its stale file
+    let stale_stored = store_uploaded_image_from_data_url_with_dims(
+        &db_a,
+        "AlbumA",
+        "left",
+        "1",
+        &make_test_png_data_url(5, 5),
+        Some("stale_remote.png"),
+    )
+    .expect("store stale_remote");
+    let stale_abs = album_dir_for_ui(&db_a, "AlbumA").join(&stale_stored.rel_path);
+    assert!(stale_abs.is_file());
+    finalize_remote_image_job_result(&stale_job, Ok(stale_stored));
+
+    assert!(
+        !stale_abs.exists(),
+        "superseded remote image file should be cleaned up"
+    );
+    let (final_img, final_w, final_h): (String, Option<i64>, Option<i64>) = conn_a
+        .query_row(
+            "SELECT COALESCE(image_path, ''), image_width_px, image_height_px FROM stamps WHERE rowid = ?1",
+            params![row_a],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("read final AlbumA");
+    assert_eq!(final_img, newer_path);
+    assert_eq!((final_w, final_h), (Some(20), Some(24)));
+
+    let stale_poll =
+        poll_image_upload_status(&conn_a, &db_a, "AlbumA", &stale_job, &mut right_map_a);
+    assert!(!stale_poll.ok);
+    assert!(
+        stale_poll
+            .message
+            .to_ascii_lowercase()
+            .contains("superseded"),
+        "expected superseded message, got: {}",
+        stale_poll.message
     );
 }

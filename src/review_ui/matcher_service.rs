@@ -545,6 +545,16 @@ pub(super) fn apply_matches(
         } else {
             c.context.clone()
         };
+        let (adopted_image_w, adopted_image_h): (Option<i64>, Option<i64>) =
+            if !c.own_image_path.trim().is_empty() {
+                let abs = album_dir_for_ui(db_path, album_name).join(c.own_image_path.trim());
+                match image::image_dimensions(&abs) {
+                    Ok((w, h)) if w > 0 && h > 0 => (Some(w as i64), Some(h as i64)),
+                    _ => (None, None),
+                }
+            } else {
+                (None, None)
+            };
 
         let res = conn.execute(
             "UPDATE stamps
@@ -598,6 +608,18 @@ pub(super) fn apply_matches(
                       colnect_condition = CASE WHEN ?22 = 1 THEN ?50 ELSE colnect_condition END,
                       colnect_public_note = CASE WHEN ?22 = 1 THEN ?51 ELSE colnect_public_note END,
                       colnect_private_note = CASE WHEN ?22 = 1 THEN ?52 ELSE colnect_private_note END,
+                      image_width_px = CASE
+                          WHEN TRIM(?56) != ''
+                           AND (TRIM(COALESCE(image_path, '')) = '' OR LOWER(COALESCE(image_path, '')) LIKE 'images/no_image%')
+                          THEN ?57
+                          ELSE image_width_px
+                      END,
+                      image_height_px = CASE
+                          WHEN TRIM(?56) != ''
+                           AND (TRIM(COALESCE(image_path, '')) = '' OR LOWER(COALESCE(image_path, '')) LIKE 'images/no_image%')
+                          THEN ?58
+                          ELSE image_height_px
+                      END,
                       image_path = CASE
                           WHEN TRIM(?56) != ''
                            AND (TRIM(COALESCE(image_path, '')) = '' OR LOWER(COALESCE(image_path, '')) LIKE 'images/no_image%')
@@ -662,6 +684,8 @@ pub(super) fn apply_matches(
                 match_uuid,
                 c.year,
                 c.own_image_path,
+                adopted_image_w,
+                adopted_image_h,
             ],
         );
 
@@ -1480,6 +1504,9 @@ pub(super) fn save_left_stamp(
                     updated_left: None,
                 };
             }
+            if image_path != existing_image_path {
+                bump_image_upload_generation_for_left(db_path, album_name, req.rowid);
+            }
             SaveLeftStampResponse {
                 ok: true,
                 message: msg,
@@ -2243,37 +2270,354 @@ pub(super) fn save_stamp_field_visibility(
     }
 }
 
+fn has_nonempty_opt(v: &Option<String>) -> bool {
+    v.as_deref().is_some_and(|s| !s.trim().is_empty())
+}
+
+fn apply_stored_left_image(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    rowid: i64,
+    stored: StoredUploadedImage,
+) -> UploadLeftImageResponse {
+    let target = RemoteImageUploadTarget::Left {
+        rowid,
+        sg_token: String::new(),
+    };
+    if let Err(message) = commit_sync_uploaded_image(conn, db_path, album_name, &target, &stored) {
+        return UploadLeftImageResponse {
+            ok: false,
+            message,
+            updated_left: None,
+            pending: None,
+            job_id: None,
+        };
+    }
+
+    let updated_left = load_left_stamp_by_rowid(conn, db_path, album_name, rowid)
+        .ok()
+        .flatten();
+    UploadLeftImageResponse {
+        ok: true,
+        message: format!("Saved base stamp image ({})", stored.rel_path),
+        updated_left,
+        pending: None,
+        job_id: None,
+    }
+}
+
+fn apply_stored_right_image(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    colnect_id: String,
+    stored: StoredUploadedImage,
+    right_map: &mut HashMap<String, RightCandidate>,
+) -> UploadRightImageResponse {
+    let target = RemoteImageUploadTarget::Right {
+        colnect_id: colnect_id.clone(),
+    };
+    if let Err(message) = commit_sync_uploaded_image(conn, db_path, album_name, &target, &stored) {
+        return UploadRightImageResponse {
+            ok: false,
+            message,
+            colnect_id,
+            image_path: String::new(),
+            image_abs: String::new(),
+            pending: None,
+            job_id: None,
+        };
+    }
+
+    let image_abs = resolve_image_abs(db_path, album_name, &stored.rel_path);
+    if let Some(candidate) = right_map.get_mut(&colnect_id) {
+        candidate.image_path = stored.rel_path.clone();
+        candidate.own_image_path = stored.rel_path.clone();
+        candidate.image_abs = image_abs.clone();
+    }
+
+    UploadRightImageResponse {
+        ok: true,
+        message: format!("Saved Colnect candidate image ({})", stored.rel_path),
+        colnect_id,
+        image_path: stored.rel_path,
+        image_abs,
+        pending: None,
+        job_id: None,
+    }
+}
+
+fn lookup_left_sg_token(conn: &Connection, rowid: i64) -> Result<String, String> {
+    if rowid <= 0 {
+        return Err("rowid is required".to_string());
+    }
+    conn.query_row(
+        "SELECT COALESCE(sg_number, '') FROM stamps WHERE rowid = ?1",
+        params![rowid],
+        |row| row.get::<_, String>(0),
+    )
+    .map(|v| {
+        if v.trim().is_empty() {
+            format!("row_{}", rowid)
+        } else {
+            v
+        }
+    })
+    .map_err(|e| format!("base stamp row {} not found: {}", rowid, e))
+}
+
+fn validate_right_candidate_for_upload(conn: &Connection, colnect_id: &str) -> Result<(), String> {
+    if colnect_id.is_empty() {
+        return Err("colnect_id is required".to_string());
+    }
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM colnect_stamps WHERE COALESCE(colnect_id, '') = ?1",
+            params![colnect_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if exists <= 0 {
+        return Err(format!("Colnect candidate {} not found", colnect_id));
+    }
+    if !crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "image_path") {
+        conn.execute(
+            "ALTER TABLE colnect_stamps ADD COLUMN image_path TEXT DEFAULT ''",
+            [],
+        )
+        .map_err(|e| format!("failed adding image_path column to colnect_stamps: {}", e))?;
+    }
+    Ok(())
+}
+
+pub(super) fn upload_left_image_async_aware(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    req: UploadLeftImageRequest,
+) -> UploadLeftImageResponse {
+    if !has_nonempty_opt(&req.source_image_path)
+        && !has_nonempty_opt(&req.upload_data_url)
+        && let Some(url) = req
+            .image_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        let sg_token = match lookup_left_sg_token(conn, req.rowid) {
+            Ok(v) => v,
+            Err(message) => {
+                return UploadLeftImageResponse {
+                    ok: false,
+                    message,
+                    updated_left: None,
+                    pending: None,
+                    job_id: None,
+                };
+            }
+        };
+        return match start_remote_image_upload_job(
+            RemoteImageUploadTarget::Left {
+                rowid: req.rowid,
+                sg_token,
+            },
+            db_path,
+            album_name,
+            url,
+        ) {
+            Ok(job_id) => UploadLeftImageResponse {
+                ok: true,
+                message: "Downloading image from browser link...".to_string(),
+                updated_left: None,
+                pending: Some(true),
+                job_id: Some(job_id),
+            },
+            Err(message) => UploadLeftImageResponse {
+                ok: false,
+                message,
+                updated_left: None,
+                pending: None,
+                job_id: None,
+            },
+        };
+    }
+
+    upload_left_image(conn, db_path, album_name, req)
+}
+
+pub(super) fn upload_right_image_async_aware(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    req: UploadRightImageRequest,
+    right_map: &mut HashMap<String, RightCandidate>,
+) -> UploadRightImageResponse {
+    if !has_nonempty_opt(&req.source_image_path)
+        && !has_nonempty_opt(&req.upload_data_url)
+        && let Some(url) = req
+            .image_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        let colnect_id = req.colnect_id.trim().to_string();
+        if let Err(message) = validate_right_candidate_for_upload(conn, &colnect_id) {
+            return UploadRightImageResponse {
+                ok: false,
+                message,
+                colnect_id,
+                image_path: String::new(),
+                image_abs: String::new(),
+                pending: None,
+                job_id: None,
+            };
+        }
+        return match start_remote_image_upload_job(
+            RemoteImageUploadTarget::Right {
+                colnect_id: colnect_id.clone(),
+            },
+            db_path,
+            album_name,
+            url,
+        ) {
+            Ok(job_id) => UploadRightImageResponse {
+                ok: true,
+                message: "Downloading image from browser link...".to_string(),
+                colnect_id,
+                image_path: String::new(),
+                image_abs: String::new(),
+                pending: Some(true),
+                job_id: Some(job_id),
+            },
+            Err(message) => UploadRightImageResponse {
+                ok: false,
+                message,
+                colnect_id,
+                image_path: String::new(),
+                image_abs: String::new(),
+                pending: None,
+                job_id: None,
+            },
+        };
+    }
+
+    upload_right_image(conn, db_path, album_name, req, right_map)
+}
+
+pub(super) fn poll_image_upload_status(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    job_id: &str,
+    right_map: &mut HashMap<String, RightCandidate>,
+) -> ImageUploadStatusResponse {
+    match poll_remote_image_upload_job(job_id, db_path, album_name) {
+        RemoteImageJobPoll::Pending { side } => ImageUploadStatusResponse {
+            ok: true,
+            pending: true,
+            side: side.to_string(),
+            message: "Downloading image...".to_string(),
+            updated_left: None,
+            colnect_id: None,
+            image_path: None,
+            image_abs: None,
+        },
+        RemoteImageJobPoll::AlbumMismatch => ImageUploadStatusResponse {
+            ok: false,
+            pending: false,
+            side: String::new(),
+            message: "Image upload job belongs to a different album or database".to_string(),
+            updated_left: None,
+            colnect_id: None,
+            image_path: None,
+            image_abs: None,
+        },
+        RemoteImageJobPoll::NotFound => ImageUploadStatusResponse {
+            ok: false,
+            pending: false,
+            side: String::new(),
+            message: "Image upload job not found or expired".to_string(),
+            updated_left: None,
+            colnect_id: None,
+            image_path: None,
+            image_abs: None,
+        },
+        RemoteImageJobPoll::Completed { target, result } => match (target, result) {
+            (RemoteImageUploadTarget::Left { rowid, .. }, Ok(stored)) => {
+                let updated_left = load_left_stamp_by_rowid(conn, db_path, album_name, rowid)
+                    .ok()
+                    .flatten();
+                ImageUploadStatusResponse {
+                    ok: true,
+                    pending: false,
+                    side: "left".to_string(),
+                    message: format!("Saved base stamp image ({})", stored.rel_path),
+                    updated_left,
+                    colnect_id: None,
+                    image_path: None,
+                    image_abs: None,
+                }
+            }
+            (RemoteImageUploadTarget::Left { .. }, Err(message)) => ImageUploadStatusResponse {
+                ok: false,
+                pending: false,
+                side: "left".to_string(),
+                message,
+                updated_left: None,
+                colnect_id: None,
+                image_path: None,
+                image_abs: None,
+            },
+            (RemoteImageUploadTarget::Right { colnect_id }, Ok(stored)) => {
+                let image_abs = resolve_image_abs(db_path, album_name, &stored.rel_path);
+                if let Some(candidate) = right_map.get_mut(&colnect_id) {
+                    candidate.image_path = stored.rel_path.clone();
+                    candidate.own_image_path = stored.rel_path.clone();
+                    candidate.image_abs = image_abs.clone();
+                }
+                ImageUploadStatusResponse {
+                    ok: true,
+                    pending: false,
+                    side: "right".to_string(),
+                    message: format!("Saved Colnect candidate image ({})", stored.rel_path),
+                    updated_left: None,
+                    colnect_id: Some(colnect_id),
+                    image_path: Some(stored.rel_path),
+                    image_abs: Some(image_abs),
+                }
+            }
+            (RemoteImageUploadTarget::Right { colnect_id }, Err(message)) => {
+                ImageUploadStatusResponse {
+                    ok: false,
+                    pending: false,
+                    side: "right".to_string(),
+                    message,
+                    updated_left: None,
+                    colnect_id: Some(colnect_id),
+                    image_path: None,
+                    image_abs: None,
+                }
+            }
+        },
+    }
+}
+
 pub(super) fn upload_left_image(
     conn: &Connection,
     db_path: &str,
     album_name: &str,
     req: UploadLeftImageRequest,
 ) -> UploadLeftImageResponse {
-    if req.rowid <= 0 {
-        return UploadLeftImageResponse {
-            ok: false,
-            message: "rowid is required".to_string(),
-            updated_left: None,
-        };
-    }
-
-    let sg_token = match conn.query_row(
-        "SELECT COALESCE(sg_number, '') FROM stamps WHERE rowid = ?1",
-        params![req.rowid],
-        |row| row.get::<_, String>(0),
-    ) {
-        Ok(v) => {
-            if v.trim().is_empty() {
-                format!("row_{}", req.rowid)
-            } else {
-                v
-            }
-        }
-        Err(e) => {
+    let sg_token = match lookup_left_sg_token(conn, req.rowid) {
+        Ok(v) => v,
+        Err(message) => {
             return UploadLeftImageResponse {
                 ok: false,
-                message: format!("base stamp row {} not found: {}", req.rowid, e),
+                message,
                 updated_left: None,
+                pending: None,
+                job_id: None,
             };
         }
     };
@@ -2294,43 +2638,13 @@ pub(super) fn upload_left_image(
                 ok: false,
                 message,
                 updated_left: None,
+                pending: None,
+                job_id: None,
             };
         }
     };
 
-    let update_res = conn.execute(
-        "UPDATE stamps
-         SET image_path = ?1,
-             image_width_px = CASE WHEN ?2 > 0 THEN ?2 ELSE image_width_px END,
-             image_height_px = CASE WHEN ?3 > 0 THEN ?3 ELSE image_height_px END
-         WHERE rowid = ?4",
-        params![
-            stored.rel_path,
-            stored.width_px as i64,
-            stored.height_px as i64,
-            req.rowid
-        ],
-    );
-
-    if let Err(e) = update_res {
-        return UploadLeftImageResponse {
-            ok: false,
-            message: format!(
-                "failed updating base stamp image for row {}: {}",
-                req.rowid, e
-            ),
-            updated_left: None,
-        };
-    }
-
-    let updated_left = load_left_stamp_by_rowid(conn, db_path, album_name, req.rowid)
-        .ok()
-        .flatten();
-    UploadLeftImageResponse {
-        ok: true,
-        message: format!("Saved base stamp image ({})", stored.rel_path),
-        updated_left,
-    }
+    apply_stored_left_image(conn, db_path, album_name, req.rowid, stored)
 }
 
 pub(super) fn upload_right_image(
@@ -2341,45 +2655,15 @@ pub(super) fn upload_right_image(
     right_map: &mut HashMap<String, RightCandidate>,
 ) -> UploadRightImageResponse {
     let colnect_id = req.colnect_id.trim().to_string();
-    if colnect_id.is_empty() {
+    if let Err(message) = validate_right_candidate_for_upload(conn, &colnect_id) {
         return UploadRightImageResponse {
             ok: false,
-            message: "colnect_id is required".to_string(),
+            message,
             colnect_id,
             image_path: String::new(),
             image_abs: String::new(),
-        };
-    }
-
-    let exists: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM colnect_stamps WHERE COALESCE(colnect_id, '') = ?1",
-            params![&colnect_id],
-            |row| row.get(0),
-        )
-        .unwrap_or(0);
-    if exists <= 0 {
-        return UploadRightImageResponse {
-            ok: false,
-            message: format!("Colnect candidate {} not found", colnect_id),
-            colnect_id,
-            image_path: String::new(),
-            image_abs: String::new(),
-        };
-    }
-
-    if !crate::db_utils::migrations::table_has_column(conn, "colnect_stamps", "image_path")
-        && let Err(e) = conn.execute(
-            "ALTER TABLE colnect_stamps ADD COLUMN image_path TEXT DEFAULT ''",
-            [],
-        )
-    {
-        return UploadRightImageResponse {
-            ok: false,
-            message: format!("failed adding image_path column to colnect_stamps: {}", e),
-            colnect_id,
-            image_path: String::new(),
-            image_abs: String::new(),
+            pending: None,
+            job_id: None,
         };
     }
 
@@ -2401,40 +2685,13 @@ pub(super) fn upload_right_image(
                 colnect_id,
                 image_path: String::new(),
                 image_abs: String::new(),
+                pending: None,
+                job_id: None,
             };
         }
     };
 
-    if let Err(e) = conn.execute(
-        "UPDATE colnect_stamps SET image_path = ?1 WHERE COALESCE(colnect_id, '') = ?2",
-        params![&stored.rel_path, &colnect_id],
-    ) {
-        return UploadRightImageResponse {
-            ok: false,
-            message: format!(
-                "failed saving image for Colnect candidate {}: {}",
-                colnect_id, e
-            ),
-            colnect_id,
-            image_path: String::new(),
-            image_abs: String::new(),
-        };
-    }
-
-    let image_abs = resolve_image_abs(db_path, album_name, &stored.rel_path);
-    if let Some(candidate) = right_map.get_mut(&colnect_id) {
-        candidate.image_path = stored.rel_path.clone();
-        candidate.own_image_path = stored.rel_path.clone();
-        candidate.image_abs = image_abs.clone();
-    }
-
-    UploadRightImageResponse {
-        ok: true,
-        message: format!("Saved Colnect candidate image ({})", stored.rel_path),
-        colnect_id,
-        image_path: stored.rel_path,
-        image_abs,
-    }
+    apply_stored_right_image(conn, db_path, album_name, colnect_id, stored, right_map)
 }
 
 #[cfg(test)]

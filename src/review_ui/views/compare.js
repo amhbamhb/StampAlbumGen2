@@ -613,7 +613,8 @@ function html(v) { return String(v)
   .replaceAll('&','&amp;')
   .replaceAll('<','&lt;')
   .replaceAll('>','&gt;')
-  .replaceAll('"','&quot;'); }
+  .replaceAll('"','&quot;')
+  .replaceAll("'",'&#39;'); }
 function row(k, v) {
     const val = fmt(v);
     const strVal = String(val).trim();
@@ -898,8 +899,9 @@ function effectiveCatalogCodeForItem(item) {
 function imageBox(src, label, opts) {
   const side = opts && (opts.side === 'left' || opts.side === 'right') ? opts.side : '';
   const hasImg = b(src);
+  const safeSrc = html(src || '');
   if (!side) {
-    if (hasImg) return `<div class='imgbox'><img src='${src}' alt='${html(label)}'/></div>`;
+    if (hasImg) return `<div class='imgbox'><img src='${safeSrc}' alt='${html(label)}'/></div>`;
     return `<div class='imgbox'><div class='imgph'>${html(label)}<br/>No image available</div></div>`;
   }
   const imgPathAttr = html((opts && opts.imagePath) || '');
@@ -910,7 +912,7 @@ function imageBox(src, label, opts) {
   const overlayTitle = hasImg ? 'Drop image to replace' : 'Drop image to add';
   if (hasImg) {
     return `<div class='imgbox imgbox-droppable' data-drop-side='${side}' data-has-image='1' title='${titleAttr}'>`
-      + `<img src='${src}' alt='${html(label)}' draggable='true' data-drag-side='${side}' data-image-path='${imgPathAttr}' data-image-url='${imgUrlAttr}'/>`
+      + `<img src='${safeSrc}' alt='${html(label)}' draggable='true' data-drag-side='${side}' data-image-path='${imgPathAttr}' data-image-url='${imgUrlAttr}'/>`
       + `<button type='button' class='imgbox-hover-pill' data-quick-upload-side='${side}' title='Choose a local image file to replace this image'>Replace Image&#8230;</button>`
       + `<div class='imgbox-drop-overlay'><span>${overlayTitle}</span><small>Local file, browser tab image, or other panel</small></div>`
       + `</div>`;
@@ -6796,8 +6798,28 @@ async function handlePanelImageDrop(side, payload) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(reqBody)
         });
-        const j = await res.json();
-        if (!res.ok || !j.ok) {
+        let j = await res.json();
+        if (res.ok && j && j.ok && j.pending && j.job_id) {
+            const jobId = String(j.job_id);
+            const maxPolls = 180; // ~45s at 250ms intervals (>25s backend end-to-end deadline)
+            for (let attempt = 0; attempt < maxPolls; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 250));
+                const pollRes = await fetch(`/api/image-upload-status?job_id=${encodeURIComponent(jobId)}`);
+                const pollData = await pollRes.json();
+                j = pollData;
+                if (!pollRes.ok || !pollData || !pollData.ok || !pollData.pending) {
+                    break;
+                }
+            }
+            if (j && j.pending) {
+                setImgboxUploadingState(side, false);
+                const errMsg = 'Image download timed out while waiting for the remote host.';
+                setMatchStatus(`Image update failed: ${errMsg}`);
+                alert(errMsg);
+                return;
+            }
+        }
+        if (!res.ok || !j || !j.ok) {
             setImgboxUploadingState(side, false);
             const errMsg = (j && j.message) || 'Image upload failed.';
             setMatchStatus(`Image update failed: ${errMsg}`);
