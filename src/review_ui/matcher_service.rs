@@ -1504,6 +1504,9 @@ pub(super) fn save_left_stamp(
                     updated_left: None,
                 };
             }
+            if image_path != existing_image_path {
+                bump_image_upload_generation_for_left(db_path, album_name, req.rowid);
+            }
             SaveLeftStampResponse {
                 ok: true,
                 message: msg,
@@ -2278,24 +2281,14 @@ fn apply_stored_left_image(
     rowid: i64,
     stored: StoredUploadedImage,
 ) -> UploadLeftImageResponse {
-    let update_res = conn.execute(
-        "UPDATE stamps
-         SET image_path = ?1,
-             image_width_px = CASE WHEN ?2 > 0 THEN ?2 ELSE NULL END,
-             image_height_px = CASE WHEN ?3 > 0 THEN ?3 ELSE NULL END
-         WHERE rowid = ?4",
-        params![
-            stored.rel_path,
-            stored.width_px as i64,
-            stored.height_px as i64,
-            rowid
-        ],
-    );
-
-    if let Err(e) = update_res {
+    let target = RemoteImageUploadTarget::Left {
+        rowid,
+        sg_token: String::new(),
+    };
+    if let Err(message) = commit_sync_uploaded_image(conn, db_path, album_name, &target, &stored) {
         return UploadLeftImageResponse {
             ok: false,
-            message: format!("failed updating base stamp image for row {}: {}", rowid, e),
+            message,
             updated_left: None,
             pending: None,
             job_id: None,
@@ -2322,16 +2315,13 @@ fn apply_stored_right_image(
     stored: StoredUploadedImage,
     right_map: &mut HashMap<String, RightCandidate>,
 ) -> UploadRightImageResponse {
-    if let Err(e) = conn.execute(
-        "UPDATE colnect_stamps SET image_path = ?1 WHERE COALESCE(colnect_id, '') = ?2",
-        params![&stored.rel_path, &colnect_id],
-    ) {
+    let target = RemoteImageUploadTarget::Right {
+        colnect_id: colnect_id.clone(),
+    };
+    if let Err(message) = commit_sync_uploaded_image(conn, db_path, album_name, &target, &stored) {
         return UploadRightImageResponse {
             ok: false,
-            message: format!(
-                "failed saving image for Colnect candidate {}: {}",
-                colnect_id, e
-            ),
+            message,
             colnect_id,
             image_path: String::new(),
             image_abs: String::new(),
@@ -2522,12 +2512,22 @@ pub(super) fn poll_image_upload_status(
     job_id: &str,
     right_map: &mut HashMap<String, RightCandidate>,
 ) -> ImageUploadStatusResponse {
-    match poll_remote_image_upload_job(job_id) {
+    match poll_remote_image_upload_job(job_id, db_path, album_name) {
         RemoteImageJobPoll::Pending { side } => ImageUploadStatusResponse {
             ok: true,
             pending: true,
             side: side.to_string(),
             message: "Downloading image...".to_string(),
+            updated_left: None,
+            colnect_id: None,
+            image_path: None,
+            image_abs: None,
+        },
+        RemoteImageJobPoll::AlbumMismatch => ImageUploadStatusResponse {
+            ok: false,
+            pending: false,
+            side: String::new(),
+            message: "Image upload job belongs to a different album or database".to_string(),
             updated_left: None,
             colnect_id: None,
             image_path: None,
@@ -2545,13 +2545,15 @@ pub(super) fn poll_image_upload_status(
         },
         RemoteImageJobPoll::Completed { target, result } => match (target, result) {
             (RemoteImageUploadTarget::Left { rowid, .. }, Ok(stored)) => {
-                let res = apply_stored_left_image(conn, db_path, album_name, rowid, stored);
+                let updated_left = load_left_stamp_by_rowid(conn, db_path, album_name, rowid)
+                    .ok()
+                    .flatten();
                 ImageUploadStatusResponse {
-                    ok: res.ok,
+                    ok: true,
                     pending: false,
                     side: "left".to_string(),
-                    message: res.message,
-                    updated_left: res.updated_left,
+                    message: format!("Saved base stamp image ({})", stored.rel_path),
+                    updated_left,
                     colnect_id: None,
                     image_path: None,
                     image_abs: None,
@@ -2568,18 +2570,21 @@ pub(super) fn poll_image_upload_status(
                 image_abs: None,
             },
             (RemoteImageUploadTarget::Right { colnect_id }, Ok(stored)) => {
-                let res = apply_stored_right_image(
-                    conn, db_path, album_name, colnect_id, stored, right_map,
-                );
+                let image_abs = resolve_image_abs(db_path, album_name, &stored.rel_path);
+                if let Some(candidate) = right_map.get_mut(&colnect_id) {
+                    candidate.image_path = stored.rel_path.clone();
+                    candidate.own_image_path = stored.rel_path.clone();
+                    candidate.image_abs = image_abs.clone();
+                }
                 ImageUploadStatusResponse {
-                    ok: res.ok,
+                    ok: true,
                     pending: false,
                     side: "right".to_string(),
-                    message: res.message,
+                    message: format!("Saved Colnect candidate image ({})", stored.rel_path),
                     updated_left: None,
-                    colnect_id: Some(res.colnect_id),
-                    image_path: Some(res.image_path),
-                    image_abs: Some(res.image_abs),
+                    colnect_id: Some(colnect_id),
+                    image_path: Some(stored.rel_path),
+                    image_abs: Some(image_abs),
                 }
             }
             (RemoteImageUploadTarget::Right { colnect_id }, Err(message)) => {

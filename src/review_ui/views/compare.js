@@ -6801,7 +6801,7 @@ async function handlePanelImageDrop(side, payload) {
         let j = await res.json();
         if (res.ok && j && j.ok && j.pending && j.job_id) {
             const jobId = String(j.job_id);
-            const maxPolls = 240; // ~60s at 250ms intervals
+            const maxPolls = 180; // ~45s at 250ms intervals (>25s backend end-to-end deadline)
             for (let attempt = 0; attempt < maxPolls; attempt++) {
                 await new Promise(resolve => setTimeout(resolve, 250));
                 const pollRes = await fetch(`/api/image-upload-status?job_id=${encodeURIComponent(jobId)}`);

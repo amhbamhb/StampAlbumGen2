@@ -3225,6 +3225,7 @@ fn store_uploaded_image_from_data_url(
 }
 
 const MAX_REMOTE_IMAGE_REDIRECTS: usize = 5;
+const REMOTE_IMAGE_TOTAL_TIMEOUT_SECS: u64 = 25;
 
 fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
     match ip {
@@ -3358,96 +3359,111 @@ async fn resolve_and_validate_remote_image_url(
 }
 
 async fn fetch_remote_image_bytes_async(initial_url: String) -> Result<Vec<u8>, String> {
-    let mut current_url = initial_url;
-    let mut resp_opt = None;
+    let total_budget = Duration::from_secs(REMOTE_IMAGE_TOTAL_TIMEOUT_SECS);
+    tokio::time::timeout(total_budget, async move {
+        let mut current_url = initial_url;
+        let mut resp_opt = None;
 
-    for hop in 0..=MAX_REMOTE_IMAGE_REDIRECTS {
-        let target = resolve_and_validate_remote_image_url(&current_url).await?;
+        for hop in 0..=MAX_REMOTE_IMAGE_REDIRECTS {
+            let target = resolve_and_validate_remote_image_url(&current_url).await?;
 
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(
-            reqwest::header::USER_AGENT,
-            reqwest::header::HeaderValue::from_static(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-            ),
-        );
-        headers.insert(
-            reqwest::header::ACCEPT,
-            reqwest::header::HeaderValue::from_static("image/webp,image/apng,image/*,*/*;q=0.8"),
-        );
-        let origin_referer = target.url.origin().ascii_serialization();
-        if let Ok(ref_val) = reqwest::header::HeaderValue::from_str(&format!("{}/", origin_referer))
-        {
-            headers.insert(reqwest::header::REFERER, ref_val);
-        }
-
-        // Disable automatic redirects and pin the pre-validated resolved IPs so
-        // every hop is checked before connecting and DNS rebinding is prevented.
-        let mut builder = reqwest::Client::builder()
-            .default_headers(headers)
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(20));
-        if target.host.parse::<std::net::IpAddr>().is_err() {
-            builder = builder.resolve_to_addrs(&target.host, &target.addrs);
-        }
-        let client = builder
-            .build()
-            .map_err(|e| format!("failed to create HTTP client: {}", e))?;
-
-        let resp = client
-            .get(target.url.clone())
-            .send()
-            .await
-            .map_err(|e| format!("failed to download image from URL: {}", e))?;
-
-        if resp.status().is_redirection() {
-            if hop >= MAX_REMOTE_IMAGE_REDIRECTS {
-                return Err("too many redirects while downloading image".to_string());
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::USER_AGENT,
+                reqwest::header::HeaderValue::from_static(
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+                ),
+            );
+            headers.insert(
+                reqwest::header::ACCEPT,
+                reqwest::header::HeaderValue::from_static(
+                    "image/webp,image/apng,image/*,*/*;q=0.8",
+                ),
+            );
+            let origin_referer = target.url.origin().ascii_serialization();
+            if let Ok(ref_val) =
+                reqwest::header::HeaderValue::from_str(&format!("{}/", origin_referer))
+            {
+                headers.insert(reqwest::header::REFERER, ref_val);
             }
-            let location = resp
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok())
-                .ok_or_else(|| "redirect response missing Location header".to_string())?;
-            let next_url = target
-                .url
-                .join(location)
-                .map_err(|e| format!("invalid redirect target URL: {}", e))?;
-            current_url = next_url.to_string();
-            continue;
+
+            // Disable system/env proxies and automatic redirects, and pin the
+            // pre-validated resolved IPs so every hop connects only to checked
+            // public addresses and DNS rebinding / proxy bypass is prevented.
+            let mut builder = reqwest::Client::builder()
+                .no_proxy()
+                .default_headers(headers)
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(total_budget);
+            if target.host.parse::<std::net::IpAddr>().is_err() {
+                builder = builder.resolve_to_addrs(&target.host, &target.addrs);
+            }
+            let client = builder
+                .build()
+                .map_err(|e| format!("failed to create HTTP client: {}", e))?;
+
+            let resp = client
+                .get(target.url.clone())
+                .send()
+                .await
+                .map_err(|e| format!("failed to download image from URL: {}", e))?;
+
+            if resp.status().is_redirection() {
+                if hop >= MAX_REMOTE_IMAGE_REDIRECTS {
+                    return Err("too many redirects while downloading image".to_string());
+                }
+                let location = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| "redirect response missing Location header".to_string())?;
+                let next_url = target
+                    .url
+                    .join(location)
+                    .map_err(|e| format!("invalid redirect target URL: {}", e))?;
+                current_url = next_url.to_string();
+                continue;
+            }
+
+            resp_opt = Some(resp);
+            break;
         }
 
-        resp_opt = Some(resp);
-        break;
-    }
+        let mut resp =
+            resp_opt.ok_or_else(|| "too many redirects while downloading image".to_string())?;
 
-    let mut resp =
-        resp_opt.ok_or_else(|| "too many redirects while downloading image".to_string())?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(format!(
-            "remote server returned HTTP {} when downloading image (try saving the image to your computer and dropping the file instead)",
-            status.as_u16()
-        ));
-    }
-
-    let mut bytes = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| format!("failed reading image download: {}", e))?
-    {
-        if bytes.len().saturating_add(chunk.len()) > MAX_UPLOADED_IMAGE_BYTES {
+        let status = resp.status();
+        if !status.is_success() {
             return Err(format!(
-                "downloaded image exceeds maximum allowed size of {} MB",
-                MAX_UPLOADED_IMAGE_BYTES / (1024 * 1024)
+                "remote server returned HTTP {} when downloading image (try saving the image to your computer and dropping the file instead)",
+                status.as_u16()
             ));
         }
-        bytes.extend_from_slice(&chunk);
-    }
 
-    Ok(bytes)
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("failed reading image download: {}", e))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > MAX_UPLOADED_IMAGE_BYTES {
+                return Err(format!(
+                    "downloaded image exceeds maximum allowed size of {} MB",
+                    MAX_UPLOADED_IMAGE_BYTES / (1024 * 1024)
+                ));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+
+        Ok(bytes)
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "image download timed out after {} seconds (try saving the image to your computer and dropping the file instead)",
+            REMOTE_IMAGE_TOTAL_TIMEOUT_SECS
+        )
+    })?
 }
 
 fn fetch_remote_image_bytes_on_worker_thread(url: String) -> Result<Vec<u8>, String> {
@@ -3489,6 +3505,39 @@ enum RemoteImageUploadTarget {
     Right { colnect_id: String },
 }
 
+impl RemoteImageUploadTarget {
+    fn key_id(&self) -> String {
+        match self {
+            RemoteImageUploadTarget::Left { rowid, .. } => format!("left:{}", rowid),
+            RemoteImageUploadTarget::Right { colnect_id } => format!("right:{}", colnect_id.trim()),
+        }
+    }
+
+    fn side_str(&self) -> &'static str {
+        match self {
+            RemoteImageUploadTarget::Left { .. } => "left",
+            RemoteImageUploadTarget::Right { .. } => "right",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ImageUploadTargetKey {
+    db_path: String,
+    album_name: String,
+    target_id: String,
+}
+
+impl ImageUploadTargetKey {
+    fn new(db_path: &str, album_name: &str, target: &RemoteImageUploadTarget) -> Self {
+        Self {
+            db_path: db_path.trim().to_string(),
+            album_name: album_name.trim().to_string(),
+            target_id: target.key_id(),
+        }
+    }
+}
+
 enum RemoteImageJobState {
     Running,
     Finished {
@@ -3498,8 +3547,35 @@ enum RemoteImageJobState {
 }
 
 struct RemoteImageJobRecord {
+    db_path: String,
+    album_name: String,
     target: RemoteImageUploadTarget,
+    generation: u64,
     state: RemoteImageJobState,
+}
+
+#[derive(Default)]
+struct RemoteImageJobRegistry {
+    jobs: HashMap<String, RemoteImageJobRecord>,
+    generations: HashMap<ImageUploadTargetKey, u64>,
+}
+
+impl RemoteImageJobRegistry {
+    fn bump_generation(&mut self, key: ImageUploadTargetKey) -> u64 {
+        let entry = self.generations.entry(key).or_insert(0);
+        *entry = entry.saturating_add(1);
+        *entry
+    }
+
+    fn prune_old_finished(&mut self) {
+        let now = std::time::Instant::now();
+        self.jobs.retain(|_, rec| match &rec.state {
+            RemoteImageJobState::Running => true,
+            RemoteImageJobState::Finished { finished_at, .. } => {
+                now.saturating_duration_since(*finished_at) < Duration::from_secs(300)
+            }
+        });
+    }
 }
 
 enum RemoteImageJobPoll {
@@ -3510,12 +3586,162 @@ enum RemoteImageJobPoll {
         target: RemoteImageUploadTarget,
         result: Result<StoredUploadedImage, String>,
     },
+    AlbumMismatch,
     NotFound,
 }
 
-fn remote_image_jobs() -> &'static Mutex<HashMap<String, RemoteImageJobRecord>> {
-    static JOBS: OnceLock<Mutex<HashMap<String, RemoteImageJobRecord>>> = OnceLock::new();
-    JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+fn remote_image_registry() -> &'static Mutex<RemoteImageJobRegistry> {
+    static REGISTRY: OnceLock<Mutex<RemoteImageJobRegistry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(RemoteImageJobRegistry::default()))
+}
+
+fn persist_uploaded_image_to_db(
+    conn: &Connection,
+    target: &RemoteImageUploadTarget,
+    stored: &StoredUploadedImage,
+) -> Result<(), String> {
+    match target {
+        RemoteImageUploadTarget::Left { rowid, .. } => conn
+            .execute(
+                "UPDATE stamps
+                 SET image_path = ?1,
+                     image_width_px = CASE WHEN ?2 > 0 THEN ?2 ELSE NULL END,
+                     image_height_px = CASE WHEN ?3 > 0 THEN ?3 ELSE NULL END
+                 WHERE rowid = ?4",
+                params![
+                    stored.rel_path,
+                    stored.width_px as i64,
+                    stored.height_px as i64,
+                    rowid
+                ],
+            )
+            .map(|_| ())
+            .map_err(|e| format!("failed updating base stamp image for row {}: {}", rowid, e)),
+        RemoteImageUploadTarget::Right { colnect_id } => conn
+            .execute(
+                "UPDATE colnect_stamps SET image_path = ?1 WHERE COALESCE(colnect_id, '') = ?2",
+                params![&stored.rel_path, colnect_id],
+            )
+            .map(|_| ())
+            .map_err(|e| {
+                format!(
+                    "failed saving image for Colnect candidate {}: {}",
+                    colnect_id, e
+                )
+            }),
+    }
+}
+
+fn bump_image_upload_generation_for_left(db_path: &str, album_name: &str, rowid: i64) {
+    if let Ok(mut guard) = remote_image_registry().lock() {
+        let key = ImageUploadTargetKey {
+            db_path: db_path.trim().to_string(),
+            album_name: album_name.trim().to_string(),
+            target_id: format!("left:{}", rowid),
+        };
+        guard.bump_generation(key);
+    }
+}
+
+fn commit_sync_uploaded_image(
+    conn: &Connection,
+    db_path: &str,
+    album_name: &str,
+    target: &RemoteImageUploadTarget,
+    stored: &StoredUploadedImage,
+) -> Result<(), String> {
+    let mut guard = remote_image_registry()
+        .lock()
+        .map_err(|_| "image upload queue lock poisoned".to_string())?;
+    let key = ImageUploadTargetKey::new(db_path, album_name, target);
+    guard.bump_generation(key);
+    persist_uploaded_image_to_db(conn, target, stored)
+}
+
+fn register_remote_image_upload_job(
+    target: RemoteImageUploadTarget,
+    db_path: &str,
+    album_name: &str,
+) -> Result<String, String> {
+    let job_id = uuid::Uuid::new_v4().to_string();
+    let mut guard = remote_image_registry()
+        .lock()
+        .map_err(|_| "image upload queue lock poisoned".to_string())?;
+    guard.prune_old_finished();
+    let key = ImageUploadTargetKey::new(db_path, album_name, &target);
+    let generation = guard.bump_generation(key);
+    guard.jobs.insert(
+        job_id.clone(),
+        RemoteImageJobRecord {
+            db_path: db_path.trim().to_string(),
+            album_name: album_name.trim().to_string(),
+            target,
+            generation,
+            state: RemoteImageJobState::Running,
+        },
+    );
+    Ok(job_id)
+}
+
+fn finalize_remote_image_job_result(job_id: &str, result: Result<StoredUploadedImage, String>) {
+    let Ok(mut guard) = remote_image_registry().lock() else {
+        return;
+    };
+    let Some((db_path, album_name, target, generation)) = guard.jobs.get(job_id).map(|rec| {
+        (
+            rec.db_path.clone(),
+            rec.album_name.clone(),
+            rec.target.clone(),
+            rec.generation,
+        )
+    }) else {
+        return;
+    };
+
+    let key = ImageUploadTargetKey::new(&db_path, &album_name, &target);
+    let is_current = guard.generations.get(&key).copied() == Some(generation);
+
+    let final_result = match result {
+        Ok(stored) => {
+            if !is_current {
+                let stale_abs = album_dir_for_ui(&db_path, &album_name).join(&stored.rel_path);
+                let _ = std::fs::remove_file(stale_abs);
+                Err("Image upload was superseded by a newer image for this stamp.".to_string())
+            } else {
+                match Connection::open(&db_path) {
+                    Ok(worker_conn) => {
+                        let _ = worker_conn.busy_timeout(Duration::from_secs(5));
+                        match persist_uploaded_image_to_db(&worker_conn, &target, &stored) {
+                            Ok(()) => Ok(stored),
+                            Err(e) => {
+                                let orphan_abs =
+                                    album_dir_for_ui(&db_path, &album_name).join(&stored.rel_path);
+                                let _ = std::fs::remove_file(orphan_abs);
+                                Err(e)
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let orphan_abs =
+                            album_dir_for_ui(&db_path, &album_name).join(&stored.rel_path);
+                        let _ = std::fs::remove_file(orphan_abs);
+                        Err(format!(
+                            "failed opening album database to attach image: {}",
+                            e
+                        ))
+                    }
+                }
+            }
+        }
+        Err(e) => Err(e),
+    };
+
+    if let Some(rec) = guard.jobs.get_mut(job_id) {
+        rec.state = RemoteImageJobState::Finished {
+            finished_at: std::time::Instant::now(),
+            result: final_result,
+        };
+    }
 }
 
 fn start_remote_image_upload_job(
@@ -3532,26 +3758,7 @@ fn start_remote_image_upload_job(
         }
     };
 
-    let job_id = uuid::Uuid::new_v4().to_string();
-    if let Ok(mut guard) = remote_image_jobs().lock() {
-        let now = std::time::Instant::now();
-        guard.retain(|_, rec| match &rec.state {
-            RemoteImageJobState::Running => true,
-            RemoteImageJobState::Finished { finished_at, .. } => {
-                now.saturating_duration_since(*finished_at) < Duration::from_secs(300)
-            }
-        });
-        guard.insert(
-            job_id.clone(),
-            RemoteImageJobRecord {
-                target,
-                state: RemoteImageJobState::Running,
-            },
-        );
-    } else {
-        return Err("image upload queue lock poisoned".to_string());
-    }
-
+    let job_id = register_remote_image_upload_job(target, db_path, album_name)?;
     let worker_job_id = job_id.clone();
     let db_path = db_path.to_string();
     let album_name = album_name.to_string();
@@ -3563,38 +3770,36 @@ fn start_remote_image_upload_job(
             Ok(res) => res,
             Err(_) => Err("image download worker panicked".to_string()),
         };
-        if let Ok(mut guard) = remote_image_jobs().lock()
-            && let Some(rec) = guard.get_mut(&worker_job_id)
-        {
-            rec.state = RemoteImageJobState::Finished {
-                finished_at: std::time::Instant::now(),
-                result,
-            };
-        }
+        finalize_remote_image_job_result(&worker_job_id, result);
     });
 
     Ok(job_id)
 }
 
-fn poll_remote_image_upload_job(job_id: &str) -> RemoteImageJobPoll {
-    let Ok(mut guard) = remote_image_jobs().lock() else {
+fn poll_remote_image_upload_job(
+    job_id: &str,
+    db_path: &str,
+    album_name: &str,
+) -> RemoteImageJobPoll {
+    let Ok(mut guard) = remote_image_registry().lock() else {
         return RemoteImageJobPoll::NotFound;
     };
-    let is_finished = match guard.get(job_id) {
-        Some(rec) => matches!(rec.state, RemoteImageJobState::Finished { .. }),
-        None => return RemoteImageJobPoll::NotFound,
+    let Some(rec) = guard.jobs.get(job_id) else {
+        return RemoteImageJobPoll::NotFound;
     };
-    if !is_finished {
-        let side = match guard.get(job_id).map(|r| &r.target) {
-            Some(RemoteImageUploadTarget::Left { .. }) => "left",
-            _ => "right",
-        };
-        return RemoteImageJobPoll::Pending { side };
+    if rec.db_path != db_path.trim() || rec.album_name != album_name.trim() {
+        return RemoteImageJobPoll::AlbumMismatch;
     }
-    match guard.remove(job_id) {
+    if !matches!(rec.state, RemoteImageJobState::Finished { .. }) {
+        return RemoteImageJobPoll::Pending {
+            side: rec.target.side_str(),
+        };
+    }
+    match guard.jobs.remove(job_id) {
         Some(RemoteImageJobRecord {
             target,
             state: RemoteImageJobState::Finished { result, .. },
+            ..
         }) => RemoteImageJobPoll::Completed { target, result },
         _ => RemoteImageJobPoll::NotFound,
     }

@@ -1598,3 +1598,162 @@ fn async_remote_image_upload_rejects_private_url_immediately_and_handles_missing
     assert!(!missing_poll.ok);
     assert!(!missing_poll.pending);
 }
+
+#[test]
+fn remote_image_job_binds_to_album_finalizes_server_side_and_rejects_superseded_completions() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_a_file = dir.path().join("AlbumA.db");
+    let db_b_file = dir.path().join("AlbumB.db");
+    let db_a = db_a_file.to_string_lossy().to_string();
+    let db_b = db_b_file.to_string_lossy().to_string();
+    let conn_a = crate::db_utils::init::init_db(&db_a).expect("init db A");
+    let conn_b = crate::db_utils::init::init_db(&db_b).expect("init db B");
+
+    conn_a
+        .execute(
+            "INSERT INTO stamps (country, series, year, sg_number, image_path) VALUES ('AlbumA', 'S', 1970, '1', '')",
+            [],
+        )
+        .expect("insert A1");
+    let row_a = conn_a.last_insert_rowid();
+
+    conn_b
+        .execute(
+            "INSERT INTO stamps (country, series, year, sg_number, image_path) VALUES ('AlbumB', 'S', 1970, '1', 'images/keep_b.png')",
+            [],
+        )
+        .expect("insert B1");
+    let row_b = conn_b.last_insert_rowid();
+
+    // 1. Server-side finalization: register job for AlbumA and finalize WITHOUT polling first
+    let job_a = register_remote_image_upload_job(
+        RemoteImageUploadTarget::Left {
+            rowid: row_a,
+            sg_token: "1".to_string(),
+        },
+        &db_a,
+        "AlbumA",
+    )
+    .expect("register job_a");
+
+    let stored_a = store_uploaded_image_from_data_url_with_dims(
+        &db_a,
+        "AlbumA",
+        "left",
+        "1",
+        &make_test_png_data_url(10, 14),
+        Some("remote_a.png"),
+    )
+    .expect("store remote_a");
+    finalize_remote_image_job_result(&job_a, Ok(stored_a.clone()));
+
+    // Before any poll occurs, AlbumA's DB row MUST already be attached!
+    let (img_before_poll, w_before, h_before): (String, Option<i64>, Option<i64>) = conn_a
+        .query_row(
+            "SELECT COALESCE(image_path, ''), image_width_px, image_height_px FROM stamps WHERE rowid = ?1",
+            params![row_a],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("read AlbumA before poll");
+    assert_eq!(img_before_poll, stored_a.rel_path);
+    assert_eq!((w_before, h_before), (Some(10), Some(14)));
+
+    // 2. Cross-album poll MUST be rejected and MUST NOT consume job_a or touch AlbumB
+    let mut right_map_b = HashMap::new();
+    let mismatch = poll_image_upload_status(&conn_b, &db_b, "AlbumB", &job_a, &mut right_map_b);
+    assert!(!mismatch.ok);
+    assert!(!mismatch.pending);
+    assert!(
+        mismatch.message.contains("different album"),
+        "expected album mismatch error, got: {}",
+        mismatch.message
+    );
+    let img_b: String = conn_b
+        .query_row(
+            "SELECT COALESCE(image_path, '') FROM stamps WHERE rowid = ?1",
+            params![row_b],
+            |r| r.get(0),
+        )
+        .expect("read AlbumB");
+    assert_eq!(img_b, "images/keep_b.png");
+
+    // Polling from the originating AlbumA still succeeds cleanly
+    let mut right_map_a = HashMap::new();
+    let ok_poll = poll_image_upload_status(&conn_a, &db_a, "AlbumA", &job_a, &mut right_map_a);
+    assert!(
+        ok_poll.ok,
+        "originating album poll failed: {}",
+        ok_poll.message
+    );
+    assert!(!ok_poll.pending);
+    assert_eq!(
+        ok_poll.updated_left.expect("updated_left").image_path,
+        stored_a.rel_path
+    );
+
+    // 3. Supersession guard: start a slow remote job, then drop a newer local upload before the remote job finishes
+    let stale_job = register_remote_image_upload_job(
+        RemoteImageUploadTarget::Left {
+            rowid: row_a,
+            sg_token: "1".to_string(),
+        },
+        &db_a,
+        "AlbumA",
+    )
+    .expect("register stale_job");
+
+    let newer_sync = upload_left_image(
+        &conn_a,
+        &db_a,
+        "AlbumA",
+        UploadLeftImageRequest {
+            rowid: row_a,
+            upload_data_url: Some(make_test_png_data_url(20, 24)),
+            upload_filename: Some("newer_local.png".to_string()),
+            image_url: None,
+            source_image_path: None,
+        },
+    );
+    assert!(newer_sync.ok);
+    let newer_path = newer_sync.updated_left.expect("newer_left").image_path;
+
+    // Now the older remote job finishes with an older file -> must NOT overwrite newer_path and must delete its stale file
+    let stale_stored = store_uploaded_image_from_data_url_with_dims(
+        &db_a,
+        "AlbumA",
+        "left",
+        "1",
+        &make_test_png_data_url(5, 5),
+        Some("stale_remote.png"),
+    )
+    .expect("store stale_remote");
+    let stale_abs = album_dir_for_ui(&db_a, "AlbumA").join(&stale_stored.rel_path);
+    assert!(stale_abs.is_file());
+    finalize_remote_image_job_result(&stale_job, Ok(stale_stored));
+
+    assert!(
+        !stale_abs.exists(),
+        "superseded remote image file should be cleaned up"
+    );
+    let (final_img, final_w, final_h): (String, Option<i64>, Option<i64>) = conn_a
+        .query_row(
+            "SELECT COALESCE(image_path, ''), image_width_px, image_height_px FROM stamps WHERE rowid = ?1",
+            params![row_a],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("read final AlbumA");
+    assert_eq!(final_img, newer_path);
+    assert_eq!((final_w, final_h), (Some(20), Some(24)));
+
+    let stale_poll =
+        poll_image_upload_status(&conn_a, &db_a, "AlbumA", &stale_job, &mut right_map_a);
+    assert!(!stale_poll.ok);
+    assert!(
+        stale_poll
+            .message
+            .to_ascii_lowercase()
+            .contains("superseded"),
+        "expected superseded message, got: {}",
+        stale_poll.message
+    );
+}
