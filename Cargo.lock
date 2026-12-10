@@ -3745,7 +3745,7 @@ dependencies = [
 
 [[package]]
 name = "stamp_album_gen2"
-version = "1.16.6"
+version = "1.16.7"
 dependencies = [
  "ab_glyph",
  "assert_cmd",
