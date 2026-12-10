@@ -499,3 +499,66 @@ fn normalize_windows_explorer_path_strips_verbatim_prefixes_and_normalizes_slash
         r"C:\Albums\Netherlands"
     );
 }
+
+#[test]
+fn concurrent_config_writers_preserve_all_updates_without_lost_writes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let config_path = dir.path().join("config.toml");
+    std::fs::write(&config_path, "[runtime]\n[stampworld]\n").expect("seed config");
+
+    let p1 = config_path.clone();
+    let p2 = config_path.clone();
+    let p3 = config_path.clone();
+
+    let t1 = std::thread::spawn(move || {
+        for i in 0..25 {
+            super::save_runtime_string_setting_to_path(
+                &p1,
+                "bootstrap_albums_root_path",
+                Some(&format!("C:/Albums/Root_{i}")),
+            )
+            .expect("save albums root");
+        }
+    });
+    let t2 = std::thread::spawn(move || {
+        for i in 0..25 {
+            super::save_runtime_string_setting_to_path(
+                &p2,
+                "albumeasy_cli_path",
+                Some(&format!("C:/Tools/AlbumEasy_{i}.exe")),
+            )
+            .expect("save albumeasy path");
+        }
+    });
+    let t3 = std::thread::spawn(move || {
+        for i in 0..25 {
+            super::save_site_credentials_to_path(
+                &p3,
+                Some(&format!("collector_{i}")),
+                None,
+                None,
+                None,
+            )
+            .expect("save site credentials");
+        }
+    });
+
+    t1.join().expect("thread 1 join");
+    t2.join().expect("thread 2 join");
+    t3.join().expect("thread 3 join");
+
+    let final_raw = std::fs::read_to_string(&config_path).expect("read final config");
+    let parsed: toml::Table = toml::from_str(&final_raw).expect("final config must be valid TOML");
+    assert_eq!(
+        parsed["runtime"]["bootstrap_albums_root_path"].as_str(),
+        Some("C:/Albums/Root_24")
+    );
+    assert_eq!(
+        parsed["runtime"]["albumeasy_cli_path"].as_str(),
+        Some("C:/Tools/AlbumEasy_24.exe")
+    );
+    assert_eq!(
+        parsed["stampworld"]["username"].as_str(),
+        Some("collector_24")
+    );
+}
