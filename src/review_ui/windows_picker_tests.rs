@@ -71,3 +71,14 @@ fn windows_picker_rejects_invalid_success_output() {
         assert!(decode_selection(Some(0), output, b"").is_err());
     }
 }
+
+#[test]
+fn windows_picker_script_uses_topmost_owner_form_and_guards_empty_start() {
+    let script = include_str!("windows_picker.ps1");
+    assert!(script.contains("Add-Type -AssemblyName System.Drawing"));
+    assert!(script.contains("$owner.TopMost = $true"));
+    assert!(script.contains("$owner.ShowInTaskbar = $true"));
+    assert!(script.contains("$dialog.ShowDialog($owner)"));
+    assert!(script.contains("IsNullOrWhiteSpace($start)"));
+    assert!(script.contains("$owner.Dispose()"));
+}

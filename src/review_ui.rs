@@ -2998,19 +2998,58 @@ fn album_dir_for_ui(db_path: &str, _album_name: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Normalize a folder path for Windows `explorer.exe`: strip `\\?\` / `\\?\UNC\`
+/// verbatim prefixes and convert forward slashes to backslashes so Explorer never
+/// mistakes `/` for a command-line switch or fails on verbatim paths.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn normalize_windows_explorer_path(path: &str) -> String {
+    let trimmed = path.trim();
+    let stripped = if let Some(unc) = trimmed.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{}", unc)
+    } else if let Some(rest) = trimmed.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        trimmed.to_string()
+    };
+    stripped.replace('/', "\\")
+}
+
 /// Open `path` in the OS file manager. Returns `true` if a command was
 /// successfully spawned. Works on Linux (xdg-open / gio / nautilus) and
 /// Windows (explorer.exe).
 pub(super) fn open_folder_in_file_manager(path: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
-        Command::new("explorer")
-            .arg(path)
+        let resolved = {
+            let p = Path::new(path);
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                std::env::current_dir()
+                    .map(|cwd| cwd.join(p))
+                    .unwrap_or_else(|_| p.to_path_buf())
+            }
+        };
+        let explorer_arg = normalize_windows_explorer_path(&resolved.to_string_lossy());
+        let ok = Command::new("explorer")
+            .arg(&explorer_arg)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .is_ok()
+            .is_ok();
+        if ok {
+            log_runtime_event(&format!(
+                "Opened folder in Windows Explorer: {}",
+                explorer_arg
+            ));
+        } else {
+            log_runtime_event(&format!(
+                "Failed to open folder in Windows Explorer: {}",
+                explorer_arg
+            ));
+        }
+        ok
     }
     #[cfg(not(target_os = "windows"))]
     {

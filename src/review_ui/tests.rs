@@ -477,3 +477,25 @@ fn save_runtime_string_setting_keeps_empty_string_instead_of_deleting_key() {
         "check_config_staleness should not re-flag bootstrap_albums_root_path after clearing"
     );
 }
+
+#[test]
+fn normalize_windows_explorer_path_strips_verbatim_prefixes_and_normalizes_slashes() {
+    assert_eq!(
+        super::normalize_windows_explorer_path(
+            r"\\?\C:\Users\Administrator\Documents\StampAlbumGen2\Albums\Canada"
+        ),
+        r"C:\Users\Administrator\Documents\StampAlbumGen2\Albums\Canada"
+    );
+    assert_eq!(
+        super::normalize_windows_explorer_path(r"\\?\UNC\server\share\Albums\Canada"),
+        r"\\server\share\Albums\Canada"
+    );
+    assert_eq!(
+        super::normalize_windows_explorer_path("C:/Users/Administrator/Documents/Albums/Canada"),
+        r"C:\Users\Administrator\Documents\Albums\Canada"
+    );
+    assert_eq!(
+        super::normalize_windows_explorer_path(r"  C:\Albums\Netherlands  "),
+        r"C:\Albums\Netherlands"
+    );
+}

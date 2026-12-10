@@ -118,83 +118,10 @@ fn protect_local_request(
     }
 }
 
-fn handle_stampworld_import_request(
-    mut request: tiny_http::Request,
-    review: Option<(&Connection, &str, &str)>,
-) -> Option<tiny_http::Request> {
-    if request.method() != &Method::Post || request.url() != "/api/stampworld-import-file" {
-        return Some(request);
-    }
-    let result = (|| -> Result<serde_json::Value, String> {
-        let mut body = String::new();
-        request
-            .as_reader()
-            .read_to_string(&mut body)
-            .map_err(|e| format!("Failed to read import request: {}", e))?;
-        let req: BootstrapPickColnectFileRequest =
-            serde_json::from_str(&body).map_err(|e| format!("Invalid import request: {}", e))?;
-        let bootstrap;
-        let (country, db_path) = if let Some((_, country, db_path)) = review {
-            (country, db_path)
-        } else {
-            bootstrap = scan_bootstrap_countries()
-                .into_iter()
-                .find(|c| c.country == req.country)
-                .ok_or_else(|| format!("Country '{}' not found", req.country))?;
-            (bootstrap.country.as_str(), bootstrap.db_path.as_str())
-        };
-        let directory = Path::new(db_path)
-            .parent()
-            .ok_or("Destination database has no parent directory")?
-            .join("stampworld");
-        let fail = |message| BootstrapPickColnectFileResponse {
-            ok: false,
-            picked: false,
-            message,
-            file_name: None,
-            dest_path: None,
-            colnect_dir: None,
-        };
-        let picked = pick_and_copy_colnect_file_to_dir(
-            &directory,
-            &format!("Import StampWorld PDF/HTML for {}", country),
-            &directory.to_string_lossy(),
-            true,
-            fail,
-        );
-        if !picked.ok {
-            return Err(picked.message);
-        }
-        if !picked.picked {
-            return Ok(serde_json::json!({"ok": true, "picked": false, "message": "Cancelled"}));
-        }
-        let path = picked
-            .dest_path
-            .as_deref()
-            .ok_or("File picker returned no destination")?;
-        let opened;
-        let conn = if let Some((conn, _, _)) = review {
-            conn
-        } else {
-            opened = crate::db_utils::init_db(db_path).map_err(|e| e.to_string())?;
-            &opened
-        };
-        let summary =
-            pdf_parser::import_stampworld_file(conn, Path::new(path), country, "1840", "9999")
-                .map_err(|e| format!("Import failed for {}: {}", path, e))?;
-        let message = format!(
-            "{}: found={}, imported={}, skipped={} (duplicates or year filter). Database: {}",
-            picked.file_name.as_deref().unwrap_or(path),
-            summary.total_found,
-            summary.imported,
-            summary.skipped,
-            db_path,
-        );
-        Ok(serde_json::json!({
-            "ok": true, "picked": true, "message": message,
-            "summary": summary, "db_path": db_path, "file_name": picked.file_name,
-        }))
-    })();
+fn respond_stampworld_import_result(
+    request: tiny_http::Request,
+    result: Result<serde_json::Value, String>,
+) {
     let (body, status) = match result {
         Ok(body) => {
             log_runtime_event(&format!("StampWorld import: {}", body["message"]));
@@ -218,6 +145,105 @@ fn handle_stampworld_import_request(
     if let Err(error) = request.respond(response) {
         log_runtime_event(&format!("StampWorld import response failed: {}", error));
     }
+}
+
+fn handle_stampworld_import_request(
+    mut request: tiny_http::Request,
+    review: Option<(&Connection, &str, &str)>,
+) -> Option<tiny_http::Request> {
+    if request.method() != &Method::Post || request.url() != "/api/stampworld-import-file" {
+        return Some(request);
+    }
+    let resolved = (|| -> Result<(String, String, PathBuf), String> {
+        let mut body = String::new();
+        request
+            .as_reader()
+            .read_to_string(&mut body)
+            .map_err(|e| format!("Failed to read import request: {}", e))?;
+        let req: BootstrapPickColnectFileRequest =
+            serde_json::from_str(&body).map_err(|e| format!("Invalid import request: {}", e))?;
+        let (country, db_path) = if let Some((_, country, db_path)) = review {
+            (country.to_string(), db_path.to_string())
+        } else {
+            let bootstrap = scan_bootstrap_countries()
+                .into_iter()
+                .find(|c| c.country == req.country)
+                .ok_or_else(|| format!("Country '{}' not found", req.country))?;
+            (bootstrap.country, bootstrap.db_path)
+        };
+        let directory = Path::new(&db_path)
+            .parent()
+            .ok_or("Destination database has no parent directory")?
+            .join("stampworld");
+        Ok((country, db_path, directory))
+    })();
+
+    let (country, db_path, directory) = match resolved {
+        Ok(v) => v,
+        Err(message) => {
+            respond_stampworld_import_result(request, Err(message));
+            return None;
+        }
+    };
+
+    log_runtime_event(&format!(
+        "Opening StampWorld PDF/HTML file picker for {}...",
+        country
+    ));
+    std::thread::spawn(move || {
+        let result = (|| -> Result<serde_json::Value, String> {
+            let fail = |message| BootstrapPickColnectFileResponse {
+                ok: false,
+                picked: false,
+                message,
+                file_name: None,
+                dest_path: None,
+                colnect_dir: None,
+            };
+            let picked = pick_and_copy_colnect_file_to_dir(
+                &directory,
+                &format!("Import StampWorld PDF/HTML for {}", country),
+                &directory.to_string_lossy(),
+                true,
+                fail,
+            );
+            if !picked.ok {
+                return Err(picked.message);
+            }
+            if !picked.picked {
+                return Ok(
+                    serde_json::json!({"ok": true, "picked": false, "message": "Cancelled"}),
+                );
+            }
+            let path = picked
+                .dest_path
+                .as_deref()
+                .ok_or("File picker returned no destination")?;
+            let conn = crate::db_utils::init_db(&db_path).map_err(|e| e.to_string())?;
+            let _ = conn.busy_timeout(Duration::from_secs(5));
+            let summary = pdf_parser::import_stampworld_file(
+                &conn,
+                Path::new(path),
+                &country,
+                "1840",
+                "9999",
+            )
+            .map_err(|e| format!("Import failed for {}: {}", path, e))?;
+            let message = format!(
+                "{}: found={}, imported={}, skipped={} (duplicates or year filter). Database: {}",
+                picked.file_name.as_deref().unwrap_or(path),
+                summary.total_found,
+                summary.imported,
+                summary.skipped,
+                db_path,
+            );
+            Ok(serde_json::json!({
+                "ok": true, "picked": true, "message": message,
+                "summary": summary, "db_path": db_path, "file_name": picked.file_name,
+            }))
+        })();
+        respond_stampworld_import_result(request, result);
+    });
     None
 }
 
@@ -929,48 +955,51 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
         }
 
         if method == Method::Post && req_url == "/bootstrap-pick-albums-root" {
-            let response = match pick_bootstrap_albums_root_via_dialog() {
-                Ok(Some(path)) => match set_bootstrap_albums_root_override(&path) {
-                    Ok(albums_root) => BootstrapPickAlbumsRootResponse {
+            log_runtime_event("Opening Albums Root folder picker...");
+            std::thread::spawn(move || {
+                let response = match pick_bootstrap_albums_root_via_dialog() {
+                    Ok(Some(path)) => match set_bootstrap_albums_root_override(&path) {
+                        Ok(albums_root) => BootstrapPickAlbumsRootResponse {
+                            ok: true,
+                            picked: true,
+                            message: "Albums root selected".to_string(),
+                            albums_root,
+                            countries_count: scan_bootstrap_countries().len(),
+                        },
+                        Err(error) => BootstrapPickAlbumsRootResponse {
+                            ok: false,
+                            picked: true,
+                            message: error,
+                            albums_root: current_bootstrap_albums_root(),
+                            countries_count: scan_bootstrap_countries().len(),
+                        },
+                    },
+                    Ok(None) => BootstrapPickAlbumsRootResponse {
                         ok: true,
-                        picked: true,
-                        message: "Albums root selected".to_string(),
-                        albums_root,
+                        picked: false,
+                        message: "Folder selection canceled".to_string(),
+                        albums_root: current_bootstrap_albums_root(),
                         countries_count: scan_bootstrap_countries().len(),
                     },
                     Err(error) => BootstrapPickAlbumsRootResponse {
                         ok: false,
-                        picked: true,
+                        picked: false,
                         message: error,
                         albums_root: current_bootstrap_albums_root(),
                         countries_count: scan_bootstrap_countries().len(),
                     },
-                },
-                Ok(None) => BootstrapPickAlbumsRootResponse {
-                    ok: true,
-                    picked: false,
-                    message: "Folder selection canceled".to_string(),
-                    albums_root: current_bootstrap_albums_root(),
-                    countries_count: scan_bootstrap_countries().len(),
-                },
-                Err(error) => BootstrapPickAlbumsRootResponse {
-                    ok: false,
-                    picked: false,
-                    message: error,
-                    albums_root: current_bootstrap_albums_root(),
-                    countries_count: scan_bootstrap_countries().len(),
-                },
-            };
-
-            let mut resp = Response::from_string(
-                serde_json::to_string(&response).unwrap_or_else(|_| {
-                    "{\"ok\":false,\"picked\":false,\"message\":\"serialization failed\",\"albums_root\":null,\"countries_count\":0}".to_string()
-                }),
-            );
-            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
-                resp = resp.with_header(h);
-            }
-            let _ = request.respond(resp);
+                };
+                log_runtime_event(&format!("Albums Root picker: {}", response.message));
+                let mut resp = Response::from_string(
+                    serde_json::to_string(&response).unwrap_or_else(|_| {
+                        "{\"ok\":false,\"picked\":false,\"message\":\"serialization failed\",\"albums_root\":null,\"countries_count\":0}".to_string()
+                    }),
+                );
+                if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                    resp = resp.with_header(h);
+                }
+                let _ = request.respond(resp);
+            });
             continue;
         }
 
@@ -1245,51 +1274,74 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
             }
 
             let parsed: Result<BootstrapAlbumEasyPickPathRequest, _> = serde_json::from_str(&body);
-            let response = match parsed {
-                Ok(req) => match pick_albumeasy_cli_path_via_dialog(req.current_path.as_deref()) {
-                    Ok(Some(path)) => match save_runtime_albumeasy_cli_path(&path) {
-                        Ok(_) => BootstrapAlbumEasyPickPathResponse {
-                            ok: true,
-                            picked: true,
-                            message: "AlbumEasy path selected and saved to config.toml".to_string(),
-                            cli_path: Some(path),
-                        },
-                        Err(error) => BootstrapAlbumEasyPickPathResponse {
-                            ok: false,
-                            picked: true,
-                            message: error,
-                            cli_path: Some(path),
-                        },
-                    },
-                    Ok(None) => BootstrapAlbumEasyPickPathResponse {
-                        ok: true,
-                        picked: false,
-                        message: "Cancelled".to_string(),
-                        cli_path: None,
-                    },
-                    Err(error) => BootstrapAlbumEasyPickPathResponse {
+            match parsed {
+                Ok(req) => {
+                    log_runtime_event("Opening AlbumEasy executable picker...");
+                    std::thread::spawn(move || {
+                        let response =
+                            match pick_albumeasy_cli_path_via_dialog(req.current_path.as_deref()) {
+                                Ok(Some(path)) => match save_runtime_albumeasy_cli_path(&path) {
+                                    Ok(_) => BootstrapAlbumEasyPickPathResponse {
+                                        ok: true,
+                                        picked: true,
+                                        message: "AlbumEasy path selected and saved to config.toml"
+                                            .to_string(),
+                                        cli_path: Some(path),
+                                    },
+                                    Err(error) => BootstrapAlbumEasyPickPathResponse {
+                                        ok: false,
+                                        picked: true,
+                                        message: error,
+                                        cli_path: Some(path),
+                                    },
+                                },
+                                Ok(None) => BootstrapAlbumEasyPickPathResponse {
+                                    ok: true,
+                                    picked: false,
+                                    message: "Cancelled".to_string(),
+                                    cli_path: None,
+                                },
+                                Err(error) => BootstrapAlbumEasyPickPathResponse {
+                                    ok: false,
+                                    picked: false,
+                                    message: error,
+                                    cli_path: None,
+                                },
+                            };
+                        log_runtime_event(&format!("AlbumEasy picker: {}", response.message));
+                        let mut resp = Response::from_string(
+                            serde_json::to_string(&response).unwrap_or_else(|_| {
+                                "{\"ok\":false,\"picked\":false,\"message\":\"serialization failed\",\"cli_path\":null}".to_string()
+                            }),
+                        );
+                        if let Ok(h) =
+                            Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                        {
+                            resp = resp.with_header(h);
+                        }
+                        let _ = request.respond(resp);
+                    });
+                }
+                Err(error) => {
+                    let response = BootstrapAlbumEasyPickPathResponse {
                         ok: false,
                         picked: false,
-                        message: error,
+                        message: format!("invalid request: {}", error),
                         cli_path: None,
-                    },
-                },
-                Err(error) => BootstrapAlbumEasyPickPathResponse {
-                    ok: false,
-                    picked: false,
-                    message: format!("invalid request: {}", error),
-                    cli_path: None,
-                },
-            };
-
-            let mut resp =
-                Response::from_string(serde_json::to_string(&response).unwrap_or_else(|_| {
-                    "{\"ok\":false,\"picked\":false,\"message\":\"serialization failed\",\"cli_path\":null}".to_string()
-                }));
-            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
-                resp = resp.with_header(h);
+                    };
+                    let mut resp = Response::from_string(
+                        serde_json::to_string(&response).unwrap_or_else(|_| {
+                            "{\"ok\":false,\"picked\":false,\"message\":\"serialization failed\",\"cli_path\":null}".to_string()
+                        }),
+                    );
+                    if let Ok(h) =
+                        Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                    {
+                        resp = resp.with_header(h);
+                    }
+                    let _ = request.respond(resp);
+                }
             }
-            let _ = request.respond(resp);
             continue;
         }
 
@@ -1714,48 +1766,88 @@ pub(super) fn serve_bootstrap_requests(server: &Server, html: &str) -> Bootstrap
         if method == Method::Post && req_url == "/api/bootstrap-pick-stampworld-file" {
             let mut body = String::new();
             let _ = request.as_reader().read_to_string(&mut body);
-            let resp_json = match serde_json::from_str::<BootstrapPickColnectFileRequest>(&body) {
+            match serde_json::from_str::<BootstrapPickColnectFileRequest>(&body) {
                 Ok(req) => {
-                    let result = pick_and_copy_stampworld_file_via_dialog(&req.country);
-                    serde_json::to_string(&result).unwrap_or_else(|_| {
-                        "{\"ok\":false,\"picked\":false,\"message\":\"serialization error\"}"
-                            .to_string()
-                    })
+                    log_runtime_event(&format!(
+                        "Opening StampWorld file picker for {}...",
+                        req.country
+                    ));
+                    std::thread::spawn(move || {
+                        let result = pick_and_copy_stampworld_file_via_dialog(&req.country);
+                        log_runtime_event(&format!("StampWorld picker: {}", result.message));
+                        let resp_json = serde_json::to_string(&result).unwrap_or_else(|_| {
+                            "{\"ok\":false,\"picked\":false,\"message\":\"serialization error\"}"
+                                .to_string()
+                        });
+                        let mut resp = Response::from_string(resp_json);
+                        if let Ok(h) =
+                            Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                        {
+                            resp = resp.with_header(h);
+                        }
+                        let _ = request.respond(resp);
+                    });
                 }
-                Err(e) => format!(
-                    "{{\"ok\":false,\"picked\":false,\"message\":\"invalid request: {}\"}}",
-                    e
-                ),
-            };
-            let mut resp = Response::from_string(resp_json);
-            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
-                resp = resp.with_header(h);
+                Err(e) => {
+                    let resp_json = serde_json::json!({
+                        "ok": false,
+                        "picked": false,
+                        "message": format!("invalid request: {}", e)
+                    })
+                    .to_string();
+                    let mut resp = Response::from_string(resp_json);
+                    if let Ok(h) =
+                        Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                    {
+                        resp = resp.with_header(h);
+                    }
+                    let _ = request.respond(resp);
+                }
             }
-            let _ = request.respond(resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/api/bootstrap-pick-colnect-file" {
             let mut body = String::new();
             let _ = request.as_reader().read_to_string(&mut body);
-            let resp_json = match serde_json::from_str::<BootstrapPickColnectFileRequest>(&body) {
+            match serde_json::from_str::<BootstrapPickColnectFileRequest>(&body) {
                 Ok(req) => {
-                    let result = pick_and_copy_colnect_file_via_dialog(&req.country);
-                    serde_json::to_string(&result).unwrap_or_else(|_| {
-                        "{\"ok\":false,\"picked\":false,\"message\":\"serialization error\"}"
-                            .to_string()
-                    })
+                    log_runtime_event(&format!(
+                        "Opening Colnect CSV file picker for {}...",
+                        req.country
+                    ));
+                    std::thread::spawn(move || {
+                        let result = pick_and_copy_colnect_file_via_dialog(&req.country);
+                        log_runtime_event(&format!("Colnect CSV picker: {}", result.message));
+                        let resp_json = serde_json::to_string(&result).unwrap_or_else(|_| {
+                            "{\"ok\":false,\"picked\":false,\"message\":\"serialization error\"}"
+                                .to_string()
+                        });
+                        let mut resp = Response::from_string(resp_json);
+                        if let Ok(h) =
+                            Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                        {
+                            resp = resp.with_header(h);
+                        }
+                        let _ = request.respond(resp);
+                    });
                 }
-                Err(e) => format!(
-                    "{{\"ok\":false,\"picked\":false,\"message\":\"invalid request: {}\"}}",
-                    e
-                ),
-            };
-            let mut resp = Response::from_string(resp_json);
-            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
-                resp = resp.with_header(h);
+                Err(e) => {
+                    let resp_json = serde_json::json!({
+                        "ok": false,
+                        "picked": false,
+                        "message": format!("invalid request: {}", e)
+                    })
+                    .to_string();
+                    let mut resp = Response::from_string(resp_json);
+                    if let Ok(h) =
+                        Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                    {
+                        resp = resp.with_header(h);
+                    }
+                    let _ = request.respond(resp);
+                }
             }
-            let _ = request.respond(resp);
             continue;
         }
 
@@ -3238,16 +3330,24 @@ pub(super) fn serve_review_requests(
         }
 
         if method == Method::Post && req_url == "/api/review-pick-colnect-file" {
-            let result = pick_and_copy_colnect_file_for_db(&input.db_path);
-            let mut resp =
-                Response::from_string(serde_json::to_string(&result).unwrap_or_else(|_| {
-                    "{\"ok\":false,\"picked\":false,\"message\":\"serialization error\"}"
-                        .to_string()
-                }));
-            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
-                resp = resp.with_header(h);
-            }
-            let _ = request.respond(resp);
+            let db_path = input.db_path.clone();
+            log_runtime_event(&format!(
+                "Opening Colnect CSV file picker for {}...",
+                input.album_name
+            ));
+            std::thread::spawn(move || {
+                let result = pick_and_copy_colnect_file_for_db(&db_path);
+                log_runtime_event(&format!("Colnect CSV picker: {}", result.message));
+                let mut resp =
+                    Response::from_string(serde_json::to_string(&result).unwrap_or_else(|_| {
+                        "{\"ok\":false,\"picked\":false,\"message\":\"serialization error\"}"
+                            .to_string()
+                    }));
+                if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                    resp = resp.with_header(h);
+                }
+                let _ = request.respond(resp);
+            });
             continue;
         }
 
@@ -3915,18 +4015,17 @@ pub(super) fn serve_review_requests(
 
         if method == Method::Post && req_url == "/api/open-country-folder" {
             let folder = album_dir_for_ui(&input.db_path, &input.album_name);
-            let folder_str = folder.to_string_lossy();
+            let folder_str = folder.to_string_lossy().to_string();
             let opened = open_folder_in_file_manager(&folder_str);
             let resp_json = if opened {
-                format!(
-                    "{{\"ok\":true,\"path\":\"{}\"}}",
-                    folder_str.replace('\\', "\\\\")
-                )
+                serde_json::json!({ "ok": true, "path": folder_str }).to_string()
             } else {
-                format!(
-                    "{{\"ok\":false,\"message\":\"could not open folder\",\"path\":\"{}\"}}",
-                    folder_str.replace('\\', "\\\\")
-                )
+                serde_json::json!({
+                    "ok": false,
+                    "message": "could not open folder",
+                    "path": folder_str
+                })
+                .to_string()
             };
             let mut resp = Response::from_string(resp_json);
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
