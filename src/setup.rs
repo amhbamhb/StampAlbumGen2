@@ -454,7 +454,11 @@ fn set_desktop_launcher_auto_install_disabled(
 }
 
 fn bundled_icon_png() -> &'static [u8] {
-    include_bytes!("../assets/icons/generated/MainIcon.ico")
+    include_bytes!("../assets/icons/generated/MainIcon-256.png")
+}
+
+fn bundled_icon_48_png() -> &'static [u8] {
+    include_bytes!("../assets/icons/generated/MainIcon-48.png")
 }
 
 fn bundled_windows_icon_ico() -> &'static [u8] {
@@ -750,15 +754,16 @@ pub fn ensure_linux_desktop_integration() -> std::io::Result<LinuxDesktopIntegra
         mark_desktop_file_trusted(&desktop_dir.join("stamp-album-gen2.desktop"));
     }
 
-    let bundled_icon = bundled_icon_png();
+    let bundled_icon_256 = bundled_icon_png();
     let existing_icon_256 = std::fs::read(&icon_path_256).ok();
-    if existing_icon_256.as_deref() != Some(bundled_icon) {
-        std::fs::write(&icon_path_256, bundled_icon)?;
+    if existing_icon_256.as_deref() != Some(bundled_icon_256) {
+        std::fs::write(&icon_path_256, bundled_icon_256)?;
         changed = true;
     }
+    let bundled_icon_48 = bundled_icon_48_png();
     let existing_icon_48 = std::fs::read(&icon_path_48).ok();
-    if existing_icon_48.as_deref() != Some(bundled_icon) {
-        std::fs::write(&icon_path_48, bundled_icon)?;
+    if existing_icon_48.as_deref() != Some(bundled_icon_48) {
+        std::fs::write(&icon_path_48, bundled_icon_48)?;
         changed = true;
     }
 

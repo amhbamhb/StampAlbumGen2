@@ -464,8 +464,8 @@ pub async fn ensure_coat_of_arms_with_fetcher(
 
     // Try a few shapes: array of objects, single object, or nested data->... structures.
     let mut coa_url_opt: Option<String> = None;
-    if v.is_array() {
-        for item in v.as_array().unwrap().iter() {
+    if let Some(items) = v.as_array() {
+        for item in items {
             if let Some(s) = extract_from_obj(item) {
                 coa_url_opt = Some(s);
                 break;
@@ -476,8 +476,8 @@ pub async fn ensure_coat_of_arms_with_fetcher(
         if let Some(s) = extract_from_obj(&v) {
             coa_url_opt = Some(s);
         } else if let Some(data) = v.get("data") {
-            if data.is_array() {
-                for item in data.as_array().unwrap().iter() {
+            if let Some(items) = data.as_array() {
+                for item in items {
                     if let Some(s) = extract_from_obj(item) {
                         coa_url_opt = Some(s);
                         break;

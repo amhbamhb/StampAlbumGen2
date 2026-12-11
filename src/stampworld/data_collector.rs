@@ -1,11 +1,11 @@
 use crate::types::ImageStatus;
 use log::{debug, error, info};
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rusqlite::params;
 use scraper::{Html, Selector};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 // Import the asynchronous fetcher functionality
 use crate::stampworld::fetch::{Fetcher, ReqwestFetcher};
 // Re-import parser helpers (assuming they are still in stampworld::parser)
@@ -16,22 +16,48 @@ use crate::stampworld::parser::{
     compress_context, dedupe_details, extract_block_metadata, normalize_stamps_issued,
 };
 
-// Precompiled regexes used across the module
-pub static RANGE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^\s*\d+\s*\p{Pd}\s*\d+\s*$").expect("invalid range regex"));
+// Precompiled regexes and CSS selectors used across the module
+pub static RANGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*\d+\s*\p{Pd}\s*\d+\s*$").expect("invalid range regex"));
 
-pub static DAY_MONTH_RE: Lazy<Regex> = Lazy::new(|| {
+pub static DAY_MONTH_RE: LazyLock<Regex> = LazyLock::new(|| {
     // Matches "1. January", "12. Feb", " 3. März", case-insensitive, accepts Unicode letters and hyphens
     Regex::new(r"(?i)^\s*(\d{1,2})\.\s*([\p{L}\-]+)\s*$").expect("invalid day-month regex")
 });
 
-pub static YEAR_RANGE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(\d{4})(?:\s*-\s*(\d{4}))?").expect("invalid year range regex"));
+pub static YEAR_RANGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d{4})(?:\s*-\s*(\d{4}))?").expect("invalid year range regex"));
 
-pub static GROUP_URL_RE: Lazy<Regex> = Lazy::new(|| {
+pub static GROUP_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"https?://[^"']+/stamps/[^"']+/Postage[- ]stamps/g\d+/"#)
         .expect("invalid group url regex")
 });
+
+static YEAR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:18|19|20)\d{2}\b").expect("invalid year regex"));
+
+static CONTENT_SELECTOR: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse("div.container-fluid.content_table").expect("invalid content selector")
+});
+static STAMP_TR_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("tr.stamp_tr").expect("invalid stamp_tr selector"));
+static P_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("p").expect("invalid p selector"));
+static TABLE_HEADER_A_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse(".table_header a").expect("invalid table_header selector"));
+static IMAGES_CONTAINER_IMG_SELECTOR: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse(".images_container img").expect("invalid images_container selector")
+});
+static TABLE_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("table").expect("invalid table selector"));
+static THEAD_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("thead").expect("invalid thead selector"));
+static TH_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("th").expect("invalid th selector"));
+static TD_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("td").expect("invalid td selector"));
+static IMG_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("img").expect("invalid img selector"));
 
 /// Inputs for a StampWorld collection run.
 pub struct CollectStampworldParams<'a> {
@@ -192,18 +218,6 @@ pub async fn collect_stampworld_data_with_fetcher(
     let mut consecutive_no_hits: i32 = 0;
     let mut seen_stamps: HashSet<String> = HashSet::new();
 
-    // Helper selectors used across pages/blocks
-    let content_selector = Selector::parse("div.container-fluid.content_table")
-        .unwrap_or_else(|_| Selector::parse("div.content_table").unwrap());
-    let table_selector =
-        Selector::parse("tr.stamp_tr").unwrap_or_else(|_| Selector::parse("tr").unwrap());
-
-    // Precompile regexes. Use look-arounds so we only match standalone 4-digit
-    // years (e.g. 1976) and avoid matching them when they're embedded inside
-    // larger numeric tokens such as stamps-issued counters like "13662000".
-    // Use word boundaries to avoid matching years embedded inside larger numbers.
-    let year_re = Regex::new(r"\b(?:18|19|20)\d{2}\b").unwrap();
-
     // allow a small set of deterministic slug-fallback attempts when the
     // first request for page 1 returns 404. We keep a mutable
     // `working_base_url` and a queue `slug_variants` so we can try up to a
@@ -339,7 +353,7 @@ pub async fn collect_stampworld_data_with_fetcher(
 
         let mut new_stamps_this_page: i32 = 0;
         // Debug: count content blocks found on this page
-        let content_blocks: Vec<_> = document.select(&content_selector).collect();
+        let content_blocks: Vec<_> = document.select(&CONTENT_SELECTOR).collect();
         info!(
             "Found {} content blocks on page {}",
             content_blocks.len(),
@@ -360,9 +374,8 @@ pub async fn collect_stampworld_data_with_fetcher(
             //     block_idx, block_html_snippet
             // );
             // Extract block-level details
-            let p_selector = Selector::parse("p").unwrap();
             let mut details_vec: Vec<String> = Vec::new();
-            for p in content_div.select(&p_selector) {
+            for p in content_div.select(&P_SELECTOR) {
                 let t = p.text().collect::<String>();
                 if !t.trim().is_empty() {
                     details_vec.push(t);
@@ -372,10 +385,9 @@ pub async fn collect_stampworld_data_with_fetcher(
             let deduped = dedupe_details(&details_vec);
 
             // Extract block year from .table_header a if present
-            let table_header_selector = Selector::parse(".table_header a").unwrap();
             let mut block_year_int: i32 = 0;
             let mut series_desc = String::new();
-            if let Some(header_a) = content_div.select(&table_header_selector).next() {
+            if let Some(header_a) = content_div.select(&TABLE_HEADER_A_SELECTOR).next() {
                 let text = header_a.text().collect::<String>();
                 series_desc = text.clone();
                 debug!("Extracted series_desc from header: '{}'", series_desc);
@@ -400,10 +412,8 @@ pub async fn collect_stampworld_data_with_fetcher(
             }
 
             // Collect block/global images (fallback)
-            let images_selector = Selector::parse(".images_container img")
-                .unwrap_or_else(|_| Selector::parse("img").unwrap());
             let mut global_images: Vec<(String, String)> = Vec::new(); // (url, alt)
-            for img in content_div.select(&images_selector) {
+            for img in content_div.select(&IMAGES_CONTAINER_IMG_SELECTOR) {
                 if let Some(src) = img.value().attr("src") {
                     let url = if src.starts_with("http") {
                         src.to_string()
@@ -429,15 +439,13 @@ pub async fn collect_stampworld_data_with_fetcher(
             use std::collections::HashMap;
             let mut col_map: HashMap<String, usize> = HashMap::new();
             let mut header_texts: Vec<String> = Vec::new();
-            if let Some(table_node) = content_div
-                .select(&Selector::parse("table").unwrap())
-                .next()
-                && let Some(thead) = table_node.select(&Selector::parse("thead").unwrap()).next()
+            if let Some(table_node) = content_div.select(&TABLE_SELECTOR).next()
+                && let Some(thead) = table_node.select(&THEAD_SELECTOR).next()
             {
-                for th in thead.select(&Selector::parse("th").unwrap()) {
+                for th in thead.select(&TH_SELECTOR) {
                     let mut txt = th.text().collect::<String>();
                     txt = txt.trim().to_string();
-                    if let Some(img) = th.select(&Selector::parse("img").unwrap()).next()
+                    if let Some(img) = th.select(&IMG_SELECTOR).next()
                         && let Some(alt) = img.value().attr("alt")
                     {
                         let a = alt.trim();
@@ -476,7 +484,7 @@ pub async fn collect_stampworld_data_with_fetcher(
 
             // Associate images with specific rows first
             let mut image_idx = 0usize;
-            let rows: Vec<_> = content_div.select(&table_selector).collect();
+            let rows: Vec<_> = content_div.select(&STAMP_TR_SELECTOR).collect();
             info!(
                 "Block {} has {} table rows matching selector",
                 block_idx,
@@ -502,10 +510,8 @@ pub async fn collect_stampworld_data_with_fetcher(
                 // handle tables where the catalog number is either in a <th>
                 // or in the first <td>. This makes parsing tolerant of slight
                 // variations in the markup observed across StampWorld pages.
-                let th_selector = Selector::parse("th").unwrap();
-                let td_selector = Selector::parse("td").unwrap();
-                let ths: Vec<_> = tr.select(&th_selector).collect();
-                let tds: Vec<_> = tr.select(&td_selector).collect();
+                let ths: Vec<_> = tr.select(&TH_SELECTOR).collect();
+                let tds: Vec<_> = tr.select(&TD_SELECTOR).collect();
 
                 // Build a row_cells vector that begins with the catalog number
                 // (sg_number) followed by the row's td cell texts. If the row
@@ -581,13 +587,13 @@ pub async fn collect_stampworld_data_with_fetcher(
                     let mut found_stamp_year = false;
                     for td in &tds {
                         let text = td.text().collect::<String>();
-                        if let Some(m) = year_re.find(&text) {
+                        if let Some(m) = YEAR_RE.find(&text) {
                             stamp_year = m.as_str().parse::<i32>().unwrap_or(block_year_int);
                             found_stamp_year = true;
                             break;
                         }
                     }
-                    if !found_stamp_year && let Some(m) = year_re.find(&description) {
+                    if !found_stamp_year && let Some(m) = YEAR_RE.find(&description) {
                         stamp_year = m.as_str().parse::<i32>().unwrap_or(block_year_int);
                     }
 
@@ -704,7 +710,8 @@ pub async fn collect_stampworld_data_with_fetcher(
                                         {
                                             let doc = Html::parse_document(&text);
                                             // Search table rows and try to find the row containing this sg_number anchor/id
-                                            let trs: Vec<_> = doc.select(&table_selector).collect();
+                                            let trs: Vec<_> =
+                                                doc.select(&STAMP_TR_SELECTOR).collect();
                                             for tr_doc in trs.into_iter() {
                                                 // Quick check: does this tr contain an anchor or id for this sg number?
                                                 if tr_doc.html().contains(&format!("a_s_{}", s))
@@ -714,12 +721,10 @@ pub async fn collect_stampworld_data_with_fetcher(
                                                         .contains(&s)
                                                 {
                                                     // Reconstruct flattened row_cells similar to main parsing
-                                                    let td_sel = Selector::parse("td").unwrap();
-                                                    let th_sel = Selector::parse("th").unwrap();
                                                     let ths2: Vec<_> =
-                                                        tr_doc.select(&th_sel).collect();
+                                                        tr_doc.select(&TH_SELECTOR).collect();
                                                     let tds2: Vec<_> =
-                                                        tr_doc.select(&td_sel).collect();
+                                                        tr_doc.select(&TD_SELECTOR).collect();
                                                     // Build row_cells
                                                     let mut row_cells2: Vec<String> = Vec::new();
                                                     if let Some(th_row) = ths2.first() {
@@ -1043,7 +1048,7 @@ pub async fn collect_stampworld_data_with_fetcher(
                 let mut selected_image_url = String::new();
                 let mut _selected_alt = String::new();
                 // row-local images
-                for img in tr.select(&Selector::parse("img").unwrap()) {
+                for img in tr.select(&IMG_SELECTOR) {
                     if let Some(src) = img.value().attr("src") {
                         let url = if src.starts_with("http") {
                             src.to_string()
@@ -1076,13 +1081,13 @@ pub async fn collect_stampworld_data_with_fetcher(
                 let mut found_stamp_year = false;
                 for td in &tds {
                     let text = td.text().collect::<String>();
-                    if let Some(m) = year_re.find(&text) {
+                    if let Some(m) = YEAR_RE.find(&text) {
                         stamp_year = m.as_str().parse::<i32>().unwrap_or(block_year_int);
                         found_stamp_year = true;
                         break;
                     }
                 }
-                if !found_stamp_year && let Some(m) = year_re.find(&description) {
+                if !found_stamp_year && let Some(m) = YEAR_RE.find(&description) {
                     stamp_year = m.as_str().parse::<i32>().unwrap_or(block_year_int);
                 }
 
@@ -1266,7 +1271,7 @@ pub async fn collect_stampworld_data_with_fetcher(
                 if !col_map.is_empty() {
                     let mut row_cells: Vec<String> = Vec::new();
                     // include the row's th (catalog number) as first cell if present
-                    if let Some(th_row) = tr.select(&Selector::parse("th").unwrap()).next() {
+                    if let Some(th_row) = tr.select(&TH_SELECTOR).next() {
                         row_cells.push(th_row.text().collect::<String>().trim().to_string());
                     } else {
                         // ensure alignment: if header begins with No., push an empty placeholder for this row

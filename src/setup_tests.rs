@@ -45,6 +45,36 @@ mod setup_tests {
     use std::path::PathBuf;
 
     #[test]
+    fn bundled_linux_icons_are_valid_pngs_with_expected_dimensions() {
+        const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+        let png_256 = bundled_icon_png();
+        assert!(
+            png_256.starts_with(PNG_SIG),
+            "bundled_icon_png must contain PNG bytes, not ICO bytes"
+        );
+        let decoded_256 = image::load_from_memory_with_format(png_256, image::ImageFormat::Png)
+            .expect("bundled_icon_png should decode as PNG");
+        assert_eq!((decoded_256.width(), decoded_256.height()), (256, 256));
+
+        let png_48 = bundled_icon_48_png();
+        assert!(
+            png_48.starts_with(PNG_SIG),
+            "bundled_icon_48_png must contain PNG bytes"
+        );
+        let decoded_48 = image::load_from_memory_with_format(png_48, image::ImageFormat::Png)
+            .expect("bundled_icon_48_png should decode as PNG");
+        assert_eq!((decoded_48.width(), decoded_48.height()), (48, 48));
+    }
+
+    #[test]
+    fn bundled_windows_icon_has_ico_header() {
+        let ico = bundled_windows_icon_ico();
+        assert!(ico.len() >= 6);
+        assert_eq!(&ico[..4], &[0x00, 0x00, 0x01, 0x00]);
+    }
+
+    #[test]
     fn test_decision_stays_if_already_configured() {
         assert_eq!(
             first_run_decision(true, false, Path::new("/tmp"), Path::new("/dst")),
