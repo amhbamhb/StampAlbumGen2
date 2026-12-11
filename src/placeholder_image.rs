@@ -479,7 +479,9 @@ pub fn ensure_placeholder_image_for_album(
     // Check if the placeholder already exists
     if !placeholder_path.exists() {
         // Create images directory if it doesn't exist
-        std::fs::create_dir_all(placeholder_path.parent().unwrap())?;
+        if let Some(parent) = placeholder_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
 
         // Generate the placeholder image using bundled font if available and album name as subtitle
         let bundled = if Path::new("assets/fonts/DejaVuSans.ttf").exists() {
@@ -522,7 +524,9 @@ pub fn ensure_placeholder_image_for_stamp(
     let placeholder_path = album_dir.join("images").join(&filename);
 
     if !placeholder_path.exists() {
-        std::fs::create_dir_all(placeholder_path.parent().unwrap())?;
+        if let Some(parent) = placeholder_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
 
         // Choose bundled font if available
         let bundled = if Path::new("assets/fonts/DejaVuSans.ttf").exists() {
@@ -635,22 +639,21 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
     let placeholder_path = album_dir.join("images").join(&filename);
 
     // Ensure parent dir exists even if file already exists (we may overwrite)
-    std::fs::create_dir_all(placeholder_path.parent().unwrap())?;
+    if let Some(parent) = placeholder_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
 
     // Determine desired pixel dimensions. Prefer explicit target mm -> px mapping
     // using the provided mm_per_px values so the placeholder's reported
     // mm size matches the emitted box exactly. Otherwise fall back to
     // series-aware sizing.
-    let explicit_mapping = target_mm_w.is_some()
-        && target_mm_h.is_some()
-        && mm_per_px_w.is_some()
-        && mm_per_px_h.is_some();
+    let explicit_mapping_params = target_mm_w
+        .zip(target_mm_h)
+        .zip(mm_per_px_w.zip(mm_per_px_h));
+    let explicit_mapping = explicit_mapping_params.is_some();
 
-    let (desired_px_w, desired_px_h) = if explicit_mapping {
-        let tw = target_mm_w.unwrap();
-        let th = target_mm_h.unwrap();
-        let mmw = mm_per_px_w.unwrap();
-        let mmh = mm_per_px_h.unwrap();
+    let (desired_px_w, desired_px_h) = if let Some(((tw, th), (mmw, mmh))) = explicit_mapping_params
+    {
         let w = (tw as f32 / mmw).round() as u32;
         let h = (th as f32 / mmh).round() as u32;
         (w.max(50), h.max(40))

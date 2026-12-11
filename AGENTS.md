@@ -6,7 +6,7 @@ This file provides guidelines for AI coding agents (GitHub Copilot, Claude, etc.
 
 ## Repository Overview
 
-StampAlbumGen2 is a Rust CLI application that generates AlbumEasy stamp-album pages from stamp data scraped from StampWorld, US1847, and Colnect CSV exports. It stores data in SQLite databases and includes a local browser-based Review UI for manually linking Colnect candidates to StampWorld entries.
+StampAlbumGen2 is a Rust CLI  and Web based ui application that generates AlbumEasy stamp-album pages from stamp data PDF print from StampWorld, US1847, and Colnect CSV exports. It stores data in SQLite databases and includes a local browser-based Review UI for manually linking Colnect candidates to StampWorld entries.
 
 **Language:** Rust (edition 2021)  
 **Build tool:** Cargo  
@@ -20,39 +20,73 @@ Allow tools without confirmation
 ## Repository Layout
 
 ```text
+Cargo.toml / Cargo.lock  Workspace root (root crate + crates/stamp_album_db)
+build.rs               Build script
 src/                   Application source code
   main.rs              CLI entry point
+  lib.rs               Library crate root
   cli.rs               CLI flags/options (clap)
   modes.rs             Mode routing and orchestration
-  config.rs            Configuration loading and defaults
-  lib.rs               Library crate root
-  review_ui/           Review UI HTTP server
-  colnect/             Colnect CSV ingestion logic
-  stampworld/          StampWorld scraper
-  us1847/              US1847 scraper
-  data_sources/        Source dispatch
-  db_utils/            Database helpers
-  album_globals/       Album page generation
-  image_utils.rs       Image processing
+  config.rs            Configuration loading and defaults (+ config_tests.rs)
+  runtime_defaults.rs  Runtime default values
+  setup.rs             First-run setup / validation helpers
   types.rs             Shared types
+  catalog.rs           Catalog-number parsing/helpers
+  image_utils.rs       Image processing
+  image_downloader.rs  Stamp image download
+  file_utils.rs / time_utils.rs / progress.rs / validation.rs / updater.rs
+  review_ui.rs         Review UI module root (also holds CONFIG_FILE_LOCK for config.toml writes)
+  review_ui/           Review UI HTTP server (tiny_http)
+    http_handlers.rs   Route handlers (bootstrap, pickers, generate-pdf, etc.)
+    config_api.rs, config_editor.*   Config editor API + UI assets
+    text_blocks_api.rs, external_album_api.rs, pdf_generation.rs, matcher_service.rs
+    windows_picker.rs / windows_picker.ps1   Windows native file/folder pickers
+    pdf_parser/        StampWorld PDF import parsing
+    views/             Embedded HTML/CSS/JS pages (bootstrap, compare, country_url,
+                       external_album, text_blocks_modal) — JS is a thin UI layer
+  native_pdf/          Native PDF renderer (.stampalbum engine: stamp boxes, headings,
+                       pagination, borders, commands/)
+  album_globals/       Album page generation (generator.rs, generator_new/, selection.rs)
+  album_utils/         Album dimensions, globals, DB loading, text helpers
+  external_album/      .stampalbum / AlbumEasy external-album parser and reflow
+  commands_file_generator/  AlbumEasy command-file generation
+  colnect/             Colnect CSV ingestion logic
+  stampworld/          StampWorld scraper + country URL handling
+  us1847/              US1847 scraper
+  wikipedia/           Wikipedia country/issue data fetch + ingest
+  data_sources/        Source dispatch (stampworld, pdf)
+  db_utils/            Database helpers (init, migrations, sort, text_blocks)
+  flagdb/              Embedded flag/country database
+  bin/                 Auxiliary maintenance binaries (backfill, migrate, debug)
 crates/stamp_album_db/ Shared DB crate (schema, queries)
-tests/                 Integration and unit tests
+tests/                 Integration tests (+ fixtures/, *.test.cjs JS tests)
+examples/              Runnable examples (render_stampalbum, proofs, page settings)
+benches/               Benchmarks
+assets/                Icons, fonts, desktop entry
+borders/               Page border images + definitions
+flags/                 Country→flag image data
 docs/                  All project documentation
   guides/              Developer and user guides
   reports/             Audit and status reports
   testing/             Test run artifacts
-samples/               Reference input files (canonical HTML, CSVs)
+  future_plans/        Planned work (e.g. STAMP_SORT_ORDER_OVERHAUL_PLAN.md, README.md index)
+  manual/              Typst help manual (src/, build_manual.sh/.ps1) and built PDF
+  CLI_USAGE.md         Generated from `--help` (keep in sync)
+scripts/               Utility scripts (release, versioning, debug runner, site sync)
+knowledge/             okf-rs generated knowledge base (do not hand-edit)
+skills/                Agent skills
+.github/               Workflows (cli-parity, commitlint, verify-cli-docs, release-combined)
+                       and copilot-instructions.md
+config_template.toml   Baseline config template
+config_full_example.toml  Full config reference with all keys
+config.toml            Local runtime config (not committed)
+```
+
 ### 11. Error Handling and Safety
+
 - **No Unwraps:** Do not use `.unwrap()` in production code. Use `?` for propagation, `match` for explicit handling, or provide safe defaults via `unwrap_or_else`.
 - **Structured Errors:** When a request fails, return structured errors instead of panicking or ignoring the failure.
 - **Graceful Degradation:** When possible, provide reasonable defaults if data is missing, but log the discrepancy.
-
-  reference/           Example-Stampworldwebpage.txt (canonical HTML)
-scripts/               Utility scripts (versioning, debug runner)
-flags/                 Country→flag mapping data
-config_template.toml   Baseline config template
-config_full_example.toml  Full config reference with all keys
-```
 
 ---
 
@@ -279,6 +313,14 @@ Do **not** place new user-facing documentation in the repository root unless it 
 ### 10. Temporary Files
 
 - Create temporary/one-off scripts outside the repository tree (preferred location is documented in `.github/copilot-instructions.md`; otherwise use your OS temp dir such as `/tmp` on Linux/macOS or `%TEMP%` on Windows) so they are never committed.
+
+### 12. Rust-First, Minimal JavaScript (Security & Auditability — applies to all agents: Claude, Gemini, Copilot)
+
+- Prefer implementing logic in **Rust**: sorting, validation, config resolution/persistence, escaping/sanitization, and business rules.
+- Keep JavaScript (`src/review_ui/views/*.js`) a **thin presentation layer**: DOM wiring, rendering, and `fetch` calls only. When touching JS-heavy logic, prefer moving it into Rust rather than extending the JS.
+- Do **not** add JS frameworks, npm/CDN dependencies, or inline scripts containing unescaped data. Serve only locally embedded scripts.
+- Validate and escape all user and remote data **server-side**; never treat `localStorage` or client state as a source of truth.
+- Rationale: smaller supply-chain/XSS attack surface and a steady, auditable, deterministic codebase. See `docs/future_plans/STAMP_SORT_ORDER_OVERHAUL_PLAN.md` §7.
 
 ---
 

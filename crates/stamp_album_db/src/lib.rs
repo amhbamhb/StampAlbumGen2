@@ -2,7 +2,20 @@
 use log::{debug, error};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, Result, params};
+use std::sync::LazyLock;
 use uuid::Uuid;
+
+static NON_NUMERIC_ISSUED_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[^0-9\.,]").expect("valid static non-numeric issued regex"));
+static META_DESIGN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)design:\s*(.+)").expect("valid static design regex"));
+static META_ENGRAVING_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)engraving:\s*(.+)").expect("valid static engraving regex"));
+static META_PERFORATION_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)perforation:\s*([0-9]+)").expect("valid static perforation regex")
+});
+static META_WATERMARK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)watermark:\s*(.+)").expect("valid static watermark regex"));
 
 // The long-argument `insert_stamp` implementation has been consolidated
 // into `insert_stamp_from_struct` to provide a single-struct API and avoid
@@ -77,8 +90,7 @@ pub fn insert_stamp_from_struct(conn: &Connection, si: &StampInsert) -> Result<b
         stamps_issued_normalized =
             stamps_issued_normalized[1..stamps_issued_normalized.len() - 1].to_string();
     }
-    let re_non = Regex::new(r"[^0-9\.,]").unwrap();
-    stamps_issued_normalized = re_non
+    stamps_issued_normalized = NON_NUMERIC_ISSUED_RE
         .replace_all(&stamps_issued_normalized, "")
         .to_string();
     if stamps_issued_normalized.contains('.') && !stamps_issued_normalized.contains(',') {
@@ -672,44 +684,25 @@ pub fn migrate_fix_block_metadata(conn: &Connection) -> Result<()> {
         let mut perforation = String::new();
         let mut watermark = String::new();
 
-        let re_design = Regex::new(r"(?i)design:\s*(.+)").ok();
-        let re_engr = Regex::new(r"(?i)engraving:\s*(.+)").ok();
-        let re_perf = Regex::new(r"(?i)perforation:\s*([0-9]+)").ok();
-        let re_wm = Regex::new(r"(?i)watermark:\s*(.+)").ok();
-
-        if let Some(re) = re_design
-            && let Some(cap) = re.captures(&combined)
+        if let Some(cap) = META_DESIGN_RE.captures(&combined)
             && let Some(m) = cap.get(1)
         {
-            {
-                design = m.as_str().trim().to_string();
-            }
+            design = m.as_str().trim().to_string();
         }
-        if let Some(re) = re_engr
-            && let Some(cap) = re.captures(&combined)
+        if let Some(cap) = META_ENGRAVING_RE.captures(&combined)
             && let Some(m) = cap.get(1)
         {
-            {
-                engraving = m.as_str().trim().to_string();
-            }
+            engraving = m.as_str().trim().to_string();
         }
-        if let Some(re) = re_perf
-            && let Some(cap) = re.captures(&combined)
+        if let Some(cap) = META_PERFORATION_RE.captures(&combined)
             && let Some(m) = cap.get(1)
         {
-            {
-                perforation = m.as_str().trim().to_string();
-            }
+            perforation = m.as_str().trim().to_string();
         }
-        if let Some(re) = re_wm
-            && let Some(cap) = re.captures(&combined)
+        if let Some(cap) = META_WATERMARK_RE.captures(&combined)
             && let Some(m) = cap.get(1)
         {
-            {
-                {
-                    watermark = m.as_str().trim().to_string();
-                }
-            }
+            watermark = m.as_str().trim().to_string();
         }
 
         (watermark, design, engraving, perforation)
@@ -878,8 +871,7 @@ pub fn insert_stamp(
         stamps_issued_normalized =
             stamps_issued_normalized[1..stamps_issued_normalized.len() - 1].to_string();
     }
-    let re_non = Regex::new(r"[^0-9\.,]").unwrap();
-    stamps_issued_normalized = re_non
+    stamps_issued_normalized = NON_NUMERIC_ISSUED_RE
         .replace_all(&stamps_issued_normalized, "")
         .to_string();
     if stamps_issued_normalized.contains('.') && !stamps_issued_normalized.contains(',') {

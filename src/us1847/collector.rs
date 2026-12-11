@@ -4,6 +4,142 @@ use reqwest::blocking::Client;
 use rusqlite::Connection;
 use scraper::{ElementRef, Html, Selector};
 use std::error::Error;
+use std::sync::LazyLock;
+
+static H1_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("h1").expect("valid static h1 selector"));
+static H2_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("h2").expect("valid static h2 selector"));
+static H3_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("h3").expect("valid static h3 selector"));
+static P_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("p").expect("valid static p selector"));
+static A_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("a").expect("valid static a selector"));
+static TABLE_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("table").expect("valid static table selector"));
+static TR_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("tr").expect("valid static tr selector"));
+static TD_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("td").expect("valid static td selector"));
+static IMG_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("img").expect("valid static img selector"));
+static SCOTT_IMG_SELECTOR: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse("img[title*='Scott'], img[alt*='Scott']")
+        .expect("valid static scott img selector")
+});
+
+static PRESIDENT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"President:\s*([^·]+)").expect("valid static president regex"));
+static PM_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Postmaster General:\s*([^·]+)").expect("valid static postmaster regex")
+});
+static DOMESTIC_RATE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Domestic Letter Rate:\s*([^·]+)").expect("valid static domestic rate regex")
+});
+static POSTCARD_RATE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Postcard Rate:\s*([^·]+)").expect("valid static postcard rate regex")
+});
+static AIRMAIL_RATE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Air Mail Rate:\s*([^·]+)").expect("valid static airmail rate regex")
+});
+static PORTRAIT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Portrait Stamps:\s*([^·]+)").expect("valid static portrait regex")
+});
+static LANDSCAPE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Landscape Stamps:\s*([^·]+)").expect("valid static landscape regex")
+});
+static SCOTT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"Scott\s+(\w+)").expect("valid static scott regex"));
+static CENT_DENOM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d+)&cent;").expect("valid static cent denom regex"));
+static TITLE_DENOM_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\d+(?:\.\d+)?)¢|(\$\d+(?:\.\d+)?)").expect("valid static title denom regex")
+});
+static DATE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"([A-Z][a-z]+\.?\s+\d{1,2},\s+(?:18|19|20)\d{2})").expect("valid static date regex")
+});
+static QUANT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"([\d,]+) issued").expect("valid static quantity regex"));
+static ORDINARY_SCOTT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Scott\s+(\w+)\s+–\s+(.+?)\s+–\s+(.+?)\s+–\s+(.+)")
+        .expect("valid static ordinary scott regex")
+});
+static ORDINARY_DENOM_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\d+(?:\.\d+)?|\$?\d+(?:\.\d+)?)¢?\s+(.+)$")
+        .expect("valid static ordinary denom regex")
+});
+static COMMEM_SCOTT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Scott\s+(\w+)\s+–\s+(.+?)\s+–\s+Designer:\s*([^–]+)\s+–\s+Engraver:\s*(.+)")
+        .expect("valid static commem scott regex")
+});
+static COMMEM_DENOM_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\d+(?:\.\d+)?)¢\s+(.+)$").expect("valid static commem denom regex")
+});
+static YEAR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b((?:18|19|20)\d{2})\b").expect("valid static year regex"));
+
+/// Extracts a reasonable 4-digit stamp year (1800–2099) from a date string or series title.
+/// Handles both standalone years (e.g. `"June 21, 1955"`, `"1976 Bicentennial"`) and years
+/// glued directly onto following digits (e.g. `"June 21, 1955125,944,400 issued"`).
+fn extract_year_from_text(text: &str) -> Option<i32> {
+    if let Some(cap) = YEAR_RE.captures(text)
+        && let Some(m) = cap.get(1)
+        && let Ok(year) = m.as_str().parse::<i32>()
+    {
+        return Some(year);
+    }
+    if let Some(cap) = DATE_RE.captures(text)
+        && let Some(m) = cap.get(1)
+    {
+        let matched = m.as_str();
+        if matched.len() >= 4
+            && let Ok(year) = matched[matched.len() - 4..].parse::<i32>()
+        {
+            return Some(year);
+        }
+    }
+    None
+}
+
+/// Removes a 4-digit year (1800–2099) accidentally glued to the front of a printed quantity
+/// (for example `"1955125,944,400"` -> `"125,944,400"` or `"197650,000,000"` -> `"50,000,000"`),
+/// while leaving normal quantities (such as `"195,500"` or `"1955"`) untouched.
+fn strip_glued_year_prefix(quantity: &str, expected_year: Option<i32>) -> String {
+    let trimmed = quantity.trim();
+    if trimmed.len() <= 4 || !trimmed.is_char_boundary(4) {
+        return trimmed.to_string();
+    }
+
+    let prefix = &trimmed[..4];
+    let rest = &trimmed[4..];
+    let Ok(prefix_year) = prefix.parse::<i32>() else {
+        return trimmed.to_string();
+    };
+    if !(1800..=2099).contains(&prefix_year) {
+        return trimmed.to_string();
+    }
+
+    // Comma-grouped quantities never legitimately have more than 3 digits before the first comma.
+    // A 5..=7 digit prefix before the first comma beginning with a plausible year indicates a
+    // glued 4-digit year followed by a 1..=3 digit leading group (e.g. "1955125,944,400").
+    if let Some(comma_idx) = trimmed.find(',') {
+        let before_comma = &trimmed[..comma_idx];
+        if (5..=7).contains(&before_comma.len())
+            && before_comma.chars().all(|c| c.is_ascii_digit())
+            && expected_year.is_none_or(|y| y == prefix_year)
+        {
+            return rest.to_string();
+        }
+    } else if expected_year == Some(prefix_year)
+        && rest.len() >= 4
+        && rest.chars().all(|c| c.is_ascii_digit())
+    {
+        return rest.to_string();
+    }
+
+    trimmed.to_string()
+}
 
 #[derive(Debug, Clone)]
 struct StampInfo {
@@ -61,7 +197,7 @@ pub fn process_1847us_page(
 
     // Extract series title - typically in h1
     let series_title = document
-        .select(&Selector::parse("h1").unwrap())
+        .select(&H1_SELECTOR)
         .next()
         .map(|h| h.text().collect::<String>().trim().to_string())
         .unwrap_or_else(|| "Unknown Series".to_string());
@@ -81,24 +217,14 @@ pub fn process_1847us_page(
     let mut design_size_portrait = String::new();
     let mut design_size_landscape = String::new();
 
-    // Precompile regexes used inside the loop to avoid recompiling on each iteration
-    let p_selector = Selector::parse("p").unwrap();
-    let president_regex = Regex::new(r"President:\s*([^·]+)").unwrap();
-    let pm_regex = Regex::new(r"Postmaster General:\s*([^·]+)").unwrap();
-    let domestic_rate_regex = Regex::new(r"Domestic Letter Rate:\s*([^·]+)").unwrap();
-    let postcard_rate_regex = Regex::new(r"Postcard Rate:\s*([^·]+)").unwrap();
-    let airmail_rate_regex = Regex::new(r"Air Mail Rate:\s*([^·]+)").unwrap();
-    let portrait_regex = Regex::new(r"Portrait Stamps:\s*([^·]+)").unwrap();
-    let landscape_regex = Regex::new(r"Landscape Stamps:\s*([^·]+)").unwrap();
-
     // Look for paragraphs containing series info
-    for p in document.select(&p_selector) {
+    for p in document.select(&P_SELECTOR) {
         let text = p.text().collect::<String>();
         let lower = text.to_lowercase();
 
         // Extract president info
         if lower.contains("president:")
-            && let Some(cap) = president_regex.captures(&text)
+            && let Some(cap) = PRESIDENT_RE.captures(&text)
         {
             president = cap
                 .get(1)
@@ -109,7 +235,7 @@ pub fn process_1847us_page(
 
         // Extract postmaster general
         if lower.contains("postmaster general:")
-            && let Some(cap) = pm_regex.captures(&text)
+            && let Some(cap) = PM_RE.captures(&text)
         {
             postmaster_general = cap
                 .get(1)
@@ -120,7 +246,7 @@ pub fn process_1847us_page(
 
         // Extract rates
         if lower.contains("domestic letter rate:")
-            && let Some(cap) = domestic_rate_regex.captures(&text)
+            && let Some(cap) = DOMESTIC_RATE_RE.captures(&text)
         {
             domestic_letter_rate = cap
                 .get(1)
@@ -130,7 +256,7 @@ pub fn process_1847us_page(
         }
 
         if lower.contains("postcard rate:")
-            && let Some(cap) = postcard_rate_regex.captures(&text)
+            && let Some(cap) = POSTCARD_RATE_RE.captures(&text)
         {
             postcard_rate = cap
                 .get(1)
@@ -140,7 +266,7 @@ pub fn process_1847us_page(
         }
 
         if (lower.contains("air mail rate:") || lower.contains("airmail rate:"))
-            && let Some(cap) = airmail_rate_regex.captures(&text)
+            && let Some(cap) = AIRMAIL_RATE_RE.captures(&text)
         {
             airmail_rate = cap
                 .get(1)
@@ -158,7 +284,7 @@ pub fn process_1847us_page(
             size_info = text.trim().to_string();
             // Extract design sizes
             if lower.contains("portrait stamps")
-                && let Some(cap) = portrait_regex.captures(&text)
+                && let Some(cap) = PORTRAIT_RE.captures(&text)
             {
                 design_size_portrait = cap
                     .get(1)
@@ -167,7 +293,7 @@ pub fn process_1847us_page(
                     .to_string();
             }
             if lower.contains("landscape stamps")
-                && let Some(cap) = landscape_regex.captures(&text)
+                && let Some(cap) = LANDSCAPE_RE.captures(&text)
             {
                 design_size_landscape = cap
                     .get(1)
@@ -234,10 +360,8 @@ pub fn process_1847us_page(
     // Special handling for Liberty Issue page with table format
     if url.contains("1954-liberty-issue") {
         info!("Detected Liberty Issue page, using specialized parser");
-        eprintln!("DEBUG: Using Liberty Issue parser for URL: {}", url);
         stamps_found += parse_liberty_issue_stamp(&document, series_id, &series_title, conn, url)?;
     } else {
-        eprintln!("DEBUG: Using generic parser for URL: {}", url);
         stamps_found += parse_html_tables(client, conn, &document, series_id, &series_title, opts)?;
         stamps_found += parse_stamp_lists(conn, &document, series_id, &series_title)?;
     }
@@ -246,7 +370,15 @@ pub fn process_1847us_page(
 
     // Download images for all stamps in this series
     if !image_path.is_empty() {
-        download_stamp_images(client, conn, series_id, image_path, overwrite_images, url)?;
+        download_stamp_images(
+            client,
+            conn,
+            series_id,
+            &series_title,
+            image_path,
+            overwrite_images,
+            url,
+        )?;
     }
 
     // Sync us1847 stamps to main stamps table
@@ -266,10 +398,9 @@ fn parse_html_tables(
     let mut stamps_found = 0;
 
     // First, parse the detailed stamp list at the bottom (Commemoratives section)
-    let commemoratives_selector = Selector::parse("h2").unwrap();
     let mut commemoratives_text = String::new();
 
-    for h2 in document.select(&commemoratives_selector) {
+    for h2 in document.select(&H2_SELECTOR) {
         let header_text = h2.text().collect::<String>();
         if header_text.contains("Commemoratives:") {
             // Get all text after the commemoratives header until next h2
@@ -291,8 +422,7 @@ fn parse_html_tables(
                     text
                 }
 
-                if let Some(_elem) = sibling.value().as_element() {
-                    let elem_ref = scraper::element_ref::ElementRef::wrap(sibling).unwrap();
+                if let Some(elem_ref) = scraper::element_ref::ElementRef::wrap(sibling) {
                     commemoratives_text.push_str(&collect_text(&elem_ref));
                 } else if let scraper::Node::Text(t) = sibling.value() {
                     commemoratives_text.push_str(t);
@@ -310,12 +440,8 @@ fn parse_html_tables(
         .filter(|line| line.contains("Scott") && line.contains("–"))
         .collect();
 
-    // Parse printing sections and their stamps
-    let h3_selector = Selector::parse("h3").unwrap();
-    let h2_selector = Selector::parse("h2").unwrap();
-
     // Handle h2 sections first (Certified Mail, Special Handling, etc.)
-    for h2 in document.select(&h2_selector) {
+    for h2 in document.select(&H2_SELECTOR) {
         let section_title = h2.text().collect::<String>().trim().to_string();
         let stamp_type = if section_title.contains("Certified Mail") {
             "certified".to_string()
@@ -366,9 +492,7 @@ fn parse_html_tables(
                 } else {
                     // Look for images inside other elements (like div, p, etc.)
                     if let Some(elem_ref) = scraper::element_ref::ElementRef::wrap(sibling) {
-                        let img_selector =
-                            Selector::parse("img[title*='Scott'], img[alt*='Scott']").unwrap();
-                        for img in elem_ref.select(&img_selector) {
+                        for img in elem_ref.select(&SCOTT_IMG_SELECTOR) {
                             if let Some(single_stamp) = parse_single_image_stamp(&img, &stamp_type)
                             {
                                 section_stamps.push(single_stamp);
@@ -391,79 +515,73 @@ fn parse_html_tables(
     }
 
     // Check for "see also" links to other series (like Liberty Issue)
-    let h2_selector = Selector::parse("h2").unwrap();
-    for h2 in document.select(&h2_selector) {
+    for h2 in document.select(&H2_SELECTOR) {
         let h2_text = h2.text().collect::<String>();
         if h2_text.contains("Ordinary issue") {
             info!("Found Ordinary issue section");
             // Look for the next paragraph that contains stamp information
             let mut current = h2.next_sibling();
             while let Some(sibling) = current {
-                if sibling.value().is_element() {
-                    let sibling_element = ElementRef::wrap(sibling).unwrap();
-                    if sibling_element.value().name() == "p" {
-                        let p_text = sibling_element.text().collect::<String>();
+                if let Some(sibling_element) = ElementRef::wrap(sibling)
+                    && sibling_element.value().name() == "p"
+                {
+                    let p_text = sibling_element.text().collect::<String>();
 
-                        // First, check for "see also" link and process the linked page
-                        if p_text.contains("see also") {
-                            info!("Found 'see also' reference in paragraph");
-                            // Extract the URL from the link
-                            let a_selector = Selector::parse("a").unwrap();
-                            for link in sibling_element.select(&a_selector) {
-                                if let Some(href) = link.value().attr("href") {
-                                    let full_url = if href.starts_with("http") {
-                                        href.to_string()
-                                    } else {
-                                        format!("https://1847us.com{}", href)
-                                    };
-                                    info!("Found Ordinary issue URL: {}", full_url);
+                    // First, check for "see also" link and process the linked page
+                    if p_text.contains("see also") {
+                        info!("Found 'see also' reference in paragraph");
+                        // Extract the URL from the link
+                        for link in sibling_element.select(&A_SELECTOR) {
+                            if let Some(href) = link.value().attr("href") {
+                                let full_url = if href.starts_with("http") {
+                                    href.to_string()
+                                } else {
+                                    format!("https://1847us.com{}", href)
+                                };
+                                info!("Found Ordinary issue URL: {}", full_url);
 
-                                    // Recursively process this page for ordinary stamps
-                                    let ordinary_stamps =
-                                        process_1847us_page(client, conn, &full_url, opts);
-                                    match ordinary_stamps {
-                                        Ok(count) => {
-                                            info!(
-                                                "Processed {} ordinary stamps from {}",
-                                                count, full_url
-                                            );
-                                            stamps_found += count;
-                                        }
-                                        Err(e) => {
-                                            error!(
-                                                "Failed to process ordinary issue page {}: {}",
-                                                full_url, e
-                                            );
-                                        }
+                                // Recursively process this page for ordinary stamps
+                                let ordinary_stamps =
+                                    process_1847us_page(client, conn, &full_url, opts);
+                                match ordinary_stamps {
+                                    Ok(count) => {
+                                        info!(
+                                            "Processed {} ordinary stamps from {}",
+                                            count, full_url
+                                        );
+                                        stamps_found += count;
+                                    }
+                                    Err(e) => {
+                                        error!(
+                                            "Failed to process ordinary issue page {}: {}",
+                                            full_url, e
+                                        );
                                     }
                                 }
                             }
-                            // if data_tds.len() == 8 && data_tds[1].text().collect::<String>().trim() == "Cat. #" {
-                            //     break;
-                            // }
                         }
+                        // if data_tds.len() == 8 && data_tds[1].text().collect::<String>().trim() == "Cat. #" {
+                        //     break;
+                        // }
+                    }
 
-                        // Also parse any stamps listed directly in this paragraph
-                        let stamp_lines: Vec<&str> = p_text
-                            .lines()
-                            .map(|line| line.trim())
-                            .filter(|line| line.contains("Scott") && line.contains("–"))
-                            .collect();
+                    // Also parse any stamps listed directly in this paragraph
+                    let stamp_lines: Vec<&str> = p_text
+                        .lines()
+                        .map(|line| line.trim())
+                        .filter(|line| line.contains("Scott") && line.contains("–"))
+                        .collect();
 
-                        for line in stamp_lines {
-                            if let Some(mut stamp) = parse_ordinary_stamp_line(line) {
-                                // Set stamp type to ordinary
-                                stamp.stamp_type = "ordinary".to_string();
-                                if let Err(e) = insert_stamp_if_not_exists(
-                                    conn,
-                                    series_id,
-                                    series_title,
-                                    &stamp,
-                                ) {
-                                    error!("Failed to insert ordinary stamp from line: {}", e);
-                                } else {
-                                    stamps_found += 1;
-                                }
+                    for line in stamp_lines {
+                        if let Some(mut stamp) = parse_ordinary_stamp_line(line) {
+                            // Set stamp type to ordinary
+                            stamp.stamp_type = "ordinary".to_string();
+                            if let Err(e) =
+                                insert_stamp_if_not_exists(conn, series_id, series_title, &stamp)
+                            {
+                                error!("Failed to insert ordinary stamp from line: {}", e);
+                            } else {
+                                stamps_found += 1;
                             }
                         }
                     }
@@ -474,7 +592,7 @@ fn parse_html_tables(
     }
 
     // Then handle h3 sections (printing methods)
-    for h3 in document.select(&h3_selector) {
+    for h3 in document.select(&H3_SELECTOR) {
         let section_title = h3.text().collect::<String>().trim().to_string();
         if section_title.contains("Rotary Press") || section_title.contains("Flat Plate") {
             // Extract printing details from section title
@@ -575,16 +693,14 @@ fn parse_single_image_stamp(
     }
 
     // Extract Scott number
-    let scott_regex = Regex::new(r"Scott\s+(\w+)").unwrap();
-    let scott_number = scott_regex
+    let scott_number = SCOTT_RE
         .captures(scott_source)?
         .get(1)?
         .as_str()
         .to_string();
 
     // Extract denomination
-    let denomination_regex = Regex::new(r"(\d+)&cent;").unwrap();
-    let denomination = denomination_regex
+    let denomination = CENT_DENOM_RE
         .captures(scott_source)
         .and_then(|c| c.get(1))
         .map(|m| format!("{}¢", m.as_str()))
@@ -635,15 +751,11 @@ fn parse_table_stamps(
 ) -> Vec<StampInfo> {
     let mut stamps = Vec::new();
 
-    // Get all image titles and descriptions
-    let img_selector = Selector::parse("img[title*='Scott'], img[alt*='Scott']").unwrap();
-    let td_selector = Selector::parse("td").unwrap();
-
     let mut images = Vec::new();
     let mut descriptions = Vec::new();
 
     // Collect images with Scott numbers
-    for img in table_elem.select(&img_selector) {
+    for img in table_elem.select(&SCOTT_IMG_SELECTOR) {
         let title = img.value().attr("title").unwrap_or("");
         let alt = img.value().attr("alt").unwrap_or("");
         let scott_source = if title.contains("Scott") { title } else { alt };
@@ -653,7 +765,7 @@ fn parse_table_stamps(
     }
 
     // Collect descriptions from table cells
-    for td in table_elem.select(&td_selector) {
+    for td in table_elem.select(&TD_SELECTOR) {
         let text = td.text().collect::<String>().trim().to_string();
         if !text.is_empty() && text.len() > 10 {
             // Filter out short/empty cells
@@ -689,11 +801,8 @@ fn parse_stamp_from_title_and_description(
     stamp_type: &str,
 ) -> Option<StampInfo> {
     // Parse title like "Scott 1065 - 3¢ Land Grant Colleges Centennial Stamp"
-    let scott_regex = Regex::new(r"Scott\s+(\w+)").unwrap();
-    let denomination_regex = Regex::new(r"(\d+(?:\.\d+)?)¢|(\$\d+(?:\.\d+)?)").unwrap();
-
-    let scott_number = scott_regex.captures(title)?.get(1)?.as_str().to_string();
-    let denomination = denomination_regex
+    let scott_number = SCOTT_RE.captures(title)?.get(1)?.as_str().to_string();
+    let denomination = TITLE_DENOM_RE
         .captures(title)
         .and_then(|c| c.get(1).or_else(|| c.get(2)))
         .map(|m| m.as_str().to_string())
@@ -733,85 +842,48 @@ fn parse_stamp_from_title_and_description(
         place_issued = desc_parts[0].to_string();
         let date_quantity_part = desc_parts[1..].join(" ");
 
-        // Look for date followed immediately by quantity issued
-        if date_quantity_part == "June 21, 1955125,944,400 issued" {
-            issue_date = "June 21, 1955".to_string();
-            quantity_issued = "125,944,400".to_string();
-        } else if date_quantity_part.contains(" issued") {
-            // Check if this matches the pattern "Month DD, YYYYdigits issued"
-            if let Some(issued_pos) = date_quantity_part.find(" issued") {
-                let before_issued = &date_quantity_part[..issued_pos];
-                // Look for date pattern
-                let date_regex = Regex::new(r"([A-Z][a-z]+ \d{1,2}, \d{4})").unwrap();
-                if let Some(date_cap) = date_regex.captures(before_issued) {
-                    issue_date = date_cap.get(1).unwrap().as_str().to_string();
-                    // Everything after the date in before_issued is quantity
-                    let date_match = date_cap.get(0).unwrap();
-                    let quantity_start = date_match.end();
-                    if quantity_start < before_issued.len() {
-                        quantity_issued = before_issued[quantity_start..].trim().to_string();
-                    }
-                }
-            }
-        } else {
-            // Fallback: look for date and quantity separately
-            let date_regex = Regex::new(r"([A-Z][a-z]+ \d{1,2}, \d{4})").unwrap();
-            if let Some(date_cap) = date_regex.captures(&date_quantity_part) {
-                issue_date = date_cap.get(1).unwrap().as_str().to_string();
-                let after_date = &date_quantity_part[date_cap.get(0).unwrap().end()..];
-                let quant_regex = Regex::new(r"([\d,]+) issued").unwrap();
-                if let Some(quant_cap) = quant_regex.captures(after_date) {
-                    quantity_issued = quant_cap.get(1).unwrap().as_str().to_string();
-                    printing_method = after_date[..quant_cap.get(0).unwrap().start()]
-                        .trim()
-                        .to_string();
-                }
+        if let Some(date_cap) = DATE_RE.captures(&date_quantity_part)
+            && let (Some(date_match), Some(date_group)) = (date_cap.get(0), date_cap.get(1))
+        {
+            issue_date = date_group.as_str().to_string();
+            let after_date = &date_quantity_part[date_match.end()..];
+            if let Some(quant_cap) = QUANT_RE.captures(after_date)
+                && let (Some(quant_match), Some(quant_group)) = (quant_cap.get(0), quant_cap.get(1))
+            {
+                quantity_issued = quant_group.as_str().to_string();
+                printing_method = after_date[..quant_match.start()].trim().to_string();
+            } else if let Some(issued_pos) = after_date.find(" issued") {
+                quantity_issued = after_date[..issued_pos].trim().to_string();
             }
         }
     }
 
-    // If no date/quantity found, try to extract quantity alone
+    // If no date/quantity found, try to extract from the full description
     if quantity_issued.is_empty() {
-        // Special case for the problematic parsing
-        if description.contains("1955125,944,400") {
-            quantity_issued = "125,944,400".to_string();
-        } else {
-            // Look for date first in the full description, then quantity after it
-            let date_regex = Regex::new(r"([A-Z][a-z]+ \d{1,2}, \d{4})").unwrap();
-            if let Some(date_cap) = date_regex.captures(description) {
-                let after_date = &description[date_cap.get(0).unwrap().end()..];
-                let quant_regex = Regex::new(r"([\d,]+) issued").unwrap();
-                if let Some(quant_cap) = quant_regex.captures(after_date) {
-                    quantity_issued = quant_cap.get(1).unwrap().as_str().to_string();
-                }
-            } else {
-                // Fallback to any quantity - try to extract after date
-                let date_pos = description.find("June 21, 1955");
-                if let Some(pos) = date_pos {
-                    let after_date = &description[pos + 13..]; // 13 is length of "June 21, 1955"
-                    let quant_regex = Regex::new(r"([\d,]+) issued").unwrap();
-                    if let Some(quant_cap) = quant_regex.captures(after_date) {
-                        quantity_issued = quant_cap.get(1).unwrap().as_str().to_string();
-                    }
-                }
-                if quantity_issued.is_empty() {
-                    let quant_regex = Regex::new(r"([\d,]+) issued").unwrap();
-                    if let Some(quant_cap) = quant_regex.captures(description) {
-                        let mut quant = quant_cap.get(1).unwrap().as_str().to_string();
-                        // Special fix: if quantity starts with "1955", remove it (it's part of the date)
-                        if quant.starts_with("1955") && quant.len() > 4 {
-                            quant = quant[4..].to_string();
-                        }
-                        quantity_issued = quant;
-                    }
-                }
+        if let Some(date_cap) = DATE_RE.captures(description)
+            && let (Some(date_match), Some(date_group)) = (date_cap.get(0), date_cap.get(1))
+        {
+            if issue_date.is_empty() {
+                issue_date = date_group.as_str().to_string();
             }
+            let after_date = &description[date_match.end()..];
+            if let Some(quant_cap) = QUANT_RE.captures(after_date)
+                && let Some(quant_group) = quant_cap.get(1)
+            {
+                quantity_issued = quant_group.as_str().to_string();
+            }
+        } else if let Some(quant_cap) = QUANT_RE.captures(description)
+            && let Some(quant_group) = quant_cap.get(1)
+        {
+            quantity_issued = quant_group.as_str().to_string();
         }
     }
 
-    // Post-processing fix for quantity parsing issues
-    if quantity_issued.starts_with("1955") && quantity_issued.len() > 4 {
-        quantity_issued = quantity_issued[4..].to_string();
+    // Post-processing: strip any 4-digit year glued onto the start of the quantity
+    if !quantity_issued.is_empty() {
+        let parsed_year =
+            extract_year_from_text(&issue_date).or_else(|| extract_year_from_text(description));
+        quantity_issued = strip_glued_year_prefix(&quantity_issued, parsed_year);
     }
 
     // Find image URL - special handling for certification/special handling stamps
@@ -861,17 +933,15 @@ fn parse_stamp_from_title_and_description(
 
 fn parse_ordinary_stamp_line(line: &str) -> Option<StampInfo> {
     // Parse lines like "Scott 1030a – ½¢ Benjamin Franklin – Wet Printing – Oct. 20, 1955"
-    let scott_regex = Regex::new(r"Scott\s+(\w+)\s+–\s+(.+?)\s+–\s+(.+?)\s+–\s+(.+)").unwrap();
-
-    if let Some(caps) = scott_regex.captures(line) {
+    if let Some(caps) = ORDINARY_SCOTT_RE.captures(line) {
         let scott_number = caps.get(1)?.as_str().to_string();
         let stamp_info = caps.get(2)?.as_str().trim();
         let printing_details = caps.get(3)?.as_str().trim().to_string();
         let issue_date = caps.get(4)?.as_str().trim().to_string();
 
         // Extract denomination and name from stamp_info
-        let denom_regex = Regex::new(r"^(\d+(?:\.\d+)?|\$?\d+(?:\.\d+)?)¢?\s+(.+)$").unwrap();
-        let (denomination, name) = if let Some(denom_caps) = denom_regex.captures(stamp_info) {
+        let (denomination, name) = if let Some(denom_caps) = ORDINARY_DENOM_RE.captures(stamp_info)
+        {
             (
                 denom_caps.get(1)?.as_str().to_string(),
                 denom_caps.get(2)?.as_str().trim().to_string(),
@@ -921,9 +991,7 @@ fn parse_ordinary_stamp_line(line: &str) -> Option<StampInfo> {
 fn extract_design_size(document: &Html) -> String {
     // Look for design size information in the page
     // Pattern: "Design size · Portrait Stamps: .75 x .82 inches ... · Landscape Stamps: .82 x .75 in."
-    let p_selector = Selector::parse("p").unwrap();
-
-    for p in document.select(&p_selector) {
+    for p in document.select(&P_SELECTOR) {
         let text = p.text().collect::<String>();
 
         if text.contains("Design size") {
@@ -978,36 +1046,27 @@ fn parse_liberty_issue_stamp(
     conn: &Connection,
     _base_url: &str,
 ) -> Result<usize, Box<dyn Error>> {
-    std::fs::write(
-        "/tmp/function_called.txt",
-        "parse_liberty_issue_stamp was called",
-    )
-    .ok();
     let mut stamps_found = 0;
 
     // Extract design size information from the page
     let design_size = extract_design_size(document);
 
     // Find the main table that contains all stamp information
-    let table_selector = Selector::parse("table").unwrap();
-    let main_table = document.select(&table_selector).find(|table| {
-        let cat_header_selector = Selector::parse("td").unwrap();
+    let main_table = document.select(&TABLE_SELECTOR).find(|table| {
         table
-            .select(&cat_header_selector)
+            .select(&TD_SELECTOR)
             .any(|td| td.text().collect::<String>().contains("Cat. #"))
     });
 
     if let Some(table) = main_table {
-        println!("Found main Liberty Issue table, parsing sections");
+        info!("Found main Liberty Issue table, parsing sections");
 
-        let row_selector = Selector::parse("tr").unwrap();
-        let rows: Vec<ElementRef> = table.select(&row_selector).collect();
+        let rows: Vec<ElementRef> = table.select(&TR_SELECTOR).collect();
 
         let mut i = 0;
         while i < rows.len() {
             let row = &rows[i];
-            let td_elements: Vec<ElementRef> =
-                row.select(&Selector::parse("td").unwrap()).collect();
+            let td_elements: Vec<ElementRef> = row.select(&TD_SELECTOR).collect();
 
             if td_elements.is_empty() {
                 i += 1;
@@ -1075,13 +1134,11 @@ fn parse_liberty_issue_stamp(
 
                 while i < rows.len() {
                     let next_row = &rows[i];
-                    let next_tds: Vec<ElementRef> =
-                        next_row.select(&Selector::parse("td").unwrap()).collect();
+                    let next_tds: Vec<ElementRef> = next_row.select(&TD_SELECTOR).collect();
 
                     if !next_tds.is_empty() {
                         // Check if first td contains an image
-                        let img_selector = Selector::parse("img").unwrap();
-                        if let Some(img_elem) = next_tds[0].select(&img_selector).next() {
+                        if let Some(img_elem) = next_tds[0].select(&IMG_SELECTOR).next() {
                             if let Some(src) = img_elem.value().attr("src") {
                                 image_url = if src.starts_with("http") {
                                     src.to_string()
@@ -1105,8 +1162,7 @@ fn parse_liberty_issue_stamp(
                 let mut found_new_denomination = false;
                 while i < rows.len() {
                     let data_row = &rows[i];
-                    let data_tds: Vec<ElementRef> =
-                        data_row.select(&Selector::parse("td").unwrap()).collect();
+                    let data_tds: Vec<ElementRef> = data_row.select(&TD_SELECTOR).collect();
 
                     // Check ALL tds in this row for colspan="8"
                     let has_colspan_8 = data_tds
@@ -1229,19 +1285,14 @@ fn parse_liberty_issue_stamp(
 
 fn parse_commemorative_line(line: &str) -> Option<StampInfo> {
     // Parse lines like "Scott 1064 – 3¢ Pennsylvania Academy of the Arts Sesquicentennial – Designer: McCloskey, Jr. – Engraver: C. A. Brooks"
-    let scott_regex =
-        Regex::new(r"Scott\s+(\w+)\s+–\s+(.+?)\s+–\s+Designer:\s*([^–]+)\s+–\s+Engraver:\s*(.+)")
-            .unwrap();
-
-    if let Some(caps) = scott_regex.captures(line) {
+    if let Some(caps) = COMMEM_SCOTT_RE.captures(line) {
         let scott_number = caps.get(1)?.as_str().to_string();
         let stamp_info = caps.get(2)?.as_str().trim();
         let designer = caps.get(3)?.as_str().trim().to_string();
         let engraver = caps.get(4)?.as_str().trim().to_string();
 
         // Extract denomination and name from stamp_info
-        let denom_regex = Regex::new(r"^(\d+(?:\.\d+)?)¢\s+(.+)$").unwrap();
-        let (denomination, name) = if let Some(denom_caps) = denom_regex.captures(stamp_info) {
+        let (denomination, name) = if let Some(denom_caps) = COMMEM_DENOM_RE.captures(stamp_info) {
             (
                 denom_caps.get(1)?.as_str().to_string(),
                 denom_caps.get(2)?.as_str().trim().to_string(),
@@ -1291,7 +1342,7 @@ fn parse_commemorative_line(line: &str) -> Option<StampInfo> {
 fn insert_stamp_if_not_exists(
     conn: &Connection,
     series_id: i64,
-    _series_title: &str,
+    series_title: &str,
     stamp: &StampInfo,
 ) -> Result<(), Box<dyn Error>> {
     // Check if stamp already exists
@@ -1388,11 +1439,19 @@ fn insert_stamp_if_not_exists(
     }
 
     // Always insert/update into the main stamps table for album generation
-    // Extract year from issue_date if available
-    let year = 1955; // All stamps in this series are from 1955
+    let year = extract_year_from_text(&stamp.issue_date)
+        .or_else(|| extract_year_from_text(series_title))
+        .unwrap_or(0);
+    let series_label = if !series_title.trim().is_empty() {
+        series_title.trim().to_string()
+    } else if year > 0 {
+        year.to_string()
+    } else {
+        "Unknown Series".to_string()
+    };
 
     // Create a unique key for the stamp
-    let uniq_key = format!("US|1955|{}", stamp.scott_number);
+    let uniq_key = format!("US|{}|{}", year, stamp.scott_number);
 
     // Insert or replace into main stamps table
     conn.execute(
@@ -1403,7 +1462,7 @@ fn insert_stamp_if_not_exists(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         rusqlite::params![
             "United States", // country
-            "1955", // series (use album name instead of full title)
+            series_label, // series
             year, // year
             "", // month (empty string)
             0, // month_num (0 for unknown)
@@ -1430,6 +1489,7 @@ fn download_stamp_images(
     client: &Client,
     conn: &Connection,
     series_id: i64,
+    series_title: &str,
     image_path: &str,
     overwrite_images: bool,
     base_url: &str,
@@ -1480,7 +1540,7 @@ fn download_stamp_images(
                                             crate::db_utils::persist_image_dimensions_from_file(
                                                 conn,
                                                 "United States",
-                                                "1955",
+                                                series_title,
                                                 &scott_number,
                                                 &filepath.to_string_lossy(),
                                             )
@@ -1566,7 +1626,9 @@ pub fn sync_us1847_to_stamps(
         } else {
             format!("images/{}.jpg", scott_number)
         };
-        let year = 1955; // For now, hardcode, but could parse from issue_date
+        let year = extract_year_from_text(&issue_date)
+            .or_else(|| extract_year_from_text(series_title))
+            .unwrap_or(0);
         let month = ""; // Could parse
         let day = "";
         let sg_number = scott_number.clone();
@@ -1629,3 +1691,7 @@ pub fn sync_us1847_to_stamps(
 
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "collector_tests.rs"]
+mod tests;
