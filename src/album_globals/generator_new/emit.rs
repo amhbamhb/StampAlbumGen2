@@ -8,12 +8,12 @@ fn escape_ae_text(v: &str) -> String {
 }
 
 fn heading_max_chars_per_line(emit_width: f64, sh_size: i32) -> usize {
-    // Rough width model for HN heading text. Keep bounded so extremely
-    // narrow or wide stamps still wrap in a stable way.
+    // Fallback character-count model when font metrics are unavailable.
+    // Standard Helvetica averages ~0.185 mm/char per point (~1.11 mm at 6 pt).
     let font_size = (sh_size.max(1)) as f64;
-    let mm_per_char = (font_size * 0.42).max(1.8);
-    let estimated = (emit_width / mm_per_char).floor() as usize;
-    estimated.clamp(16, 72)
+    let mm_per_char = (font_size * 0.185).max(0.9);
+    let estimated = (emit_width.max(12.0) / mm_per_char).floor() as usize;
+    estimated.clamp(16, 120)
 }
 
 fn wrap_segment_words(segment: &str, max_chars: usize) -> Vec<String> {
@@ -27,7 +27,7 @@ fn wrap_segment_words(segment: &str, max_chars: usize) -> Vec<String> {
     for word in clean.split_whitespace() {
         if current.is_empty() {
             current.push_str(word);
-        } else if current.len() + 1 + word.len() <= max_chars {
+        } else if current.chars().count() + 1 + word.chars().count() <= max_chars {
             current.push(' ');
             current.push_str(word);
         } else {
@@ -41,25 +41,67 @@ fn wrap_segment_words(segment: &str, max_chars: usize) -> Vec<String> {
     lines
 }
 
-#[allow(dead_code)]
-fn wrap_preserving_breaks(text: &str, max_chars: usize) -> Vec<String> {
-    let normalized = text.replace("\\n", "\n");
-    let mut out: Vec<String> = Vec::new();
-    for seg in normalized.split('\n') {
-        let wrapped = wrap_segment_words(seg, max_chars);
-        if wrapped.is_empty() {
-            continue;
-        }
-        out.extend(wrapped);
+fn wrap_segment_measured(
+    segment: &str,
+    font: &str,
+    size_pt: f64,
+    max_width_mm: f64,
+    fallback_max_chars: usize,
+) -> Vec<String> {
+    let clean = segment.trim();
+    if clean.is_empty() {
+        return Vec::new();
     }
-    out
+
+    let Ok(probe) = crate::native_pdf::text::MeasuredText::new(font, size_pt.max(1.0), " ") else {
+        return wrap_segment_words(clean, fallback_max_chars);
+    };
+    let target_w = max_width_mm.max(1.0);
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in clean.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_string()
+        } else {
+            format!("{current} {word}")
+        };
+        let fits = probe
+            .with_text(&candidate)
+            .ok()
+            .and_then(|m| m.lines.first().map(|l| l.width_mm <= target_w))
+            .unwrap_or_else(|| candidate.chars().count() <= fallback_max_chars);
+        if current.is_empty() || fits {
+            current = candidate;
+        } else {
+            lines.push(current);
+            current = word.to_string();
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
 }
 
-fn wrap_preserving_breaks_keep_empty(text: &str, max_chars: usize) -> Vec<String> {
+fn split_explicit_breaks_keep_empty(text: &str) -> Vec<String> {
+    let normalized = text.replace("\\n", "\n");
+    normalized
+        .split('\n')
+        .map(|seg| seg.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+fn wrap_preserving_breaks_keep_empty_measured(
+    text: &str,
+    font: &str,
+    size_pt: f64,
+    max_width_mm: f64,
+    fallback_max_chars: usize,
+) -> Vec<String> {
     let normalized = text.replace("\\n", "\n");
     let mut out: Vec<String> = Vec::new();
     for seg in normalized.split('\n') {
-        let wrapped = wrap_segment_words(seg, max_chars);
+        let wrapped = wrap_segment_measured(seg, font, size_pt, max_width_mm, fallback_max_chars);
         if wrapped.is_empty() {
             // Preserve explicit user-entered blank lines (e.g. trailing "\n\n")
             // so STAMP_HEADING can intentionally add vertical spacing.
@@ -88,16 +130,20 @@ pub struct EmitContext<'a> {
     pub include_perforation: bool,
 }
 
-fn build_stamp_heading_lines(
+#[allow(clippy::too_many_arguments)]
+fn build_stamp_heading_lines_for_font(
     sh_label: &str,
     sgnum: &str,
     stamp_name: Option<&str>,
     perforation: Option<&str>,
     include_perforation: bool,
     emit_width: f64,
+    sh_font: &str,
     sh_size: i32,
+    defer_wrapping: bool,
 ) -> Vec<String> {
     let max_chars = heading_max_chars_per_line(emit_width, sh_size);
+    let size_pt = (sh_size.max(1)) as f64;
     let mut lines: Vec<String> = Vec::new();
     if !sh_label.trim().is_empty() {
         lines.push(format!("{} : {}", sh_label.trim(), sgnum.trim()));
@@ -106,22 +152,65 @@ fn build_stamp_heading_lines(
     if let Some(name) = stamp_name
         && !name.trim().is_empty()
     {
-        lines.extend(wrap_preserving_breaks_keep_empty(name, max_chars));
+        if defer_wrapping {
+            lines.extend(split_explicit_breaks_keep_empty(name));
+        } else {
+            lines.extend(wrap_preserving_breaks_keep_empty_measured(
+                name, sh_font, size_pt, emit_width, max_chars,
+            ));
+        }
     }
 
     if include_perforation
         && let Some(perf) = perforation
         && !perf.trim().is_empty()
     {
-        lines.extend(wrap_preserving_breaks_keep_empty(
-            &format!("Perforation: {}", perf),
-            max_chars,
-        ));
+        let perf_line = format!("Perforation: {}", perf);
+        if defer_wrapping {
+            lines.extend(split_explicit_breaks_keep_empty(&perf_line));
+        } else {
+            lines.extend(wrap_preserving_breaks_keep_empty_measured(
+                &perf_line, sh_font, size_pt, emit_width, max_chars,
+            ));
+        }
     }
 
     lines
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn format_stamp_heading_with_policy(
+    sh_label: &str,
+    sgnum: &str,
+    stamp_name: Option<&str>,
+    perforation: Option<&str>,
+    include_perforation: bool,
+    emit_width: f64,
+    sh_font: &str,
+    sh_size: i32,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> Option<String> {
+    // When native_pdf.stamp_text is active, emit clean logical lines without
+    // pre-wrapping so Native PDF wraps using real AFM metrics against the
+    // configured StampTextPolicy width (wrap_to_frame or expand_footprint).
+    let lines = build_stamp_heading_lines_for_font(
+        sh_label,
+        sgnum,
+        stamp_name,
+        perforation,
+        include_perforation,
+        emit_width,
+        sh_font,
+        sh_size,
+        stamp_text_policy.is_some(),
+    );
+    if lines.is_empty() {
+        return None;
+    }
+    Some(lines.join(" \\n ").replace('"', "'"))
+}
+
+#[allow(dead_code)]
 pub(crate) fn format_stamp_heading(
     sh_label: &str,
     sgnum: &str,
@@ -131,21 +220,109 @@ pub(crate) fn format_stamp_heading(
     emit_width: f64,
     sh_size: i32,
 ) -> Option<String> {
-    let lines = build_stamp_heading_lines(
+    format_stamp_heading_with_policy(
         sh_label,
         sgnum,
         stamp_name,
         perforation,
         include_perforation,
         emit_width,
+        "HN",
         sh_size,
-    );
-    if lines.is_empty() {
-        return None;
-    }
-    Some(lines.join(" \\n ").replace('"', "'"))
+        None,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn estimate_stamp_heading_line_count_with_policy_capped(
+    sh_label: &str,
+    sgnum: &str,
+    stamp_name: Option<&str>,
+    perforation: Option<&str>,
+    include_perforation: bool,
+    emit_width: f64,
+    sh_font: &str,
+    sh_size: i32,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+    max_wrap_width_mm: Option<f64>,
+) -> usize {
+    if let Some(policy) = stamp_text_policy {
+        let Some(heading) = format_stamp_heading_with_policy(
+            sh_label,
+            sgnum,
+            stamp_name,
+            perforation,
+            include_perforation,
+            emit_width,
+            sh_font,
+            sh_size,
+            Some(policy),
+        ) else {
+            return 0;
+        };
+        let clean = heading.replace(" \\n ", "\n").replace("\\n", "\n");
+        let size_pt = (sh_size.max(1)) as f64;
+        let wrap_w = match max_wrap_width_mm {
+            Some(cap) => policy.wrap_width_mm_clamped(emit_width, cap).ok(),
+            None => policy.wrap_width_mm(emit_width).ok(),
+        };
+        if let Some(wrap_w) = wrap_w
+            && let Ok(measured) =
+                crate::native_pdf::text::MeasuredText::new(sh_font, size_pt, &clean)
+        {
+            return measured
+                .wrapped_to_width(wrap_w)
+                .map(|w| w.lines.len())
+                .unwrap_or(measured.lines.len());
+        }
+        return clean.lines().count();
+    }
+
+    let capped_emit_width = match max_wrap_width_mm {
+        Some(cap) if cap.is_finite() && cap > 0.0 => emit_width.min(cap),
+        _ => emit_width,
+    };
+    build_stamp_heading_lines_for_font(
+        sh_label,
+        sgnum,
+        stamp_name,
+        perforation,
+        include_perforation,
+        capped_emit_width,
+        sh_font,
+        sh_size,
+        false,
+    )
+    .len()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn estimate_stamp_heading_line_count_with_policy(
+    sh_label: &str,
+    sgnum: &str,
+    stamp_name: Option<&str>,
+    perforation: Option<&str>,
+    include_perforation: bool,
+    emit_width: f64,
+    sh_font: &str,
+    sh_size: i32,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> usize {
+    estimate_stamp_heading_line_count_with_policy_capped(
+        sh_label,
+        sgnum,
+        stamp_name,
+        perforation,
+        include_perforation,
+        emit_width,
+        sh_font,
+        sh_size,
+        stamp_text_policy,
+        None,
+    )
+}
+
+#[allow(dead_code)]
 pub fn estimate_stamp_heading_line_count(
     sh_label: &str,
     sgnum: &str,
@@ -155,16 +332,17 @@ pub fn estimate_stamp_heading_line_count(
     emit_width: f64,
     sh_size: i32,
 ) -> usize {
-    build_stamp_heading_lines(
+    estimate_stamp_heading_line_count_with_policy(
         sh_label,
         sgnum,
         stamp_name,
         perforation,
         include_perforation,
         emit_width,
+        "HN",
         sh_size,
+        None,
     )
-    .len()
 }
 
 /// Emit a stamp line and its heading into the AlbumEasy output.
@@ -300,6 +478,17 @@ pub fn emit_stamp<W: Write>(
     has_image: bool,
     ctx: &EmitContext,
 ) -> std::io::Result<()> {
+    emit_stamp_with_policy(out, has_image, ctx, None)
+}
+
+/// Emit a stamp block while optionally deferring heading word-wrapping to
+/// Native PDF when `[native_pdf.stamp_text]` is enabled.
+pub fn emit_stamp_with_policy<W: Write>(
+    out: &mut W,
+    has_image: bool,
+    ctx: &EmitContext,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> std::io::Result<()> {
     if has_image {
         let image_path = escape_ae_text(ctx.image_path);
         let left = escape_ae_text(ctx.left);
@@ -310,23 +499,6 @@ pub fn emit_stamp<W: Write>(
             ctx.emit_width, ctx.emit_height, image_path, left, centre, right
         );
         writeln!(out, "{}", line.replace("\r", "").replace("\n", "\\n"))?;
-        // Emit STAMP_HEADING whenever at least one heading line (catalog #,
-        // stamp name, or perforation) is enabled and non-empty.
-        if let Some(heading) = format_stamp_heading(
-            ctx.sh_label,
-            ctx.sgnum,
-            ctx.stamp_name,
-            ctx.perforation,
-            ctx.include_perforation,
-            ctx.emit_width,
-            ctx.sh_size,
-        ) {
-            writeln!(
-                out,
-                "STAMP_HEADING_VA({} {} \"{}\")",
-                ctx.sh_font, ctx.sh_size, heading
-            )?;
-        }
     } else {
         let left = escape_ae_text(ctx.left);
         let centre = escape_ae_text(ctx.centre);
@@ -336,22 +508,26 @@ pub fn emit_stamp<W: Write>(
             ctx.emit_width, ctx.emit_height, left, centre, right
         );
         writeln!(out, "{}", line.replace("\r", "").replace("\n", "\\n"))?;
-        // Emit STAMP_HEADING whenever at least one heading line is enabled
-        if let Some(heading) = format_stamp_heading(
-            ctx.sh_label,
-            ctx.sgnum,
-            ctx.stamp_name,
-            ctx.perforation,
-            ctx.include_perforation,
-            ctx.emit_width,
-            ctx.sh_size,
-        ) {
-            writeln!(
-                out,
-                "STAMP_HEADING_VA({} {} \"{}\")",
-                ctx.sh_font, ctx.sh_size, heading
-            )?;
-        }
+    }
+
+    // Emit STAMP_HEADING whenever at least one heading line (catalog #,
+    // stamp name, or perforation) is enabled and non-empty.
+    if let Some(heading) = format_stamp_heading_with_policy(
+        ctx.sh_label,
+        ctx.sgnum,
+        ctx.stamp_name,
+        ctx.perforation,
+        ctx.include_perforation,
+        ctx.emit_width,
+        ctx.sh_font,
+        ctx.sh_size,
+        stamp_text_policy,
+    ) {
+        writeln!(
+            out,
+            "STAMP_HEADING_VA({} {} \"{}\")",
+            ctx.sh_font, ctx.sh_size, heading
+        )?;
     }
     Ok(())
 }

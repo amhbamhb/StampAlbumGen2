@@ -324,11 +324,161 @@ fn resolve_vis(
     crate::native_pdf::stamp_style::resolve_field_visibility(overrides, key, config_default)
 }
 
+fn usable_page_content_width_mm(config: &crate::config::Config) -> f64 {
+    let page_width = config.album_page_width_mm.unwrap_or(215.9) as f64;
+    let left_margin = config.page_left_margin_mm.unwrap_or(10.0) as f64;
+    let right_margin = config.page_right_margin_mm.unwrap_or(10.0) as f64;
+    let border_outer = config.page_border_outer.unwrap_or(0.5) as f64;
+    let border_inner1 = config.page_border_inner1.unwrap_or(0.1) as f64;
+    let border_inner2 = config.page_border_inner2.unwrap_or(0.0) as f64;
+    let border_spacing = config.page_border_spacing.unwrap_or(3.0) as f64;
+    let border_occupancy = border_outer
+        + if border_inner1 > 0.0 {
+            border_inner1 + border_spacing
+        } else {
+            0.0
+        }
+        + if border_inner2 > 0.0 {
+            border_inner2 + border_spacing
+        } else {
+            0.0
+        };
+    let pages_spacing_h = config.album_pages_spacing_h.unwrap_or(0.0) as f64;
+    (page_width - left_margin - right_margin - 2.0 * border_occupancy - 2.0 * pages_spacing_h)
+        .max(40.0)
+}
+
+fn effective_policy_wrap_width_mm(
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+    emit_width: f64,
+    config: &crate::config::Config,
+) -> Option<f64> {
+    let max_page_w = usable_page_content_width_mm(config);
+    stamp_text_policy.and_then(|policy| policy.wrap_width_mm_clamped(emit_width, max_page_w).ok())
+}
+
+fn load_effective_stamp_text_policy(
+    config: &crate::config::Config,
+    album_dir: Option<&Path>,
+) -> Option<crate::native_pdf::stamp_text::StampTextPolicy> {
+    if !config.uses_native_pdf() {
+        return None;
+    }
+    let loaded = match album_dir {
+        Some(dir) => crate::config::with_album_config_override(dir, || {
+            crate::config::load_effective_native_pdf_config("config.toml")
+        }),
+        None => crate::config::load_effective_native_pdf_config("config.toml"),
+    };
+    loaded.ok().and_then(|ncfg| ncfg.config.stamp_text)
+}
+
+fn measure_wrapped_text(
+    font: &str,
+    size_pt: f64,
+    albumeasy_text: &str,
+    wrap_width_mm: Option<f64>,
+) -> Option<crate::native_pdf::text::MeasuredText> {
+    let clean = albumeasy_text.replace(" \\n ", "\n").replace("\\n", "\n");
+    if clean.trim().is_empty() {
+        return None;
+    }
+    let measured =
+        crate::native_pdf::text::MeasuredText::new(font, size_pt.max(1.0), &clean).ok()?;
+    if let Some(wrap_w) = wrap_width_mm {
+        Some(measured.wrapped_to_width(wrap_w).unwrap_or(measured))
+    } else {
+        Some(measured)
+    }
+}
+
+fn format_preview_text_with_policy(
+    font: &str,
+    size_pt: f64,
+    albumeasy_text: &str,
+    wrap_width_mm: Option<f64>,
+) -> String {
+    if let Some(wrap_w) = wrap_width_mm
+        && let Some(measured) = measure_wrapped_text(font, size_pt, albumeasy_text, Some(wrap_w))
+    {
+        return measured
+            .lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    unescape_preview_newlines(albumeasy_text)
+}
+
+fn normalize_unwrapped_lines(raw: &str) -> String {
+    let normalized = raw.replace("\\n", "\n");
+    let lines: Vec<String> = normalized
+        .split('\n')
+        .map(|seg| seg.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    lines.join("\\n")
+}
+
+fn wrap_words_measured_to_mm(
+    raw: &str,
+    font: &str,
+    size_pt: f64,
+    max_width_mm: f64,
+    fallback_max_chars: usize,
+) -> String {
+    let normalized = raw.replace("\\n", "\n");
+    let probe = crate::native_pdf::text::MeasuredText::new(font, size_pt.max(1.0), " ").ok();
+    let target_w = max_width_mm.max(1.0);
+    let mut out_lines: Vec<String> = Vec::new();
+    for seg in normalized.split('\n') {
+        let trimmed = seg.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut current = String::new();
+        for word in trimmed.split_whitespace() {
+            let candidate = if current.is_empty() {
+                word.to_string()
+            } else {
+                format!("{current} {word}")
+            };
+            let fits = probe
+                .as_ref()
+                .and_then(|p| p.with_text(&candidate).ok())
+                .and_then(|m| m.lines.first().map(|l| l.width_mm <= target_w))
+                .unwrap_or_else(|| candidate.chars().count() <= fallback_max_chars);
+            if current.is_empty() || fits {
+                current = candidate;
+            } else {
+                out_lines.push(current);
+                current = word.to_string();
+            }
+        }
+        if !current.is_empty() {
+            out_lines.push(current);
+        }
+    }
+    out_lines.join("\\n")
+}
+
+#[allow(dead_code)]
 fn build_stamp_text(
     stamp: &Stamp,
     config: &crate::config::Config,
     emit_width: f64,
     emit_height: f64,
+) -> StampText {
+    build_stamp_text_with_policy(stamp, config, emit_width, emit_height, None)
+}
+
+fn build_stamp_text_with_policy(
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    emit_width: f64,
+    _emit_height: f64,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
 ) -> StampText {
     let vis = field_visibility_for_stamp(stamp);
     let include_denomination = resolve_vis(
@@ -383,27 +533,31 @@ fn build_stamp_text(
     if !include_denomination {
         raw_left.clear();
     }
+    let caption_font = config.row_start_es_font.as_deref().unwrap_or("HN");
+    let caption_size_pt = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
+    let defer_to_native_policy = stamp_text_policy.is_some();
+
+    let max_page_w = usable_page_content_width_mm(config);
     let col_w = config
         .stamp_caption_max_width_mm
         .map(|v| v as f64)
         .unwrap_or(45.0)
-        .max(emit_width);
-
-    // Compute a conservative max chars for the left column from column width
-    let approx_char_width_mm_left = 2.6_f64;
-    let padding_mm_left = 4.0_f64;
-    let avail_width_mm_left = if col_w > padding_mm_left {
-        col_w - padding_mm_left
+        .max(emit_width)
+        .min(max_page_w);
+    let padding_mm = 4.0_f64;
+    let avail_width_mm = if col_w > padding_mm {
+        col_w - padding_mm
     } else {
         col_w
     };
-    let mut chars_per_line_left =
-        (avail_width_mm_left / approx_char_width_mm_left / 2.0).floor() as usize; // left column is smaller portion
-    if chars_per_line_left < 8 {
-        chars_per_line_left = 8;
-    }
+    let approx_char_width_mm = (caption_size_pt * 0.185).max(0.9);
+    let fallback_chars_per_line =
+        ((avail_width_mm / approx_char_width_mm).floor() as usize).clamp(14, 120);
+    let left_max_width_mm = (avail_width_mm / 2.0).max(12.0);
+    let fallback_chars_left =
+        ((left_max_width_mm / approx_char_width_mm).floor() as usize).clamp(8, 60);
 
-    let wrap_left = |s: &str, max_chars: usize| -> String {
+    let wrap_left = |s: &str| -> String {
         if s.trim().is_empty() {
             return String::new();
         }
@@ -417,33 +571,25 @@ fn build_stamp_text(
             let second = format!("+{}", s[pos + 1..].trim());
             return format!("{}\\n{}", first, second);
         }
-        // Greedy word-wrap preserving words
-        let mut lines: Vec<String> = Vec::new();
-        let mut current = String::new();
-        for word in s.split_whitespace() {
-            if current.is_empty() {
-                current.push_str(word);
-            } else if current.len() + 1 + word.len() <= max_chars {
-                current.push(' ');
-                current.push_str(word);
-            } else {
-                lines.push(current);
-                current = word.to_string();
-            }
+        if defer_to_native_policy {
+            normalize_unwrapped_lines(s)
+        } else {
+            wrap_words_measured_to_mm(
+                s,
+                caption_font,
+                caption_size_pt,
+                left_max_width_mm,
+                fallback_chars_left,
+            )
         }
-        if !current.is_empty() {
-            lines.push(current);
-        }
-        lines.join("\\n")
     };
 
-    let left = wrap_left(&raw_left, chars_per_line_left);
-    // let sgnum = clean_text(stamp.attrs.get("sg_number").unwrap_or(&"".to_string()));
-    // Centre: color, description, and stamps_issued (counts are shown here when present)
-    // Wrap long descriptions to multiple lines based on stamp width so they
-    // don't overflow adjacent fields in the AlbumEasy output. We approximate
-    // average character width and greedily build lines that fit the
-    // estimated emit_width (mm).
+    let left = wrap_left(&raw_left);
+    // Centre: color, description, and stamps_issued (counts are shown here when present).
+    // When `[native_pdf.stamp_text]` is enabled, emit logical lines without heuristic
+    // pre-wrapping so Native PDF wraps using real AFM metrics against the configured
+    // `StampTextPolicy` width (wrap_to_frame or expand_footprint). Otherwise wrap with
+    // real AFM font metrics against `avail_width_mm` so captions use the true column width.
     let mut raw_stamps_issued = format_number_with_commas(&clean_text(
         stamp.attrs.get("stamps_issued").unwrap_or(&"".to_string()),
     ));
@@ -469,97 +615,66 @@ fn build_stamp_text(
         String::new()
     };
 
-    // Simple wrapping: estimate characters per line from column width.
-    // Use an approximate character width (mm). This is heuristic but
-    // prevents very long single-line descriptions from overwriting
-    // neighboring fields. Leave short descriptions unchanged.
-    let approx_char_width_mm = 2.2_f64; // base heuristic average char width
-    let padding_mm = 4.0_f64; // horizontal padding to avoid tight wrap
-    let avail_width_mm = if col_w > padding_mm {
-        col_w - padding_mm
-    } else {
-        col_w
-    };
-    // Wider-than-tall stamps can carry longer metadata lines safely,
-    // while tall/narrow stamps should keep shorter lines.
-    let aspect_ratio = if emit_height > 0.0 {
-        emit_width / emit_height
-    } else {
-        1.0
-    };
-    let width_bias = if aspect_ratio >= 1.20 {
-        1.35
-    } else if aspect_ratio >= 1.0 {
-        1.15
-    } else {
-        0.95
-    };
-    let mut chars_per_line =
-        ((avail_width_mm / approx_char_width_mm) * width_bias).floor() as usize;
-    if chars_per_line < 10 {
-        chars_per_line = 10;
-    } // minimum line length
-
-    // Description text can be sentence-like and reads poorly with
-    // very tight wrapping. Use a looser target and soft overflow
-    // so lines look closer to other metadata fields.
-    let wrap_description_words = |s: &str, max_chars: usize| -> String {
+    let wrap_description_words = |s: &str| -> String {
         if s.trim().is_empty() {
             return String::new();
         }
-        let target = max_chars.max(18);
-        let soft_limit = target + 8;
-        let mut lines: Vec<String> = Vec::new();
-        let mut current = String::new();
-        for word in s.split_whitespace() {
-            if current.is_empty() {
-                current.push_str(word);
-            } else if current.len() + 1 + word.len() <= soft_limit {
-                current.push(' ');
-                current.push_str(word);
-            } else {
-                lines.push(current);
-                current = word.to_string();
-            }
+        if defer_to_native_policy {
+            normalize_unwrapped_lines(s)
+        } else {
+            wrap_words_measured_to_mm(
+                s,
+                caption_font,
+                caption_size_pt,
+                avail_width_mm,
+                fallback_chars_per_line,
+            )
         }
-        if !current.is_empty() {
-            lines.push(current);
-        }
-        lines.join("\\n")
     };
+
+    let caption_probe =
+        crate::native_pdf::text::MeasuredText::new(caption_font, caption_size_pt, " ").ok();
 
     enum ColnectPart {
         Labeled(&'static str, String),
         Prose(String),
     }
 
-    // Wrap a labeled metadata field while keeping `Label: value` together.
+    // Format a labeled metadata field while keeping `Label: value` together.
     // Unlabeled prose descriptions (which may themselves contain colons such as
-    // `two plates: Plate 3`) are wrapped directly as prose so the first line
+    // `two plates: Plate 3`) are handled directly as prose so the first line
     // is never treated as a non-wrapping label prefix.
-    let wrap_colnect_part = |part: &ColnectPart, max_chars: usize| -> Option<String> {
+    let wrap_colnect_part = |part: &ColnectPart| -> Option<String> {
         match part {
             ColnectPart::Labeled(label, value_raw) => {
                 let value = value_raw.trim();
                 if value.is_empty() {
                     return None;
                 }
+                if defer_to_native_policy {
+                    let clean_val = normalize_unwrapped_lines(value);
+                    if clean_val.is_empty() {
+                        return None;
+                    }
+                    return Some(format!("{label}: {clean_val}"));
+                }
                 let value_words: Vec<&str> = value.split_whitespace().collect();
                 if value_words.is_empty() {
                     return None;
                 }
-
                 let mut lines: Vec<String> = Vec::new();
-                // Keep at least two value words on the label line when available
-                // so fields like `Designers: Otto Treumann` do not fragment.
-                let first_take = value_words.len().min(2);
-                let mut current = format!("{}: {}", label, value_words[..first_take].join(" "));
-                for word in value_words.iter().skip(first_take) {
-                    // Soft overflow tolerance reduces orphan single-word lines.
-                    let soft_limit = max_chars + 10;
-                    if current.len() + 1 + word.len() <= soft_limit {
-                        current.push(' ');
-                        current.push_str(word);
+                // Keep at least the first value word attached to the label so
+                // `Label:` is never orphaned on its own line.
+                let mut current = format!("{label}: {}", value_words[0]);
+                for word in value_words.iter().skip(1) {
+                    let candidate = format!("{current} {word}");
+                    let fits = caption_probe
+                        .as_ref()
+                        .and_then(|p| p.with_text(&candidate).ok())
+                        .and_then(|m| m.lines.first().map(|l| l.width_mm <= avail_width_mm))
+                        .unwrap_or_else(|| candidate.chars().count() <= fallback_chars_per_line);
+                    if fits {
+                        current = candidate;
                     } else {
                         lines.push(current);
                         current = (*word).to_string();
@@ -575,7 +690,7 @@ fn build_stamp_text(
                 if trimmed.is_empty() {
                     return None;
                 }
-                let wrapped = wrap_description_words(trimmed, max_chars);
+                let wrapped = wrap_description_words(trimmed);
                 if wrapped.is_empty() {
                     None
                 } else {
@@ -585,7 +700,7 @@ fn build_stamp_text(
         }
     };
 
-    let wrapped_desc = wrap_description_words(&raw_description, chars_per_line);
+    let wrapped_desc = wrap_description_words(&raw_description);
 
     // Get layout mode from config
     let detail_layout = config.stamp_detail_layout.as_deref().unwrap_or("inline");
@@ -831,7 +946,7 @@ fn build_stamp_text(
     let wrapped_colnect = {
         let mut wrapped_entries: Vec<String> = Vec::new();
         for (idx, entry) in colnect_parts.iter().enumerate() {
-            if let Some(mut wrapped) = wrap_colnect_part(entry, chars_per_line) {
+            if let Some(mut wrapped) = wrap_colnect_part(entry) {
                 if idx + 1 < colnect_parts.len() {
                     wrapped.push(';');
                 }
@@ -944,17 +1059,40 @@ fn build_stamp_text(
     }
 }
 
+#[allow(dead_code)]
 fn stamp_content_height(
     stamp: &Stamp,
     config: &crate::config::Config,
     emit_width: f64,
     emit_height: f64,
 ) -> f64 {
-    let text = build_stamp_text(stamp, config, emit_width, emit_height);
+    stamp_content_height_with_policy(stamp, config, emit_width, emit_height, None)
+}
+
+fn stamp_content_height_with_policy(
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    emit_width: f64,
+    emit_height: f64,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> f64 {
+    let text =
+        build_stamp_text_with_policy(stamp, config, emit_width, emit_height, stamp_text_policy);
+    let font = config.row_start_es_font.as_deref().unwrap_or("HN");
+    let font_size = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_width, config);
     let line_count = [&text.left, &text.centre, &text.right]
         .into_iter()
-        .filter(|text| !text.replace("\\n", "").trim().is_empty())
-        .map(|text| count_albumeasy_text_lines(text))
+        .filter(|field| !field.replace("\\n", "").trim().is_empty())
+        .map(|field| {
+            if let Some(w) = wrap_w
+                && let Some(measured) = measure_wrapped_text(font, font_size, field, Some(w))
+            {
+                measured.lines.len()
+            } else {
+                count_albumeasy_text_lines(field)
+            }
+        })
         .max()
         .unwrap_or(0);
     let vis = field_visibility_for_stamp(stamp);
@@ -988,9 +1126,10 @@ fn stamp_content_height(
         .or_else(|| stamp.attrs.get("sg_number"))
         .map(String::as_str)
         .unwrap_or("");
+    let sh_font = config.stamp_heading_font.as_deref().unwrap_or("HN");
     let heading_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
     let heading_lines =
-        crate::album_globals::generator_new::emit::estimate_stamp_heading_line_count(
+        crate::album_globals::generator_new::emit::estimate_stamp_heading_line_count_with_policy_capped(
             &label,
             number,
             heading_name,
@@ -1001,7 +1140,10 @@ fn stamp_content_height(
                 .map(String::as_str),
             show_perforation,
             emit_width,
+            sh_font,
             heading_size,
+            stamp_text_policy,
+            Some(usable_page_content_width_mm(config)),
         );
     let text_line_height = (config.text_line_height_mm.unwrap_or(2.6) as f64)
         .max(config.row_start_es_size.unwrap_or(6.0) as f64 * 25.4 / 72.0);
@@ -1013,25 +1155,35 @@ fn stamp_content_height(
         + heading_lines as f64 * heading_line_height
 }
 
+#[allow(dead_code)]
 fn stamp_content_width(
     stamp: &Stamp,
     config: &crate::config::Config,
     emit_width: f64,
     emit_height: f64,
 ) -> f64 {
-    let text = build_stamp_text(stamp, config, emit_width, emit_height);
-    let font = config
-        .row_start_es_font
-        .clone()
-        .unwrap_or_else(|| "HN".to_string());
-    let font_size = config.row_start_es_size.unwrap_or(6.0) as f64;
+    stamp_content_width_with_policy(stamp, config, emit_width, emit_height, None)
+}
+
+fn stamp_content_width_with_policy(
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    emit_width: f64,
+    emit_height: f64,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> f64 {
+    let text =
+        build_stamp_text_with_policy(stamp, config, emit_width, emit_height, stamp_text_policy);
+    let font = config.row_start_es_font.as_deref().unwrap_or("HN");
+    let font_size = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_width, config);
 
     let measure = |t: &str| -> f64 {
         let clean = t.replace("\\n", "\n");
         if clean.trim().is_empty() {
             return 0.0;
         }
-        if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&font, font_size, &clean) {
+        if let Some(m) = measure_wrapped_text(font, font_size, t, wrap_w) {
             m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max)
         } else {
             clean
@@ -1069,11 +1221,8 @@ fn stamp_content_width(
         .or_else(|| stamp.attrs.get("sg_number"))
         .map(String::as_str)
         .unwrap_or("");
-    let sh_font = config
-        .stamp_heading_font
-        .clone()
-        .unwrap_or_else(|| "HN".to_string());
-    let sh_size = config.stamp_heading_size.unwrap_or(6.0) as f64;
+    let sh_font = config.stamp_heading_font.as_deref().unwrap_or("HN");
+    let sh_size = config.stamp_heading_size.unwrap_or(6.0).max(1.0) as f64;
     let stamp_name = if resolve_vis(&vis, "stamp_name", true) {
         stamp.attrs.get("colnect_name").map(String::as_str)
     } else {
@@ -1085,39 +1234,21 @@ fn stamp_content_width(
         .or_else(|| stamp.attrs.get("perforation"))
         .map(String::as_str);
 
-    if let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
+    let heading_w = crate::album_globals::generator_new::emit::format_stamp_heading_with_policy(
         &label,
         number,
         stamp_name,
         heading_perforation,
         show_perforation,
         emit_width,
+        sh_font,
         sh_size as i32,
-    ) {
-        let clean_heading = heading.replace("\\n", "\n");
-        if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&sh_font, sh_size, &clean_heading)
-        {
-            let hw = m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max);
-            max_w = max_w.max(hw);
-        }
-    }
-
-    let mut heading_w = 0.0;
-    if let Some(heading) = crate::album_globals::generator_new::emit::format_stamp_heading(
-        &label,
-        number,
-        stamp_name,
-        heading_perforation,
-        show_perforation,
-        emit_width,
-        sh_size as i32,
-    ) {
-        let clean_heading = heading.replace("\\n", "\n");
-        if let Ok(m) = crate::native_pdf::text::MeasuredText::new(&sh_font, sh_size, &clean_heading)
-        {
-            heading_w = m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max);
-        }
-    }
+        stamp_text_policy,
+    )
+    .and_then(|heading| measure_wrapped_text(sh_font, sh_size, &heading, wrap_w))
+    .map(|m| m.lines.iter().map(|l| l.width_mm).fold(0.0, f64::max))
+    .unwrap_or(0.0);
+    max_w = max_w.max(heading_w);
 
     let centre_w = measure(&text.centre);
     let left_w = measure(&text.left);
@@ -1401,6 +1532,7 @@ where
     let passed_end_year = end_year;
     // Load config values from config.toml
     let config = load_effective_config("config.toml");
+    let stamp_text_policy = load_effective_stamp_text_policy(&config, None);
     // Check if this is a US1847 sourced album
     let is_us1847 = conn
         .query_row(
@@ -2122,14 +2254,26 @@ where
                         let delta = style_box_delta(s);
                         let emit_w = est_w + extra_width_mm + stamp_box_adjust + delta;
                         let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
-                        let content_w = stamp_content_width(s, cfg, emit_w, emit_h);
+                        let content_w = stamp_content_width_with_policy(
+                            s,
+                            cfg,
+                            emit_w,
+                            emit_h,
+                            stamp_text_policy.as_ref(),
+                        );
                         content_w.max(emit_w) + margin
                     })
                     .sum();
                 let delta = style_box_delta(stamp);
                 let emit_w = est_width_mm + extra_width_mm + stamp_box_adjust + delta;
                 let emit_h = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
-                let content_w = stamp_content_width(stamp, cfg, emit_w, emit_h);
+                let content_w = stamp_content_width_with_policy(
+                    stamp,
+                    cfg,
+                    emit_w,
+                    emit_h,
+                    stamp_text_policy.as_ref(),
+                );
                 let new_stamp_footprint = content_w.max(emit_w);
                 let new_stamp_total = new_stamp_footprint + margin;
                 if cur_row.len() >= max_stamps_per_row
@@ -2152,7 +2296,13 @@ where
                     let delta = style_box_delta(s);
                     let emit_w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust + delta;
                     let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
-                    let cw = stamp_content_width(s, cfg, emit_w, emit_h);
+                    let cw = stamp_content_width_with_policy(
+                        s,
+                        cfg,
+                        emit_w,
+                        emit_h,
+                        stamp_text_policy.as_ref(),
+                    );
                     rw += cw.max(emit_w) + margin;
                 }
                 if rw - margin > usable_width {
@@ -2176,7 +2326,13 @@ where
                     let delta = style_box_delta(s);
                     let w = s.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust + delta;
                     let h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust + delta;
-                    max_rh = max_rh.max(stamp_content_height(s, cfg, w, h));
+                    max_rh = max_rh.max(stamp_content_height_with_policy(
+                        s,
+                        cfg,
+                        w,
+                        h,
+                        stamp_text_policy.as_ref(),
+                    ));
                 }
                 let gap = if idx > 0 { cfg.series_row_gap_mm.unwrap_or(0.0).max(0.0) as f64 } else { 0.0 };
                 total_h += max_rh + row_font_spacing + vertical_safety + gap + row_start_es_h;
@@ -2185,7 +2341,7 @@ where
         };
 
         let (mut stamp_rows, _) = partition_into_rows(&deduped_regular_stamps, &series_config);
-        if keep_together && stamp_rows.len() > 1 {
+        if keep_together && stamp_text_policy.is_none() && stamp_rows.len() > 1 {
             let initial_h = calc_series_total_h(&stamp_rows, &series_config);
             if initial_h > effective_usable {
                 let base_w = series_config.stamp_caption_max_width_mm.unwrap_or(45.0) as f64;
@@ -2331,7 +2487,7 @@ where
                 for stamp in stamps_in_row {
                     let width = stamp.est_width_mm.unwrap_or(reference_width_mm) + extra_width_mm + stamp_box_adjust;
                     let height = stamp.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust;
-                    max_row_height = max_row_height.max(stamp_content_height(stamp, &config, width, height));
+                    max_row_height = max_row_height.max(stamp_content_height_with_policy(stamp, &config, width, height, stamp_text_policy.as_ref()));
                 }
                 let vertical_safety = config
                     .packing_vertical_safety_mm
@@ -2411,7 +2567,7 @@ where
             for stamp in stamps_in_row {
                 let width = stamp.est_width_mm.unwrap_or(series_avg_w_mm.unwrap_or(reference_width_mm)) + extra_width_mm + stamp_box_adjust;
                 let height = stamp.est_height_mm.unwrap_or(series_avg_h_mm.unwrap_or(reference_height_mm)) + extra_height_mm + stamp_box_adjust;
-                max_row_height = max_row_height.max(stamp_content_height(stamp, &config, width, height));
+                max_row_height = max_row_height.max(stamp_content_height_with_policy(stamp, &config, width, height, stamp_text_policy.as_ref()));
             }
             let vertical_safety = config
                 .packing_vertical_safety_mm
@@ -2585,7 +2741,7 @@ where
                     let delta = style_box_delta(s);
                     let emit_w = est_w + extra_width_mm + stamp_box_adjust_row + delta;
                     let emit_h = s.est_height_mm.unwrap_or(reference_height_mm) + extra_height_mm + stamp_box_adjust_row + delta;
-                    let content_w = stamp_content_width(s, &config, emit_w, emit_h);
+                    let content_w = stamp_content_width_with_policy(s, &config, emit_w, emit_h, stamp_text_policy.as_ref());
                     row_w += content_w.max(emit_w) + margin;
                 }
                 // The computed row_w currently includes a trailing margin; subtract one margin
@@ -2671,7 +2827,7 @@ where
                 let emit_width = raw_emit_width;
                 let emit_height = raw_emit_height;
                 let StampText { left, centre, right, raw_left, raw_stamps_issued, wrapped_desc, raw_color } =
-                    build_stamp_text(stamp, &config, emit_width, emit_height);
+                    build_stamp_text_with_policy(stamp, &config, emit_width, emit_height, stamp_text_policy.as_ref());
 
                 // Right: mint_condition (or unused), used, stamps_issued
                 let mint_raw = stamp
@@ -2870,7 +3026,7 @@ where
                             );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
-                        let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
+                        let _ = crate::album_globals::generator_new::emit::emit_stamp_with_policy(&mut output, true, &ctx, stamp_text_policy.as_ref());
                     }
                 } else {
                     let _safe_series = clean_text(series)
@@ -3048,7 +3204,7 @@ where
                             );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
-                        let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, true, &ctx);
+                        let _ = crate::album_globals::generator_new::emit::emit_stamp_with_policy(&mut output, true, &ctx, stamp_text_policy.as_ref());
                     } else {
                         // Could not create a placeholder; fall back to the textual box
                         let sh_font = config
@@ -3089,7 +3245,7 @@ where
                             );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
-                        let _ = crate::album_globals::generator_new::emit::emit_stamp(&mut output, false, &ctx);
+                        let _ = crate::album_globals::generator_new::emit::emit_stamp_with_policy(&mut output, false, &ctx, stamp_text_policy.as_ref());
                         let _ = writeln!(output, "# PAGE_FIT_STATE step=\"stamp_emitted\" series=\"{}\" img=\"{}\" emit_h=\"{:.2}\" current=\"{:.2}\"",
                                 clean_text(series).replace('\n', " ").replace('"', "'"), image_path, emit_height, current_height + total_row_height);
                     }
@@ -3366,7 +3522,14 @@ pub fn preview_stamp_text_for_rowid(
         Some(dir) => crate::config::load_config_with_override("config.toml", dir),
         None => crate::config::load_effective_config("config.toml"),
     };
-    preview_stamp_text_for_rowid_with_config(conn, rowid, album_name, &config)
+    let stamp_text_policy = load_effective_stamp_text_policy(&config, album_dir);
+    preview_stamp_text_for_rowid_with_policy(
+        conn,
+        rowid,
+        album_name,
+        &config,
+        stamp_text_policy.as_ref(),
+    )
 }
 
 pub fn preview_stamp_text_for_rowid_with_config(
@@ -3374,6 +3537,16 @@ pub fn preview_stamp_text_for_rowid_with_config(
     rowid: i64,
     album_name: &str,
     config: &crate::config::Config,
+) -> Result<StampPreviewText, String> {
+    preview_stamp_text_for_rowid_with_policy(conn, rowid, album_name, config, None)
+}
+
+pub fn preview_stamp_text_for_rowid_with_policy(
+    conn: &Connection,
+    rowid: i64,
+    album_name: &str,
+    config: &crate::config::Config,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
 ) -> Result<StampPreviewText, String> {
     let (series, year, sg_number, image_path, db_catalog_code): (
         String,
@@ -3483,7 +3656,7 @@ pub fn preview_stamp_text_for_rowid_with_config(
     let emit_w = (rot_est_w + extra_width_mm + stamp_box_adjust_mm + style_delta).max(10.0);
     let emit_h = (rot_est_h + extra_height_mm + stamp_box_adjust_mm + style_delta).max(10.0);
 
-    let text = build_stamp_text(&stamp, config, emit_w, emit_h);
+    let text = build_stamp_text_with_policy(&stamp, config, emit_w, emit_h, stamp_text_policy);
 
     let sgnum = if let Some(catalog_number) = stamp.attrs.get("catalog_number") {
         clean_text(catalog_number)
@@ -3538,16 +3711,19 @@ pub fn preview_stamp_text_for_rowid_with_config(
         .get("colnect_perforation")
         .or_else(|| stamp.attrs.get("perforation"))
         .map(|s| s.as_str());
-    let heading = crate::album_globals::generator_new::emit::format_stamp_heading(
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_w, config);
+    let heading = crate::album_globals::generator_new::emit::format_stamp_heading_with_policy(
         &heading_label,
         &sgnum,
         stamp_name,
         heading_perforation,
         include_perforation,
         emit_w,
+        &sh_font,
         sh_size as i32,
+        stamp_text_policy,
     )
-    .map(|h| unescape_preview_newlines(&h))
+    .map(|h| format_preview_text_with_policy(&sh_font, sh_size, &h, wrap_w))
     .unwrap_or_default();
 
     let page_width = config.album_page_width_mm.unwrap_or(215.9) as f64;
@@ -3572,9 +3748,14 @@ pub fn preview_stamp_text_for_rowid_with_config(
 
     Ok(StampPreviewText {
         heading,
-        left: unescape_preview_newlines(&text.left),
-        centre: unescape_preview_newlines(&text.centre),
-        right: unescape_preview_newlines(&text.right),
+        left: format_preview_text_with_policy(&caption_font, caption_size_pt, &text.left, wrap_w),
+        centre: format_preview_text_with_policy(
+            &caption_font,
+            caption_size_pt,
+            &text.centre,
+            wrap_w,
+        ),
+        right: format_preview_text_with_policy(&caption_font, caption_size_pt, &text.right, wrap_w),
         est_width_mm,
         est_height_mm,
         base_box_width_mm,
@@ -3895,7 +4076,8 @@ pub fn preview_stamp_draft_for_edit(
         Some(dir) => crate::config::load_config_with_override("config.toml", dir),
         None => crate::config::load_effective_config("config.toml"),
     };
-    preview_stamp_draft_with_config(conn, album_name, &config, req)
+    let stamp_text_policy = load_effective_stamp_text_policy(&config, album_dir);
+    preview_stamp_draft_with_policy(conn, album_name, &config, req, stamp_text_policy.as_ref())
 }
 
 pub fn preview_stamp_draft_with_config(
@@ -3903,6 +4085,16 @@ pub fn preview_stamp_draft_with_config(
     album_name: &str,
     config: &crate::config::Config,
     req: &StampDraftPreviewRequest,
+) -> Result<StampLivePreviewResponse, String> {
+    preview_stamp_draft_with_policy(conn, album_name, config, req, None)
+}
+
+pub fn preview_stamp_draft_with_policy(
+    conn: &Connection,
+    album_name: &str,
+    config: &crate::config::Config,
+    req: &StampDraftPreviewRequest,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
 ) -> Result<StampLivePreviewResponse, String> {
     let default_code =
         crate::catalog::normalize_catalog_type(&config.effective_default_catalog_code());
@@ -4056,7 +4248,7 @@ pub fn preview_stamp_draft_with_config(
     let emit_w = (rot_est_w + extra_width_mm + stamp_box_adjust_mm + style_delta).max(10.0);
     let emit_h = (rot_est_h + extra_height_mm + stamp_box_adjust_mm + style_delta).max(10.0);
 
-    let text = build_stamp_text(&stamp, config, emit_w, emit_h);
+    let text = build_stamp_text_with_policy(&stamp, config, emit_w, emit_h, stamp_text_policy);
 
     // Substitute the draft into its resulting series so series-header preview uses
     // generation's exact first-stamp metadata and series-wide visibility merge rules.
@@ -4150,7 +4342,11 @@ pub fn preview_stamp_draft_with_config(
     } else {
         String::new()
     };
+    let sh_font = config.stamp_heading_font.as_deref().unwrap_or("HN");
     let sh_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
+    let caption_font = config.row_start_es_font.as_deref().unwrap_or("HN");
+    let caption_size_pt = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_w, config);
     let stamp_name = if resolve_vis(&norm_vis, "stamp_name", true) {
         stamp.attrs.get("colnect_name").map(String::as_str)
     } else {
@@ -4161,16 +4357,18 @@ pub fn preview_stamp_draft_with_config(
         .get("colnect_perforation")
         .or_else(|| stamp.attrs.get("perforation"))
         .map(String::as_str);
-    let heading = crate::album_globals::generator_new::emit::format_stamp_heading(
+    let heading = crate::album_globals::generator_new::emit::format_stamp_heading_with_policy(
         &heading_label,
         &sgnum,
         stamp_name,
         heading_perforation,
         include_perforation,
         emit_w,
+        sh_font,
         sh_size,
+        stamp_text_policy,
     )
-    .map(|h| unescape_preview_newlines(&h))
+    .map(|h| format_preview_text_with_policy(sh_font, (sh_size.max(1)) as f64, &h, wrap_w))
     .unwrap_or_default();
 
     let config_defaults = crate::native_pdf::stamp_style::config_field_visibility_defaults(config);
@@ -4187,9 +4385,14 @@ pub fn preview_stamp_draft_with_config(
     Ok(StampLivePreviewResponse {
         series_header_lines,
         heading,
-        left: unescape_preview_newlines(&text.left),
-        centre: unescape_preview_newlines(&text.centre),
-        right: unescape_preview_newlines(&text.right),
+        left: format_preview_text_with_policy(caption_font, caption_size_pt, &text.left, wrap_w),
+        centre: format_preview_text_with_policy(
+            caption_font,
+            caption_size_pt,
+            &text.centre,
+            wrap_w,
+        ),
+        right: format_preview_text_with_policy(caption_font, caption_size_pt, &text.right, wrap_w),
         config_defaults,
         effective_visibility,
         override_count,

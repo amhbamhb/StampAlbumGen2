@@ -1806,9 +1806,12 @@ struct Item {
     image: Option<PathBuf>,
     options: StampImageOptions,
     captions: Vec<Option<MeasuredText>>,
+    raw_captions: Vec<Option<MeasuredText>>,
+    policy_wrap_width_mm: Option<f64>,
     footer_alignment: FooterTextAlignment,
     footer_padding_mm: f64,
     heading: Option<StampHeading>,
+    raw_heading: Option<MeasuredText>,
     frame: bool,
     outer_style: BorderStyleState,
     background: Option<NamedColour>,
@@ -2726,8 +2729,59 @@ fn flush(
     flush_with_gap(row, page, top, spacing, gap, left, active_bounds)
 }
 
+fn clamp_row_policy_text_to_bounds(row: &mut Row, lefts: &[f64], active_bounds: Bounds) {
+    let available = (active_bounds.right - active_bounds.left).max(1.0);
+    for (item, &item_left) in row.items.iter_mut().zip(lefts.iter()) {
+        let Some(policy_w) = item.policy_wrap_width_mm else {
+            continue;
+        };
+        let item_right = item_left + item.width;
+        let frame_centre = (item_left + item_right) / 2.0;
+        let max_center_w = (2.0
+            * (frame_centre - active_bounds.left).min(active_bounds.right - frame_centre))
+        .clamp(1.0, available);
+
+        for (align, caption_slot) in item.captions.iter_mut().enumerate() {
+            let Some(caption) = caption_slot.as_ref() else {
+                continue;
+            };
+            let max_side_w = match align {
+                0 => (active_bounds.right - item_left).clamp(1.0, available),
+                2 => (item_right - active_bounds.left).clamp(1.0, available),
+                _ => max_center_w,
+            };
+            let target_w = policy_w.min(max_side_w).max(1.0);
+            let exceeds = caption
+                .lines
+                .iter()
+                .any(|line| line.width_mm > target_w + 0.05);
+            if exceeds
+                && let Some(raw) = item.raw_captions.get(align).and_then(|c| c.as_ref())
+                && let Ok(rewrapped) = raw.wrapped_to_width(target_w)
+            {
+                *caption_slot = Some(rewrapped);
+            }
+        }
+
+        if let Some(heading) = item.heading.as_mut() {
+            let target_heading_w = policy_w.min(max_center_w).max(1.0);
+            let exceeds = heading
+                .measured
+                .lines
+                .iter()
+                .any(|line| line.width_mm > target_heading_w + 0.05);
+            if exceeds
+                && let Some(raw_h) = item.raw_heading.as_ref()
+                && let Ok(rewrapped) = raw_h.wrapped_to_width(target_heading_w)
+            {
+                heading.measured = rewrapped;
+            }
+        }
+    }
+}
+
 fn flush_with_gap(
-    row: Row,
+    mut row: Row,
     page: &mut ImportedPdfPage,
     top: &mut f64,
     spacing: f64,
@@ -2735,6 +2789,16 @@ fn flush_with_gap(
     mut left: f64,
     active_bounds: Bounds,
 ) -> Result<()> {
+    let lefts = row
+        .items
+        .iter()
+        .map(|item| {
+            let position = left;
+            left += item.width + gap;
+            position
+        })
+        .collect::<Vec<_>>();
+    clamp_row_policy_text_to_bounds(&mut row, &lefts, active_bounds);
     let row_items = row
         .items
         .iter()
@@ -2755,15 +2819,6 @@ fn flush_with_gap(
                 top_overhang_mm: 0.0,
                 bottom_overhang_mm: 0.0,
             }
-        })
-        .collect::<Vec<_>>();
-    let lefts = row
-        .items
-        .iter()
-        .map(|item| {
-            let position = left;
-            left += item.width + gap;
-            position
         })
         .collect::<Vec<_>>();
     let layout = stamp_heading::layout_row(active_bounds, *top, &row_items, &lefts, row.vertical)
@@ -3898,9 +3953,12 @@ fn build_pages_with_config(
                         image: None,
                         options,
                         captions: vec![None, None, None],
+                        raw_captions: Vec::new(),
+                        policy_wrap_width_mm: None,
                         footer_alignment,
                         footer_padding_mm,
                         heading: None,
+                        raw_heading: None,
                         frame: false,
                         outer_style,
                         background: None,
@@ -3942,7 +4000,17 @@ fn build_pages_with_config(
                         && is_builtin_font_token(&c.args[3].value)
                         && c.args[4].value.parse::<f64>().is_ok_and(|v| v > 0.0)
                         && NamedColour::parse(&c.args[5].value).is_ok();
-                    let (inside_text, inside_text_colour, captions) = if legacy_us1847 {
+                    let active_content_w = pages.last().map(|page| {
+                        let bounds = active_bounds_for_page(page, column_mode);
+                        bounds.right - bounds.left
+                    });
+                    let (
+                        inside_text,
+                        inside_text_colour,
+                        captions,
+                        raw_captions,
+                        policy_wrap_width_mm,
+                    ) = if legacy_us1847 {
                         let box_font = &c.args[3].value;
                         let box_size = c.args[4]
                             .value
@@ -3956,7 +4024,13 @@ fn build_pages_with_config(
                             let wrap_w = (width - 2.0).max(2.0);
                             Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
                         };
-                        (measured, Some(box_colour), vec![None, None, None])
+                        (
+                            measured,
+                            Some(box_colour),
+                            vec![None, None, None],
+                            Vec::new(),
+                            None,
+                        )
                     } else {
                         let measured_inside = if inside_raw.trim().is_empty() {
                             None
@@ -3965,23 +4039,37 @@ fn build_pages_with_config(
                             let wrap_w = (width - 2.0).max(2.0);
                             Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
                         };
+                        let policy_w = match stamp_text_policy {
+                            Some(policy) => Some(policy.wrap_width_mm(width)?),
+                            None => None,
+                        };
+                        let clamped_wrap_w = match (stamp_text_policy, active_content_w) {
+                            (Some(policy), Some(max_w)) => {
+                                Some(policy.wrap_width_mm_clamped(width, max_w)?)
+                            }
+                            (Some(policy), None) => Some(policy.wrap_width_mm(width)?),
+                            (None, _) => None,
+                        };
                         let mut caps = Vec::new();
+                        let mut raw_caps = Vec::new();
                         for i in 3..6 {
                             let value = text(c, i)?;
-                            let measured = if value.trim().is_empty() {
-                                None
+                            if value.trim().is_empty() {
+                                caps.push(None);
+                                if stamp_text_policy.is_some() {
+                                    raw_caps.push(None);
+                                }
                             } else {
                                 let m = MeasuredText::new(&row.font, row.size, value)?;
-                                if let Some(policy) = stamp_text_policy {
-                                    let wrap_w = policy.wrap_width_mm(width)?;
-                                    Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
+                                if let Some(wrap_w) = clamped_wrap_w {
+                                    raw_caps.push(Some(m.clone()));
+                                    caps.push(Some(m.wrapped_to_width(wrap_w).unwrap_or(m)));
                                 } else {
-                                    Some(m)
+                                    caps.push(Some(m));
                                 }
-                            };
-                            caps.push(measured);
+                            }
                         }
-                        (measured_inside, None, caps)
+                        (measured_inside, None, caps, raw_caps, policy_w)
                     };
                     row.items.push(Item {
                         width,
@@ -3989,9 +4077,12 @@ fn build_pages_with_config(
                         image: None,
                         options,
                         captions,
+                        raw_captions,
+                        policy_wrap_width_mm,
                         footer_alignment,
                         footer_padding_mm,
                         heading: None,
+                        raw_heading: None,
                         frame: frame && !no_frame,
                         outer_style,
                         background: if no_frame { None } else { background },
@@ -4033,21 +4124,39 @@ fn build_pages_with_config(
                     if path.is_empty() {
                         return Err("Stamp image path must not be empty".into());
                     }
+                    let active_content_w = pages.last().map(|page| {
+                        let bounds = active_bounds_for_page(page, column_mode);
+                        bounds.right - bounds.left
+                    });
+                    let policy_wrap_width_mm = match stamp_text_policy {
+                        Some(policy) => Some(policy.wrap_width_mm(width)?),
+                        None => None,
+                    };
+                    let clamped_wrap_w = match (stamp_text_policy, active_content_w) {
+                        (Some(policy), Some(max_w)) => {
+                            Some(policy.wrap_width_mm_clamped(width, max_w)?)
+                        }
+                        (Some(policy), None) => Some(policy.wrap_width_mm(width)?),
+                        (None, _) => None,
+                    };
                     let mut captions = Vec::new();
+                    let mut raw_captions = Vec::new();
                     for i in 3..6 {
                         let value = text(c, i)?;
-                        let measured = if value.trim().is_empty() {
-                            None
+                        if value.trim().is_empty() {
+                            captions.push(None);
+                            if stamp_text_policy.is_some() {
+                                raw_captions.push(None);
+                            }
                         } else {
                             let m = MeasuredText::new(&row.font, row.size, value)?;
-                            if let Some(policy) = stamp_text_policy {
-                                let wrap_w = policy.wrap_width_mm(width)?;
-                                Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
+                            if let Some(wrap_w) = clamped_wrap_w {
+                                raw_captions.push(Some(m.clone()));
+                                captions.push(Some(m.wrapped_to_width(wrap_w).unwrap_or(m)));
                             } else {
-                                Some(m)
+                                captions.push(Some(m));
                             }
-                        };
-                        captions.push(measured);
+                        }
                     }
                     row.items.push(Item {
                         width,
@@ -4055,9 +4164,12 @@ fn build_pages_with_config(
                         image: Some(assets.join(path)),
                         options,
                         captions,
+                        raw_captions,
+                        policy_wrap_width_mm,
                         footer_alignment,
                         footer_padding_mm,
                         heading: None,
+                        raw_heading: None,
                         frame: frame && !overload.no_frame,
                         outer_style,
                         background: if overload.no_frame { None } else { background },
@@ -4327,9 +4439,17 @@ fn build_pages_with_config(
                     if c.args[0].quoted {
                         return Err("Heading font must be unquoted".into());
                     }
+                    let active_content_w = pages.last().map(|page| {
+                        let bounds = active_bounds_for_page(page, column_mode);
+                        bounds.right - bounds.left
+                    });
                     let mut measured = MeasuredText::new(&c.args[0].value, n(c, 1)?, text(c, 2)?)?;
                     if let Some(policy) = stamp_text_policy {
-                        let wrap_w = policy.wrap_width_mm(item.width)?;
+                        item.raw_heading = Some(measured.clone());
+                        let wrap_w = match active_content_w {
+                            Some(max_w) => policy.wrap_width_mm_clamped(item.width, max_w)?,
+                            None => policy.wrap_width_mm(item.width)?,
+                        };
                         measured = measured.wrapped_to_width(wrap_w).unwrap_or(measured);
                     }
                     // AlbumEasy's heading gap is one font-size unit to the last baseline.

@@ -71,7 +71,7 @@ fn colnect_height_uses_the_exact_emitted_text_for_every_layout() {
         let text = build_stamp_text(&stamp, &config, 24.0, 29.0);
         assert_eq!(text.left, "5R");
         assert_eq!(text.raw_stamps_issued, "42,323");
-        assert_eq!(count_albumeasy_text_lines(&text.centre), 16);
+        assert_eq!(count_albumeasy_text_lines(&text.centre), 15);
         assert!(
             text.centre
                 .contains("Printing type: Typography;\\nFormat: Stamp;")
@@ -79,7 +79,7 @@ fn colnect_height_uses_the_exact_emitted_text_for_every_layout() {
         assert!(text.centre.contains("Paper: Normal paper;"));
         let height = stamp_content_height(&stamp, &config, 24.0, 29.0);
         assert!(
-            height > 80.0 && height < 90.0,
+            height > 75.0 && height < 85.0,
             "measured row content: {height}"
         );
         // Spain's 253.7mm usable area accommodates both rich rows, including
@@ -685,4 +685,397 @@ series_page_text_centre_format = 'PAGE_TEXT_CENTRE (HB 9 "Series: {}" 1.0)'
         "emit_stamp must still emit heading for stamp_name and perforation when catalog label is suppressed: {}",
         emitted_str
     );
+}
+
+#[test]
+fn native_stamp_text_policy_defers_wrapping_and_measures_expanded_width() {
+    use crate::native_pdf::stamp_text::{ExpandedWidthLimit, StampTextPolicy, TextWidthPolicy};
+
+    let mut attrs = GenericAttrs::new();
+    for (k, v) in [
+        ("sg_number", "989R"),
+        ("catalog_code", "sw"),
+        ("stamps_issued", "16500000"),
+        ("color", "blue/black"),
+        ("mint_condition", "0.29"),
+        ("used", "0.29"),
+        ("colnect_name", "Quotation of Thorbecke, J.R. - Coil"),
+        ("colnect_catalog_codes", "Mi: NL 989R | NVP: NL 1009R"),
+        (
+            "colnect_page_url",
+            "https://colnect.com/stamps/stamp/496634",
+        ),
+        (
+            "colnect_description",
+            "Black number on the back. Note that the control number may not remain on used stamps after soaking.",
+        ),
+        ("colnect_printing", "Photogravure"),
+    ] {
+        attrs.set(k, v);
+    }
+    let stamp = Stamp {
+        attrs,
+        image_path: "images/989.jpg".to_string(),
+        image_width_px: None,
+        image_height_px: None,
+        est_width_mm: Some(36.0),
+        est_height_mm: Some(25.0),
+    };
+    let config: crate::config::Config = toml::from_str(
+        r#"
+row_start_es_font = "HN"
+row_start_es_size = 6.0
+stamp_heading_font = "HN"
+stamp_heading_size = 6.0
+stamp_caption_max_width_mm = 45.0
+include_denomination = false
+[colnect]
+include_details = true
+[colnect.fields]
+name = true
+catalog_codes = true
+colnect_link = true
+description = true
+printing_type = true
+"#,
+    )
+    .expect("thorbecke config");
+
+    let policy_100 = StampTextPolicy::new(
+        TextWidthPolicy::WrapToFrame,
+        ExpandedWidthLimit::new("percent", 100.0).expect("100%"),
+        0.0,
+        0.0,
+        3.0,
+    )
+    .expect("wrap policy");
+    let policy_140 = StampTextPolicy::new(
+        TextWidthPolicy::ExpandFootprint,
+        ExpandedWidthLimit::new("percent", 140.0).expect("140%"),
+        0.0,
+        0.0,
+        3.0,
+    )
+    .expect("expand policy");
+
+    // Emitted caption under StampTextPolicy keeps each logical field unbroken so Native PDF
+    // wraps using exact AFM metrics against policy.wrap_width_mm(emit_width).
+    let emitted = build_stamp_text_with_policy(&stamp, &config, 39.0, 28.0, Some(&policy_140));
+    assert!(
+        emitted
+            .centre
+            .contains("Name: Quotation of Thorbecke, J.R. - Coil;"),
+        "Name line must not be prematurely split under StampTextPolicy:\n{}",
+        emitted.centre
+    );
+    assert!(
+        emitted
+            .centre
+            .contains("Catalog: Mi: NL 989R | NVP: NL 1009R;"),
+        "Catalog line must not be prematurely split under StampTextPolicy:\n{}",
+        emitted.centre
+    );
+    assert!(
+        emitted.centre.contains(
+            "Black number on the back. Note that the control number may not remain on used stamps after soaking.;"
+        ),
+        "Prose description must stay unbroken for Native PDF wrapping:\n{}",
+        emitted.centre
+    );
+
+    // Height & width estimators must reflect the real wrapped dimensions of each policy.
+    let h_100 = stamp_content_height_with_policy(&stamp, &config, 39.0, 28.0, Some(&policy_100));
+    let h_140 = stamp_content_height_with_policy(&stamp, &config, 39.0, 28.0, Some(&policy_140));
+    assert!(
+        h_140 < h_100,
+        "140% expanded text height ({h_140:.2}) should be shorter than 100% wrap_to_frame ({h_100:.2})"
+    );
+
+    let w_100 = stamp_content_width_with_policy(&stamp, &config, 39.0, 28.0, Some(&policy_100));
+    let w_140 = stamp_content_width_with_policy(&stamp, &config, 39.0, 28.0, Some(&policy_140));
+    assert!(
+        w_140 > w_100,
+        "140% expanded footprint width ({w_140:.2}) should exceed 100% wrap_to_frame ({w_100:.2})"
+    );
+    assert!(
+        w_140 <= 39.0 * 1.40 + 0.5,
+        "140% expanded footprint width ({w_140:.2}) should stay within 140% cap"
+    );
+
+    // Preview with StampTextPolicy must mirror the exact Native PDF wrapped output.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("thorbecke_preview.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    conn.execute(
+        "INSERT INTO colnect_stamps (
+            colnect_id, sg_number, name, catalog_codes, colnect_link, description,
+            printing, width, height, is_deleted, is_processed
+        ) VALUES (
+            '496634', '989R', 'Quotation of Thorbecke, J.R. - Coil',
+            'Mi: NL 989R | NVP: NL 1009R', 'https://colnect.com/stamps/stamp/496634',
+            'Black number on the back. Note that the control number may not remain on used stamps after soaking.',
+            'Photogravure', '36', '25', 0, 0
+        )",
+        [],
+    )
+    .expect("insert colnect thorbecke");
+    conn.execute(
+        "INSERT INTO stamps (
+            year, series, sg_number, type, color, stamps_issued, mint_condition, used,
+            image_path, catalog_code, colnect_id, colnect_name, colnect_catalog_codes,
+            colnect_printing, colnect_width, colnect_height
+        ) VALUES (
+            1972, 'Thorbecke', '989R', 'Stamp', 'blue/black', '16500000', '0.29', '0.29',
+            'images/989.jpg', 'sw', '496634', 'Quotation of Thorbecke, J.R. - Coil',
+            'Mi: NL 989R | NVP: NL 1009R',
+            'Photogravure', '36', '25'
+        )",
+        [],
+    )
+    .expect("insert thorbecke");
+    let rowid = conn.last_insert_rowid();
+    let preview = preview_stamp_text_for_rowid_with_policy(
+        &conn,
+        rowid,
+        "Netherlands",
+        &config,
+        Some(&policy_140),
+    )
+    .expect("preview with policy");
+    assert!(
+        preview
+            .heading
+            .lines()
+            .any(|l| l == "Quotation of Thorbecke, J.R. - Coil"),
+        "heading should stay on a single line at 140%, got:\n{}",
+        preview.heading
+    );
+    assert!(
+        preview
+            .centre
+            .lines()
+            .any(|l| l == "Name: Quotation of Thorbecke, J.R. - Coil;"),
+        "Name line should stay on a single line at 140%, got:\n{}",
+        preview.centre
+    );
+    let desc_lines: Vec<&str> = preview
+        .centre
+        .lines()
+        .filter(|l| {
+            l.contains("Black number") || l.contains("control number") || l.contains("soaking")
+        })
+        .collect();
+    assert_eq!(
+        desc_lines.len(),
+        2,
+        "prose description should wrap across 2 full-width lines at 140%, got: {desc_lines:?}"
+    );
+}
+
+#[test]
+fn legacy_caption_wrapping_uses_font_metrics_for_6pt_text() {
+    let mut attrs = GenericAttrs::new();
+    for (k, v) in [
+        ("sg_number", "989R"),
+        ("colnect_name", "Quotation of Thorbecke, J.R. - Coil"),
+        ("colnect_catalog_codes", "Mi: NL 989R | NVP: NL 1009R"),
+        (
+            "colnect_description",
+            "Black number on the back. Note that the control number may not remain on used stamps after soaking.",
+        ),
+    ] {
+        attrs.set(k, v);
+    }
+    let stamp = Stamp {
+        attrs,
+        image_path: String::new(),
+        image_width_px: None,
+        image_height_px: None,
+        est_width_mm: Some(36.0),
+        est_height_mm: Some(25.0),
+    };
+    let mut config: crate::config::Config = toml::from_str(
+        r#"
+row_start_es_font = "HN"
+row_start_es_size = 6.0
+stamp_caption_max_width_mm = 45.0
+[colnect]
+include_details = true
+[colnect.fields]
+name = true
+catalog_codes = true
+description = true
+"#,
+    )
+    .expect("legacy config");
+
+    let text_45 = build_stamp_text(&stamp, &config, 39.0, 28.0);
+    assert!(
+        text_45
+            .centre
+            .contains("Catalog: Mi: NL 989R | NVP: NL 1009R;"),
+        "Catalog should fit on one line within 45mm column at 6pt HN, got:\n{}",
+        text_45.centre
+    );
+    let desc_lines_45: Vec<&str> = text_45
+        .centre
+        .split("\\n")
+        .filter(|l| {
+            l.contains("Black number") || l.contains("control number") || l.contains("soaking")
+        })
+        .collect();
+    assert_eq!(
+        desc_lines_45.len(),
+        3,
+        "prose description at 6pt HN inside 45mm column should use 3 lines (not 4), got: {desc_lines_45:?}"
+    );
+    let lines_45 = count_albumeasy_text_lines(&text_45.centre);
+
+    // Widening stamp_caption_max_width_mm to 60mm keeps Name on 1 line and wraps into fewer lines.
+    config.stamp_caption_max_width_mm = Some(60.0);
+    let text_60 = build_stamp_text(&stamp, &config, 39.0, 28.0);
+    assert!(
+        text_60
+            .centre
+            .contains("Name: Quotation of Thorbecke, J.R. - Coil;"),
+        "Name should fit on one line within 60mm column at 6pt HN, got:\n{}",
+        text_60.centre
+    );
+    let lines_60 = count_albumeasy_text_lines(&text_60.centre);
+    assert!(
+        lines_60 < lines_45,
+        "widening stamp_caption_max_width_mm from 45mm ({lines_45} lines) to 60mm ({lines_60} lines) should reduce wrapped lines"
+    );
+}
+
+#[test]
+fn wide_booklet_policy_wrap_clamps_to_usable_page_content_width() {
+    use crate::native_pdf::stamp_text::{ExpandedWidthLimit, StampTextPolicy, TextWidthPolicy};
+
+    let mut attrs = GenericAttrs::new();
+    for (k, v) in [
+        ("sg_number", "MH11yb"),
+        ("catalog_code", "mi"),
+        (
+            "colnect_name",
+            "Queen Juliana, Type 'En Profile' and Numerals",
+        ),
+        ("colnect_catalog_codes", "Mi:NL MH11yb, NVP:NL PB11bf"),
+        (
+            "colnect_description",
+            "Text: : 30c brief tot en met 20 g - 25c briefkaart - 20c drukwerk tot en met 20 g - op het postkantoor ligt voor u een volledige tarievenlijst.' Watermark is horizontal over the entire booklet. So individual 30c Queen Juliana from this booklet has vertical watermark.",
+        ),
+    ] {
+        attrs.set(k, v);
+    }
+    let stamp = Stamp {
+        attrs,
+        image_path: "images/mh11yb.jpg".to_string(),
+        image_width_px: None,
+        image_height_px: None,
+        est_width_mm: Some(157.0),
+        est_height_mm: Some(44.0),
+    };
+
+    let config: crate::config::Config = toml::from_str(
+        r#"
+album_page_width_mm = 215.9
+page_left_margin_mm = 10.0
+page_right_margin_mm = 10.0
+page_border_outer = 0.1
+page_border_inner1 = 0.5
+page_border_inner2 = 0.1
+page_border_spacing = 1.0
+album_pages_spacing_h = 3.0
+row_start_es_font = "HN"
+row_start_es_size = 6.0
+stamp_heading_font = "HN"
+stamp_heading_size = 6.0
+include_denomination = false
+[colnect]
+include_details = true
+[colnect.fields]
+name = true
+catalog_codes = true
+description = true
+"#,
+    )
+    .expect("booklet config");
+
+    let usable_w = usable_page_content_width_mm(&config);
+    assert!(
+        (usable_w - 184.5).abs() < 0.05,
+        "expected usable page content width 184.50mm, got {usable_w:.2}mm"
+    );
+
+    let policy_140 = StampTextPolicy::new(
+        TextWidthPolicy::ExpandFootprint,
+        ExpandedWidthLimit::new("percent", 140.0).expect("140%"),
+        0.0,
+        0.0,
+        3.0,
+    )
+    .expect("expand policy");
+
+    // Unclamped 160 * 1.40 = 224.0mm > US Letter width; clamped estimator must stay <= 184.5mm.
+    let measured_w =
+        stamp_content_width_with_policy(&stamp, &config, 160.0, 47.0, Some(&policy_140));
+    assert!(
+        measured_w <= usable_w + 0.05,
+        "stamp_content_width_with_policy ({measured_w:.2}mm) must not exceed usable page width ({usable_w:.2}mm)"
+    );
+
+    // Verify Review UI preview wraps the booklet description to stay inside usable_w.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("booklet_preview.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    conn.execute(
+        "INSERT INTO colnect_stamps (
+            colnect_id, sg_number, name, catalog_codes, description, width, height, is_deleted, is_processed
+        ) VALUES (
+            '276135', 'MH11yb', ?1, ?2, ?3, '157', '44', 0, 0
+        )",
+        rusqlite::params![
+            "Queen Juliana, Type 'En Profile' and Numerals",
+            "Mi:NL MH11yb, NVP:NL PB11bf",
+            "Text: : 30c brief tot en met 20 g - 25c briefkaart - 20c drukwerk tot en met 20 g - op het postkantoor ligt voor u een volledige tarievenlijst.' Watermark is horizontal over the entire booklet. So individual 30c Queen Juliana from this booklet has vertical watermark."
+        ],
+    )
+    .expect("insert colnect");
+    conn.execute(
+        "INSERT INTO stamps (
+            year, series, sg_number, type, image_path, catalog_code, colnect_id,
+            colnect_name, colnect_catalog_codes, colnect_width, colnect_height
+        ) VALUES (
+            1972, 'Booklet', 'MH11yb', 'Booklet', 'images/mh11yb.jpg', 'mi', '276135',
+            ?1, ?2, '157', '44'
+        )",
+        rusqlite::params![
+            "Queen Juliana, Type 'En Profile' and Numerals",
+            "Mi:NL MH11yb, NVP:NL PB11bf"
+        ],
+    )
+    .expect("insert stamp");
+    let rowid = conn.last_insert_rowid();
+
+    let pv = preview_stamp_text_for_rowid_with_policy(
+        &conn,
+        rowid,
+        "Netherlands",
+        &config,
+        Some(&policy_140),
+    )
+    .expect("preview");
+    for line in pv.centre.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let m = crate::native_pdf::text::MeasuredText::new("HN", 6.0, line).expect("measure");
+        let w = m.lines[0].width_mm;
+        assert!(
+            w <= usable_w + 0.05,
+            "preview line '{}' width ({w:.2}mm) exceeded usable page width ({usable_w:.2}mm)",
+            line
+        );
+    }
 }
