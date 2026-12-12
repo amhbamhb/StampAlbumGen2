@@ -234,7 +234,7 @@ pub(crate) fn format_stamp_heading(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn estimate_stamp_heading_line_count_with_policy(
+pub fn estimate_stamp_heading_line_count_with_policy_capped(
     sh_label: &str,
     sgnum: &str,
     stamp_name: Option<&str>,
@@ -244,6 +244,7 @@ pub fn estimate_stamp_heading_line_count_with_policy(
     sh_font: &str,
     sh_size: i32,
     stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+    max_wrap_width_mm: Option<f64>,
 ) -> usize {
     if let Some(policy) = stamp_text_policy {
         let Some(heading) = format_stamp_heading_with_policy(
@@ -261,7 +262,11 @@ pub fn estimate_stamp_heading_line_count_with_policy(
         };
         let clean = heading.replace(" \\n ", "\n").replace("\\n", "\n");
         let size_pt = (sh_size.max(1)) as f64;
-        if let Ok(wrap_w) = policy.wrap_width_mm(emit_width)
+        let wrap_w = match max_wrap_width_mm {
+            Some(cap) => policy.wrap_width_mm_clamped(emit_width, cap).ok(),
+            None => policy.wrap_width_mm(emit_width).ok(),
+        };
+        if let Some(wrap_w) = wrap_w
             && let Ok(measured) =
                 crate::native_pdf::text::MeasuredText::new(sh_font, size_pt, &clean)
         {
@@ -273,7 +278,37 @@ pub fn estimate_stamp_heading_line_count_with_policy(
         return clean.lines().count();
     }
 
+    let capped_emit_width = match max_wrap_width_mm {
+        Some(cap) if cap.is_finite() && cap > 0.0 => emit_width.min(cap),
+        _ => emit_width,
+    };
     build_stamp_heading_lines_for_font(
+        sh_label,
+        sgnum,
+        stamp_name,
+        perforation,
+        include_perforation,
+        capped_emit_width,
+        sh_font,
+        sh_size,
+        false,
+    )
+    .len()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn estimate_stamp_heading_line_count_with_policy(
+    sh_label: &str,
+    sgnum: &str,
+    stamp_name: Option<&str>,
+    perforation: Option<&str>,
+    include_perforation: bool,
+    emit_width: f64,
+    sh_font: &str,
+    sh_size: i32,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> usize {
+    estimate_stamp_heading_line_count_with_policy_capped(
         sh_label,
         sgnum,
         stamp_name,
@@ -282,9 +317,9 @@ pub fn estimate_stamp_heading_line_count_with_policy(
         emit_width,
         sh_font,
         sh_size,
-        false,
+        stamp_text_policy,
+        None,
     )
-    .len()
 }
 
 #[allow(dead_code)]

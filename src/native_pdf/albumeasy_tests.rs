@@ -1622,3 +1622,107 @@ STAMP_HEADING_VA (HN 6 "StampWorld : 989R \n Quotation of Thorbecke, J.R. - Coil
     );
     Ok(())
 }
+
+#[test]
+fn stamp_text_expand_footprint_clamps_wide_booklet_to_page_and_column_bounds() -> Result<()> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let cfg_file = dir.path().join("expand140.toml");
+    fs::write(
+        &cfg_file,
+        "[native_pdf.stamp_text]\nenabled = true\nwidth_policy = \"expand_footprint\"\nexpanded_width_limit = \"percent\"\nexpanded_width_value = 140.0\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let cfg_140 = crate::config::load_effective_native_pdf_config(
+        cfg_file.to_str().ok_or("non-utf8 config path")?,
+    )?;
+
+    // Exact Netherlands 1972 booklet geometry (MH11yb: 160x47mm -> 140% would be 224mm > US Letter 215.9mm).
+    let booklet_source = r#"
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (10.0 10.0 10.0 10.0)
+NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0)
+ALBUM_PAGES_SPACING (3.0 3.0)
+PAGE_START
+ROW_START_ES (HN 6 0.1)
+STAMP_ADD (160.0 47.0 "Booklet" "" "Text: : 30c brief tot en met 20 g - 25c briefkaart - 20c drukwerk tot en met 20 g - op het postkantoor ligt voor u een volledige tarievenlijst.' Watermark is horizontal over the entire booklet. So individual 30c Queen Juliana from this booklet has vertical watermark.\nName: Queen Juliana, Type 'En Profile' and Numerals;" "")
+STAMP_HEADING_VA (HN 6 "Michel : MH11yb \n Queen Juliana, Type 'En Profile' and Numerals — Extra Long Booklet Heading That Would Exceed Page Borders If Unclamped At 140 Percent Width")
+ROW_START_JS (HN 6 0.1)
+STAMP_ADD (70.0 30.0 "Left" "" "Justified left-edge wide stamp caption that must stay strictly inside the left page border even when expand_footprint is set to 140 percent." "")
+STAMP_ADD (70.0 30.0 "Right" "" "Justified right-edge wide stamp caption that must stay strictly inside the right page border even when expand_footprint is set to 140 percent." "")
+"#;
+
+    let (_s, pages) = build_pages_with_config(booklet_source, dir.path(), Some(&cfg_140))?;
+    let page = &pages[0];
+    let cb = page.layout.content_bounds;
+    let content_w = cb.right - cb.left;
+    assert!(
+        (content_w - 184.5).abs() < 0.1,
+        "expected content_bounds width ~184.5mm, got {content_w:.2}mm"
+    );
+
+    for block in &page.text {
+        for line in &block.lines {
+            assert!(
+                line.left_mm >= cb.left - 0.05 && line.left_mm + line.width_mm <= cb.right + 0.05,
+                "text line '{}' [{:.2}..{:.2}] (w={:.2}mm) escaped content_bounds [{:.2}..{:.2}]",
+                line.text,
+                line.left_mm,
+                line.left_mm + line.width_mm,
+                line.width_mm,
+                cb.left,
+                cb.right
+            );
+        }
+    }
+
+    let booklet_caption = page
+        .text
+        .iter()
+        .find(|b| b.lines.iter().any(|l| l.text.contains("30c brief")))
+        .ok_or("missing booklet caption block")?;
+    let desc_lines = booklet_caption
+        .lines
+        .iter()
+        .filter(|l| !l.text.starts_with("Name:"))
+        .count();
+    assert!(
+        desc_lines >= 2,
+        "booklet description should wrap into >= 2 lines inside content_bounds, got {desc_lines}: {:?}",
+        booklet_caption.lines
+    );
+
+    // Also verify clamping inside a 2-column PAGE_COLUMN_START layout.
+    let col_source = r#"
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (10.0 10.0 10.0 10.0)
+NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0)
+ALBUM_PAGES_SPACING (3.0 3.0)
+PAGE_START
+PAGE_COLUMN_START (50 3 3 3 3)
+ROW_START_ES (HN 6 0.1)
+STAMP_ADD (78.0 30.0 "Col" "" "Wide booklet caption inside a half-page column that would expand to 109mm at 140 percent and overflow into the neighboring column if not clamped to column bounds." "")
+PAGE_COLUMN_STOP
+"#;
+    let (_s2, col_pages) = build_pages_with_config(col_source, dir.path(), Some(&cfg_140))?;
+    let col_page = &col_pages[0];
+    let col_cb = col_page.layout.content_bounds;
+    let mid_x = (col_cb.left + col_cb.right) / 2.0;
+    let col_caption = col_page
+        .text
+        .iter()
+        .find(|b| b.lines.iter().any(|l| l.text.contains("half-page column")))
+        .ok_or("missing column caption block")?;
+    for line in &col_caption.lines {
+        assert!(
+            line.left_mm >= col_cb.left - 0.05 && line.left_mm + line.width_mm <= mid_x + 0.05,
+            "column caption line '{}' [{:.2}..{:.2}] overflowed left column [{:.2}..{:.2}]",
+            line.text,
+            line.left_mm,
+            line.left_mm + line.width_mm,
+            col_cb.left,
+            mid_x
+        );
+    }
+
+    Ok(())
+}

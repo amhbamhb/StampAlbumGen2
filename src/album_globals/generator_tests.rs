@@ -947,3 +947,135 @@ description = true
         "widening stamp_caption_max_width_mm from 45mm ({lines_45} lines) to 60mm ({lines_60} lines) should reduce wrapped lines"
     );
 }
+
+#[test]
+fn wide_booklet_policy_wrap_clamps_to_usable_page_content_width() {
+    use crate::native_pdf::stamp_text::{ExpandedWidthLimit, StampTextPolicy, TextWidthPolicy};
+
+    let mut attrs = GenericAttrs::new();
+    for (k, v) in [
+        ("sg_number", "MH11yb"),
+        ("catalog_code", "mi"),
+        (
+            "colnect_name",
+            "Queen Juliana, Type 'En Profile' and Numerals",
+        ),
+        ("colnect_catalog_codes", "Mi:NL MH11yb, NVP:NL PB11bf"),
+        (
+            "colnect_description",
+            "Text: : 30c brief tot en met 20 g - 25c briefkaart - 20c drukwerk tot en met 20 g - op het postkantoor ligt voor u een volledige tarievenlijst.' Watermark is horizontal over the entire booklet. So individual 30c Queen Juliana from this booklet has vertical watermark.",
+        ),
+    ] {
+        attrs.set(k, v);
+    }
+    let stamp = Stamp {
+        attrs,
+        image_path: "images/mh11yb.jpg".to_string(),
+        image_width_px: None,
+        image_height_px: None,
+        est_width_mm: Some(157.0),
+        est_height_mm: Some(44.0),
+    };
+
+    let config: crate::config::Config = toml::from_str(
+        r#"
+album_page_width_mm = 215.9
+page_left_margin_mm = 10.0
+page_right_margin_mm = 10.0
+page_border_outer = 0.1
+page_border_inner1 = 0.5
+page_border_inner2 = 0.1
+page_border_spacing = 1.0
+album_pages_spacing_h = 3.0
+row_start_es_font = "HN"
+row_start_es_size = 6.0
+stamp_heading_font = "HN"
+stamp_heading_size = 6.0
+include_denomination = false
+[colnect]
+include_details = true
+[colnect.fields]
+name = true
+catalog_codes = true
+description = true
+"#,
+    )
+    .expect("booklet config");
+
+    let usable_w = usable_page_content_width_mm(&config);
+    assert!(
+        (usable_w - 184.5).abs() < 0.05,
+        "expected usable page content width 184.50mm, got {usable_w:.2}mm"
+    );
+
+    let policy_140 = StampTextPolicy::new(
+        TextWidthPolicy::ExpandFootprint,
+        ExpandedWidthLimit::new("percent", 140.0).expect("140%"),
+        0.0,
+        0.0,
+        3.0,
+    )
+    .expect("expand policy");
+
+    // Unclamped 160 * 1.40 = 224.0mm > US Letter width; clamped estimator must stay <= 184.5mm.
+    let measured_w =
+        stamp_content_width_with_policy(&stamp, &config, 160.0, 47.0, Some(&policy_140));
+    assert!(
+        measured_w <= usable_w + 0.05,
+        "stamp_content_width_with_policy ({measured_w:.2}mm) must not exceed usable page width ({usable_w:.2}mm)"
+    );
+
+    // Verify Review UI preview wraps the booklet description to stay inside usable_w.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("booklet_preview.db");
+    let conn = crate::db_utils::init_db(&db_path.to_string_lossy()).expect("init db");
+    conn.execute(
+        "INSERT INTO colnect_stamps (
+            colnect_id, sg_number, name, catalog_codes, description, width, height, is_deleted, is_processed
+        ) VALUES (
+            '276135', 'MH11yb', ?1, ?2, ?3, '157', '44', 0, 0
+        )",
+        rusqlite::params![
+            "Queen Juliana, Type 'En Profile' and Numerals",
+            "Mi:NL MH11yb, NVP:NL PB11bf",
+            "Text: : 30c brief tot en met 20 g - 25c briefkaart - 20c drukwerk tot en met 20 g - op het postkantoor ligt voor u een volledige tarievenlijst.' Watermark is horizontal over the entire booklet. So individual 30c Queen Juliana from this booklet has vertical watermark."
+        ],
+    )
+    .expect("insert colnect");
+    conn.execute(
+        "INSERT INTO stamps (
+            year, series, sg_number, type, image_path, catalog_code, colnect_id,
+            colnect_name, colnect_catalog_codes, colnect_width, colnect_height
+        ) VALUES (
+            1972, 'Booklet', 'MH11yb', 'Booklet', 'images/mh11yb.jpg', 'mi', '276135',
+            ?1, ?2, '157', '44'
+        )",
+        rusqlite::params![
+            "Queen Juliana, Type 'En Profile' and Numerals",
+            "Mi:NL MH11yb, NVP:NL PB11bf"
+        ],
+    )
+    .expect("insert stamp");
+    let rowid = conn.last_insert_rowid();
+
+    let pv = preview_stamp_text_for_rowid_with_policy(
+        &conn,
+        rowid,
+        "Netherlands",
+        &config,
+        Some(&policy_140),
+    )
+    .expect("preview");
+    for line in pv.centre.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let m = crate::native_pdf::text::MeasuredText::new("HN", 6.0, line).expect("measure");
+        let w = m.lines[0].width_mm;
+        assert!(
+            w <= usable_w + 0.05,
+            "preview line '{}' width ({w:.2}mm) exceeded usable page width ({usable_w:.2}mm)",
+            line
+        );
+    }
+}

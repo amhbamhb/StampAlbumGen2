@@ -324,6 +324,39 @@ fn resolve_vis(
     crate::native_pdf::stamp_style::resolve_field_visibility(overrides, key, config_default)
 }
 
+fn usable_page_content_width_mm(config: &crate::config::Config) -> f64 {
+    let page_width = config.album_page_width_mm.unwrap_or(215.9) as f64;
+    let left_margin = config.page_left_margin_mm.unwrap_or(10.0) as f64;
+    let right_margin = config.page_right_margin_mm.unwrap_or(10.0) as f64;
+    let border_outer = config.page_border_outer.unwrap_or(0.5) as f64;
+    let border_inner1 = config.page_border_inner1.unwrap_or(0.1) as f64;
+    let border_inner2 = config.page_border_inner2.unwrap_or(0.0) as f64;
+    let border_spacing = config.page_border_spacing.unwrap_or(3.0) as f64;
+    let border_occupancy = border_outer
+        + if border_inner1 > 0.0 {
+            border_inner1 + border_spacing
+        } else {
+            0.0
+        }
+        + if border_inner2 > 0.0 {
+            border_inner2 + border_spacing
+        } else {
+            0.0
+        };
+    let pages_spacing_h = config.album_pages_spacing_h.unwrap_or(0.0) as f64;
+    (page_width - left_margin - right_margin - 2.0 * border_occupancy - 2.0 * pages_spacing_h)
+        .max(40.0)
+}
+
+fn effective_policy_wrap_width_mm(
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+    emit_width: f64,
+    config: &crate::config::Config,
+) -> Option<f64> {
+    let max_page_w = usable_page_content_width_mm(config);
+    stamp_text_policy.and_then(|policy| policy.wrap_width_mm_clamped(emit_width, max_page_w).ok())
+}
+
 fn load_effective_stamp_text_policy(
     config: &crate::config::Config,
     album_dir: Option<&Path>,
@@ -504,11 +537,13 @@ fn build_stamp_text_with_policy(
     let caption_size_pt = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
     let defer_to_native_policy = stamp_text_policy.is_some();
 
+    let max_page_w = usable_page_content_width_mm(config);
     let col_w = config
         .stamp_caption_max_width_mm
         .map(|v| v as f64)
         .unwrap_or(45.0)
-        .max(emit_width);
+        .max(emit_width)
+        .min(max_page_w);
     let padding_mm = 4.0_f64;
     let avail_width_mm = if col_w > padding_mm {
         col_w - padding_mm
@@ -1045,7 +1080,7 @@ fn stamp_content_height_with_policy(
         build_stamp_text_with_policy(stamp, config, emit_width, emit_height, stamp_text_policy);
     let font = config.row_start_es_font.as_deref().unwrap_or("HN");
     let font_size = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
-    let wrap_w = stamp_text_policy.and_then(|policy| policy.wrap_width_mm(emit_width).ok());
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_width, config);
     let line_count = [&text.left, &text.centre, &text.right]
         .into_iter()
         .filter(|field| !field.replace("\\n", "").trim().is_empty())
@@ -1094,7 +1129,7 @@ fn stamp_content_height_with_policy(
     let sh_font = config.stamp_heading_font.as_deref().unwrap_or("HN");
     let heading_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
     let heading_lines =
-        crate::album_globals::generator_new::emit::estimate_stamp_heading_line_count_with_policy(
+        crate::album_globals::generator_new::emit::estimate_stamp_heading_line_count_with_policy_capped(
             &label,
             number,
             heading_name,
@@ -1108,6 +1143,7 @@ fn stamp_content_height_with_policy(
             sh_font,
             heading_size,
             stamp_text_policy,
+            Some(usable_page_content_width_mm(config)),
         );
     let text_line_height = (config.text_line_height_mm.unwrap_or(2.6) as f64)
         .max(config.row_start_es_size.unwrap_or(6.0) as f64 * 25.4 / 72.0);
@@ -1140,7 +1176,7 @@ fn stamp_content_width_with_policy(
         build_stamp_text_with_policy(stamp, config, emit_width, emit_height, stamp_text_policy);
     let font = config.row_start_es_font.as_deref().unwrap_or("HN");
     let font_size = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
-    let wrap_w = stamp_text_policy.and_then(|policy| policy.wrap_width_mm(emit_width).ok());
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_width, config);
 
     let measure = |t: &str| -> f64 {
         let clean = t.replace("\\n", "\n");
@@ -3675,7 +3711,7 @@ pub fn preview_stamp_text_for_rowid_with_policy(
         .get("colnect_perforation")
         .or_else(|| stamp.attrs.get("perforation"))
         .map(|s| s.as_str());
-    let wrap_w = stamp_text_policy.and_then(|policy| policy.wrap_width_mm(emit_w).ok());
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_w, config);
     let heading = crate::album_globals::generator_new::emit::format_stamp_heading_with_policy(
         &heading_label,
         &sgnum,
@@ -4310,7 +4346,7 @@ pub fn preview_stamp_draft_with_policy(
     let sh_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
     let caption_font = config.row_start_es_font.as_deref().unwrap_or("HN");
     let caption_size_pt = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
-    let wrap_w = stamp_text_policy.and_then(|policy| policy.wrap_width_mm(emit_w).ok());
+    let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_w, config);
     let stamp_name = if resolve_vis(&norm_vis, "stamp_name", true) {
         stamp.attrs.get("colnect_name").map(String::as_str)
     } else {

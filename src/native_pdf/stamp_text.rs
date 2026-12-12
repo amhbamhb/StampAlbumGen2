@@ -120,6 +120,15 @@ impl StampTextPolicy {
         };
         Ok(base.max(1.0))
     }
+
+    pub fn wrap_width_mm_clamped(&self, frame_width: f64, max_width_mm: f64) -> Result<f64> {
+        let base = self.wrap_width_mm(frame_width)?;
+        if max_width_mm.is_finite() && max_width_mm > 0.0 {
+            Ok(base.min(max_width_mm.max(1.0)))
+        } else {
+            Ok(base)
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
