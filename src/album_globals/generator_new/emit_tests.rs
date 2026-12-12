@@ -40,3 +40,93 @@ fn unequal_headings_use_shared_vertical_alignment_without_padding() {
         assert_eq!(output.matches("\"Original caption\"").count(), 2);
     }
 }
+
+#[test]
+fn heading_wrapping_uses_font_metrics_and_defers_under_stamp_text_policy() {
+    use crate::native_pdf::stamp_text::{ExpandedWidthLimit, StampTextPolicy, TextWidthPolicy};
+
+    // At 6pt Helvetica, "Quotation of Thorbecke, J.R. - Coil" is ~35mm wide and
+    // must fit cleanly on one line over a 39mm stamp instead of being chopped into 3.
+    let legacy_heading = format_stamp_heading_with_policy(
+        "StampWorld",
+        "989R",
+        Some("Quotation of Thorbecke, J.R. - Coil"),
+        None,
+        false,
+        39.0,
+        "HN",
+        6,
+        None,
+    )
+    .expect("heading");
+    assert_eq!(
+        legacy_heading,
+        "StampWorld : 989R \\n Quotation of Thorbecke, J.R. - Coil"
+    );
+
+    // Narrow 25mm stamp with a longer name:
+    // - WrapToFrame (25mm) wraps into more lines than ExpandFootprint (140% -> 35mm).
+    // - Under any StampTextPolicy, emitted heading keeps the logical name unbroken so
+    //   Native PDF wraps dynamically using real AFM metrics.
+    let long_name = "Queen Juliana (1909-2004), Type 'Regina' - Coil";
+    let wrap_to_frame = StampTextPolicy::new(
+        TextWidthPolicy::WrapToFrame,
+        ExpandedWidthLimit::new("percent", 100.0).expect("100%"),
+        0.0,
+        0.0,
+        3.0,
+    )
+    .expect("wrap policy");
+    let expand_140 = StampTextPolicy::new(
+        TextWidthPolicy::ExpandFootprint,
+        ExpandedWidthLimit::new("percent", 140.0).expect("140%"),
+        0.0,
+        0.0,
+        3.0,
+    )
+    .expect("expand policy");
+
+    let deferred = format_stamp_heading_with_policy(
+        "StampWorld",
+        "982R",
+        Some(long_name),
+        None,
+        false,
+        25.0,
+        "HN",
+        6,
+        Some(&expand_140),
+    )
+    .expect("deferred heading");
+    assert_eq!(
+        deferred,
+        "StampWorld : 982R \\n Queen Juliana (1909-2004), Type 'Regina' - Coil"
+    );
+
+    let lines_100 = estimate_stamp_heading_line_count_with_policy(
+        "StampWorld",
+        "982R",
+        Some(long_name),
+        None,
+        false,
+        25.0,
+        "HN",
+        6,
+        Some(&wrap_to_frame),
+    );
+    let lines_140 = estimate_stamp_heading_line_count_with_policy(
+        "StampWorld",
+        "982R",
+        Some(long_name),
+        None,
+        false,
+        25.0,
+        "HN",
+        6,
+        Some(&expand_140),
+    );
+    assert!(
+        lines_140 < lines_100,
+        "140% expanded heading ({lines_140} lines) should use fewer lines than 100% wrap_to_frame ({lines_100} lines)"
+    );
+}

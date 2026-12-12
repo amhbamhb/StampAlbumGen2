@@ -1533,3 +1533,92 @@ PAGE_RULE_H (0.2 0.0 2.0)
     );
     Ok(())
 }
+
+#[test]
+fn stamp_text_expand_footprint_renders_wider_lines_than_wrap_to_frame() -> Result<()> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let source = r#"
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_BORDER (0.5 0.1 0.0 1.0)
+ALBUM_PAGES_SPACING (6.0 6.0)
+PAGE_START
+ROW_START_ES (HN 6 0.1)
+STAMP_ADD (39.0 28.0 "30c" "" "Name: Quotation of Thorbecke, J.R. - Coil;\nCatalog: Mi: NL 989R | NVP: NL 1009R;\nColnect link: https://colnect.com/stamps/stamp/496634;\nBlack number on the back. Note that the control number may not remain on used stamps after soaking." "0.29\n0.29")
+STAMP_HEADING_VA (HN 6 "StampWorld : 989R \n Quotation of Thorbecke, J.R. - Coil")
+"#;
+
+    let write_cfg = |name: &str,
+                     policy: &str,
+                     pct: f64|
+     -> Result<crate::config::EffectiveNativePdfConfig> {
+        let cfg_file = dir.path().join(name);
+        fs::write(
+            &cfg_file,
+            format!(
+                "[native_pdf.stamp_text]\nenabled = true\nwidth_policy = \"{policy}\"\nexpanded_width_limit = \"percent\"\nexpanded_width_value = {pct}\n"
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        crate::config::load_effective_native_pdf_config(
+            cfg_file.to_str().ok_or("non-utf8 config path")?,
+        )
+    };
+
+    let cfg_100 = write_cfg("wrap100.toml", "wrap_to_frame", 100.0)?;
+    let cfg_140 = write_cfg("expand140.toml", "expand_footprint", 140.0)?;
+
+    let (_s1, pages_100) = build_pages_with_config(source, dir.path(), Some(&cfg_100))?;
+    let (_s2, pages_140) = build_pages_with_config(source, dir.path(), Some(&cfg_140))?;
+
+    let caption_lines = |pages: &[ImportedPdfPage]| -> Vec<(String, f64)> {
+        pages[0]
+            .text
+            .iter()
+            .find(|block| block.lines.iter().any(|l| l.text.contains("Black number")))
+            .map(|block| {
+                block
+                    .lines
+                    .iter()
+                    .map(|l| (l.text.clone(), l.width_mm))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let lines_100 = caption_lines(&pages_100);
+    let lines_140 = caption_lines(&pages_140);
+    assert!(
+        lines_140.len() < lines_100.len(),
+        "expand_footprint 140% ({} lines) should produce fewer wrapped caption lines than wrap_to_frame ({} lines):\n140%: {:?}\n100%: {:?}",
+        lines_140.len(),
+        lines_100.len(),
+        lines_140,
+        lines_100
+    );
+
+    let max_w_100 = lines_100.iter().map(|(_, w)| *w).fold(0.0, f64::max);
+    let max_w_140 = lines_140.iter().map(|(_, w)| *w).fold(0.0, f64::max);
+    assert!(
+        max_w_100 <= 39.01,
+        "wrap_to_frame caption lines must fit within 39mm frame, got {max_w_100:.2}mm"
+    );
+    assert!(
+        max_w_140 > 45.0 && max_w_140 <= 39.0 * 1.40 + 0.05,
+        "expand_footprint 140% should use the expanded width up to 54.6mm, got {max_w_140:.2}mm"
+    );
+
+    let desc_lines_140: Vec<&String> = lines_140
+        .iter()
+        .filter(|(t, _)| {
+            t.contains("Black number") || t.contains("control number") || t.contains("soaking")
+        })
+        .map(|(t, _)| t)
+        .collect();
+    assert_eq!(
+        desc_lines_140.len(),
+        2,
+        "description under 140% expand_footprint should wrap into 2 wide lines, got: {desc_lines_140:?}"
+    );
+    Ok(())
+}
