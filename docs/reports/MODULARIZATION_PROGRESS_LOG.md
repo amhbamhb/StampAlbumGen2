@@ -15,9 +15,9 @@
 | **Tier 0**          | Dead & orphan code cleanup (~1,479 lines, 7 files)        | [#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212) | `31fd9b8b`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 1 §4.1**     | Split `src/review_ui/http_handlers.rs` (4,124L)           | [#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213) | `9290c066`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 1 §4.2**     | Split `src/native_pdf/text_block.rs` (2,917L)             | [#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214) | `e2455bc3`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.3**     | Split `src/review_ui.rs` (4,455L → 545L + 9 submodules)   | [#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215) | `b33455c7`                                                                  | `[x]` **Committed & Pushed** |
-| **Tier 1 §4.4**     | Split `src/config.rs` (3,205L)                            | —                                                             | —                                                                           | `[ ]` Next                          |
-| **Tier 1 §4.5**     | Split `src/db_utils/migrations.rs` (1,754L)               | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 1 §4.3**     | Split `src/review_ui.rs` (4,455L → 545L + 9 submodules)   | [#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215) | `b33455c7`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.4**     | Split `src/config.rs` (3,204L → `src/config/` 7 files)    | [#216](https://github.com/amhbamhb/StampAlbumGen2/issues/216) | `56f6a2e9`                                                                  | `[x]` **Committed & Pushed** |
+| **Tier 1 §4.5**     | Split `src/db_utils/migrations.rs` (1,754L)               | —                                                             | —                                                                           | `[ ]` Next                          |
 | **Tier 1 §4.6**     | Split `src/review_ui/matcher_service.rs` (2,179L)         | —                                                             | —                                                                           | `[ ]` Planned                       |
 | **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L after Tier 0)                | —                                                             | —                                                                           | `[ ]` Planned                       |
 | **Tier 2 §5.1–5.5** | Stateful splits & finish existing splits                  | —                                                             | —                                                                           | `[ ]` Planned                       |
@@ -91,7 +91,7 @@
 
 ### 5. Tier 1 §4.3 — Modularize `src/review_ui.rs` ([#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215))
 
-- **Commit:** `b33455c7` (+ progress log, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Commit:** `b33455c7` (+ progress log `19930364`, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
 - **Diff Summary:** `10 files changed, 4,174 insertions(+), 4,114 deletions(-)` (`src/review_ui.rs` trimmed from `4,455 → 545` lines).
 - **New Layout (`src/review_ui.rs` + 9 domain submodules under `src/review_ui/`):**
   - `src/review_ui.rs` (545L) — Thin module root, public/crate re-exports, `PdfGenerationGuard`, `run_review_ui_bootstrap`, `run_review_ui`, and `#[cfg(test)] mod tests;`.
@@ -105,3 +105,20 @@
   - `image_uploads.rs` (886L) — `resolve_image_abs`, uploaded/data-URL storage, SSRF-safe remote image fetching, async remote image job registry, and `ingest_dropped_image`.
   - `colnect_import.rs` (198L) — Colnect CSV inbox import (`colnect_import_data`).
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), `node --test tests/review_ui_{external_album,security,stampworld_credentials}.test.cjs` (`15 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 6. Tier 1 §4.4 — Modularize `src/config.rs` ([#216](https://github.com/amhbamhb/StampAlbumGen2/issues/216))
+
+- **Commit:** `56f6a2e9` (+ progress log, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Diff Summary:** `10 files changed, 3,197 insertions(+), 3,209 deletions(-)` (**net `-12` lines**; deduplicated 3× parent-directory search paths and eliminated `.unwrap()` in `check_config_staleness`).
+- **New Layout (`src/config/`):**
+  - `mod.rs` (41L) — Embedded template/manual constants (`../../config_template.toml`, `../../StampAlbumGenerator2HelpManual.pdf`), thread-local override slots, public/crate re-exports, and `#[cfg(test)] mod tests;`.
+  - `first_run.rs` (456L) — Embedded asset fallbacks and interactive / `#[cfg(feature = "rfd")]` first-run setup wizard (all `rfd` and `unix` platform code isolated here).
+  - `schema.rs` (1,250L) — `Config`, `HeaderFormatting`, `StampworldConfig`, `ColnectConfig`, `ColnectFieldToggles`, `ReviewUiConfig`, `PdfRenderer`, `EffectiveNativePdfConfig`, `UpdatesConfig`, and `impl Config` defaults/getters.
+  - `loader.rs` (1,221L) — Deduplicated `candidate_config_search_paths`, `find_config_file_path`, `check_config_staleness`, `create_config_from_template`, `detect_duplicate_keys`, `load_config`, scoped override helpers, `deep_merge_toml_values`, and `load_config_with_override`.
+  - `native_pdf_loader.rs` (163L) — Inline-comment TOML sanitizer, border-color detection, and `load_effective_native_pdf_config`.
+  - `slug_overrides.rs` (57L) — `load_slug_overrides`, `slug_override_path`, and `try_load_slug_overrides` (reusing `candidate_config_search_paths`).
+  - `tests.rs` (421L) — Relocated from `src/config_tests.rs` via `git mv`.
+- **Integration Test Path Updates:** Updated hardcoded `src/config.rs` source-reading paths in `tests/config_template_key_usage_audit.rs` and `tests/album_stamp_img_new_setting_usage.rs` to `src/config/schema.rs` (and `src/config` prefix exclusion).
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), all 11 config integration test suites (`29 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
