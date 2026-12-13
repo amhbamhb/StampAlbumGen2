@@ -1726,3 +1726,82 @@ PAGE_COLUMN_STOP
 
     Ok(())
 }
+
+#[test]
+fn convert_txt_to_stampalbum_backs_up_existing_stampalbum_before_overwrite() -> Result<()> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let txt_path = dir.path().join("Netherlands.txt");
+    let out_path = dir.path().join("Netherlands.stampalbum");
+
+    let make_src = |title: &str| {
+        format!(
+            "ALBUM_PAGES_SIZE (215.9 279.4)\n             ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\n             PAGE_START\n             PAGE_TEXT (HB 12 \"{title}\")\n"
+        )
+    };
+
+    // First conversion: no prior .stampalbum, so no backup should be created.
+    std::fs::write(&txt_path, make_src("Version One")).map_err(|e| e.to_string())?;
+    convert_txt_to_stampalbum(&txt_path, &out_path)?;
+    let backups_after_first: Vec<String> = std::fs::read_dir(dir.path())
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".created-") && name.ends_with(".stampalbum"))
+        .collect();
+    assert!(
+        backups_after_first.is_empty(),
+        "first write should not create a backup, found: {backups_after_first:?}"
+    );
+    let first_content = std::fs::read_to_string(&out_path).map_err(|e| e.to_string())?;
+    assert!(first_content.contains("Version One"));
+
+    // Second conversion: existing .stampalbum must be copied to a timestamped backup.
+    std::fs::write(&txt_path, make_src("Version Two")).map_err(|e| e.to_string())?;
+    convert_txt_to_stampalbum(&txt_path, &out_path)?;
+    let backups_after_second: Vec<std::path::PathBuf> = std::fs::read_dir(dir.path())
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with("Netherlands.created-") && n.ends_with(".stampalbum")
+            })
+        })
+        .collect();
+    assert_eq!(
+        backups_after_second.len(),
+        1,
+        "second write should create 1 timestamped .stampalbum backup: {backups_after_second:?}"
+    );
+    let backup_1_content =
+        std::fs::read_to_string(&backups_after_second[0]).map_err(|e| e.to_string())?;
+    assert_eq!(
+        backup_1_content, first_content,
+        "backup must preserve the exact prior .stampalbum content"
+    );
+    let second_content = std::fs::read_to_string(&out_path).map_err(|e| e.to_string())?;
+    assert!(second_content.contains("Version Two"));
+
+    // Third conversion (potentially same second): must keep a second distinct backup.
+    std::fs::write(&txt_path, make_src("Version Three")).map_err(|e| e.to_string())?;
+    convert_txt_to_stampalbum(&txt_path, &out_path)?;
+    let backups_after_third: Vec<std::path::PathBuf> = std::fs::read_dir(dir.path())
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with("Netherlands.created-") && n.ends_with(".stampalbum")
+            })
+        })
+        .collect();
+    assert_eq!(
+        backups_after_third.len(),
+        2,
+        "third write should preserve both backups even within the same second: {backups_after_third:?}"
+    );
+    let third_content = std::fs::read_to_string(&out_path).map_err(|e| e.to_string())?;
+    assert!(third_content.contains("Version Three"));
+
+    Ok(())
+}

@@ -3332,32 +3332,17 @@ where
                 if stamp_count == 0 {
                     // If the user explicitly requested overwrite, create a backup
                     // of the existing file even if generation produced no STAMP lines.
-                    if crate::file_utils::get_overwrite_album_from_cli() && output_path.exists() {
-                        // use chrono::Local;
-                        if let Some(stem_os) = output_path.file_stem()
-                            && let Some(stem) = stem_os.to_str()
-                        {
-                            let ts = crate::time_utils::formatted_now("%Y%m%d-%H%M%S");
-                            let ext = output_path
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .unwrap_or("");
-                            let backup_name = if ext.is_empty() {
-                                format!("{}.created-{}", stem, ts)
-                            } else {
-                                format!("{}.created-{}.{}", stem, ts, ext)
-                            };
-                            let backup_path = output_path.with_file_name(backup_name);
-                            match fs::copy(&output_path, &backup_path) {
-                                Ok(_) => info!(
-                                    "Created backup of existing file at {} (requested overwrite)",
-                                    backup_path.display()
-                                ),
-                                Err(e) => error!(
-                                    "Failed to create backup before overwrite (requested) : {}",
-                                    e
-                                ),
-                            }
+                    if crate::file_utils::get_overwrite_album_from_cli() {
+                        match crate::file_utils::backup_existing_file_timestamped(&output_path) {
+                            Ok(Some(backup_path)) => info!(
+                                "Created backup of existing file at {} (requested overwrite)",
+                                backup_path.display()
+                            ),
+                            Ok(None) => {}
+                            Err(e) => error!(
+                                "Failed to create backup before overwrite (requested) : {}",
+                                e
+                            ),
                         }
                     }
                     info!(
@@ -3368,31 +3353,14 @@ where
                     let _ = fs::remove_file(&tmp_path);
                 } else {
                     // Create a timestamped backup of the existing file if present
-                    if output_path.exists() {
-                        // use chrono::Local;
-                        if let Some(stem_os) = output_path.file_stem()
-                            && let Some(stem) = stem_os.to_str()
-                        {
-                            let ts = crate::time_utils::formatted_now("%Y%m%d-%H%M%S");
-                            let ext = output_path
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .unwrap_or("");
-                            let backup_name = if ext.is_empty() {
-                                format!("{}.created-{}", stem, ts)
-                            } else {
-                                format!("{}.created-{}.{}", stem, ts, ext)
-                            };
-                            let backup_path = output_path.with_file_name(backup_name);
-                            match fs::copy(&output_path, &backup_path) {
-                                Ok(_) => info!(
-                                    "Created backup of existing file at {}",
-                                    backup_path.display()
-                                ),
-                                Err(e) => {
-                                    error!("Failed to create backup before overwrite: {}", e)
-                                }
-                            }
+                    match crate::file_utils::backup_existing_file_timestamped(&output_path) {
+                        Ok(Some(backup_path)) => info!(
+                            "Created backup of existing file at {}",
+                            backup_path.display()
+                        ),
+                        Ok(None) => {}
+                        Err(e) => {
+                            error!("Failed to create backup before overwrite: {}", e)
                         }
                     }
                     // Atomically move temp into place
