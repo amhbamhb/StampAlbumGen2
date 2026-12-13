@@ -444,38 +444,84 @@ function tbSetViewMode(mode) {
     if (mode !== 'edit') tbRenderLivePreview();
 }
 
-function tbFormatInlineMarkdown(raw) {
-    let s = tbEsc(raw);
-    // Inline code first
-    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-    // Bold italic
-    s = s.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>');
-    // Bold
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    // Italic
-    s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    return s;
+function tbSafeCssColor(raw, fallback) {
+    const val = String(raw || '').trim();
+    if (/^(#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8}|[a-z]{1,32})$/i.test(val)) {
+        return val;
+    }
+    return fallback;
 }
 
-function tbMarkdownSectionToHtml(text, isPlain) {
-    const lines = String(text || '').split(/\r?\n/);
-    if (isPlain) {
-        const paras = String(text || '').trim().split(/\n\s*\n/).filter(Boolean);
-        return paras.map(p => `<p>${tbEsc(p).replace(/\n/g, '<br/>')}</p>`).join('');
+function tbAppendInlineMarkdown(parent, raw) {
+    const text = String(raw ?? '');
+    const tokenRe = /`([^`]+)`|\*\*\*([^*]+)\*\*\*|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+    let lastIdx = 0;
+    let match;
+    while ((match = tokenRe.exec(text)) !== null) {
+        if (match.index > lastIdx) {
+            parent.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+        }
+        if (match[1] !== undefined) {
+            const codeEl = document.createElement('code');
+            codeEl.textContent = match[1];
+            parent.appendChild(codeEl);
+        } else if (match[2] !== undefined) {
+            const strongEl = document.createElement('strong');
+            const emEl = document.createElement('em');
+            emEl.textContent = match[2];
+            strongEl.appendChild(emEl);
+            parent.appendChild(strongEl);
+        } else if (match[3] !== undefined) {
+            const strongEl = document.createElement('strong');
+            strongEl.textContent = match[3];
+            parent.appendChild(strongEl);
+        } else if (match[4] !== undefined) {
+            const emEl = document.createElement('em');
+            emEl.textContent = match[4];
+            parent.appendChild(emEl);
+        }
+        lastIdx = tokenRe.lastIndex;
     }
-    let html = '';
-    let inUl = false;
-    let inOl = false;
+    if (lastIdx < text.length) {
+        parent.appendChild(document.createTextNode(text.slice(lastIdx)));
+    }
+}
+
+function tbBuildMarkdownSectionFragment(text, isPlain) {
+    const frag = document.createDocumentFragment();
+    const normalized = String(text || '').replace(/\r\n/g, '\n');
+    if (isPlain) {
+        const paras = normalized.trim().split(/\n\s*\n/).filter(Boolean);
+        paras.forEach(p => {
+            const pEl = document.createElement('p');
+            const pLines = p.split('\n');
+            pLines.forEach((ln, idx) => {
+                if (idx > 0) pEl.appendChild(document.createElement('br'));
+                pEl.appendChild(document.createTextNode(ln));
+            });
+            frag.appendChild(pEl);
+        });
+        return frag;
+    }
+
+    const lines = normalized.split('\n');
+    let currentList = null;
+    let currentListTag = '';
     let paraBuf = [];
     const flushPara = () => {
         if (paraBuf.length) {
-            html += `<p>${tbFormatInlineMarkdown(paraBuf.join(' '))}</p>`;
+            const pEl = document.createElement('p');
+            tbAppendInlineMarkdown(pEl, paraBuf.join(' '));
+            frag.appendChild(pEl);
             paraBuf = [];
         }
     };
     const closeLists = () => {
-        if (inUl) { html += '</ul>'; inUl = false; }
-        if (inOl) { html += '</ol>'; inOl = false; }
+        if (currentList) {
+            frag.appendChild(currentList);
+            currentList = null;
+            currentListTag = '';
+        }
     };
 
     for (const rawLine of lines) {
@@ -488,7 +534,7 @@ function tbMarkdownSectionToHtml(text, isPlain) {
         if (/^(---|___|\*\*\*)$/.test(trimmed)) {
             flushPara();
             closeLists();
-            html += '<hr />';
+            frag.appendChild(document.createElement('hr'));
             continue;
         }
         const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
@@ -496,29 +542,47 @@ function tbMarkdownSectionToHtml(text, isPlain) {
             flushPara();
             closeLists();
             const lvl = hMatch[1].length;
-            html += `<h${lvl}>${tbFormatInlineMarkdown(hMatch[2])}</h${lvl}>`;
+            const hEl = document.createElement(`h${lvl}`);
+            tbAppendInlineMarkdown(hEl, hMatch[2]);
+            frag.appendChild(hEl);
             continue;
         }
         if (trimmed.startsWith('> ')) {
             flushPara();
             closeLists();
-            html += `<blockquote>${tbFormatInlineMarkdown(trimmed.slice(2))}</blockquote>`;
+            const bqEl = document.createElement('blockquote');
+            tbAppendInlineMarkdown(bqEl, trimmed.slice(2));
+            frag.appendChild(bqEl);
             continue;
         }
         const ulMatch = trimmed.match(/^[-*]\s+(.+)$/);
         if (ulMatch) {
             flushPara();
-            if (inOl) { html += '</ol>'; inOl = false; }
-            if (!inUl) { html += '<ul>'; inUl = true; }
-            html += `<li>${tbFormatInlineMarkdown(ulMatch[1])}</li>`;
+            if (currentListTag !== 'ul') {
+                closeLists();
+                currentList = document.createElement('ul');
+                currentListTag = 'ul';
+            }
+            const liEl = document.createElement('li');
+            tbAppendInlineMarkdown(liEl, ulMatch[1]);
+            currentList.appendChild(liEl);
             continue;
         }
         const olMatch = trimmed.match(/^(\d+)\.\s+(.+)$/);
         if (olMatch) {
             flushPara();
-            if (inUl) { html += '</ul>'; inUl = false; }
-            if (!inOl) { html += '<ol>'; inOl = true; }
-            html += `<li value='${olMatch[1]}'>${tbFormatInlineMarkdown(olMatch[2])}</li>`;
+            if (currentListTag !== 'ol') {
+                closeLists();
+                currentList = document.createElement('ol');
+                currentListTag = 'ol';
+            }
+            const liEl = document.createElement('li');
+            const numVal = Number.parseInt(olMatch[1], 10);
+            if (Number.isFinite(numVal)) {
+                liEl.value = numVal;
+            }
+            tbAppendInlineMarkdown(liEl, olMatch[2]);
+            currentList.appendChild(liEl);
             continue;
         }
         closeLists();
@@ -526,7 +590,7 @@ function tbMarkdownSectionToHtml(text, isPlain) {
     }
     flushPara();
     closeLists();
-    return html;
+    return frag;
 }
 
 function tbParseColumnRatios(colsStr) {
@@ -558,7 +622,10 @@ function tbRenderLivePreview() {
 
     const body = String(draft.body_markdown || '');
     if (!body.trim()) {
-        canvas.innerHTML = `<p class='tbPreviewEmpty'>Start typing Markdown on the left to see a live preview.</p>`;
+        const emptyEl = document.createElement('p');
+        emptyEl.className = 'tbPreviewEmpty';
+        emptyEl.textContent = 'Start typing Markdown on the left to see a live preview.';
+        canvas.replaceChildren(emptyEl);
         return;
     }
 
@@ -576,11 +643,34 @@ function tbRenderLivePreview() {
     };
     const fontFamily = fontMap[st.font] || fontMap.TN;
     const textAlign = alignMap[String(st.align || 'LEFT').toUpperCase()] || 'left';
-    const textColor = st.color || 'black';
+    const textColor = tbSafeCssColor(st.color, 'black');
     const isPlain = String(st.format || 'markdown').toLowerCase() === 'plain';
 
+    const boxEl = document.createElement('div');
+    boxEl.className = 'tbPreviewBox';
+    boxEl.style.fontFamily = fontFamily;
+    boxEl.style.fontSize = `${Math.max(10, Math.min(22, Number(st.size_pt) || 11) * 1.12)}px`;
+    boxEl.style.lineHeight = String(Math.max(1.05, Math.min(2.4, Number(st.line_spacing) || 1.25)));
+    boxEl.style.textAlign = textAlign;
+    boxEl.style.color = textColor;
+
+    const hasBox = (Number(st.box_border_mm) > 0) || (st.box_fill && st.box_fill.toLowerCase() !== 'none');
+    if (hasBox) {
+        const padPx = Math.max(6, (Number(st.box_pad_mm) || 4) * 3);
+        boxEl.style.padding = `${padPx}px`;
+        if (Number(st.box_border_mm) > 0) {
+            const borderColor = tbSafeCssColor(st.box_border_color, 'grey');
+            boxEl.style.border = `${Math.max(1, Number(st.box_border_mm) * 3)}px solid ${borderColor}`;
+        }
+        if (st.box_fill && st.box_fill.toLowerCase() !== 'none') {
+            const fillColor = tbSafeCssColor(st.box_fill, '');
+            if (fillColor) {
+                boxEl.style.background = fillColor;
+            }
+        }
+    }
+
     // Optional spanned H1 heading when title_span is enabled in multi-column mode
-    let spannedH1Html = '';
     let remainingBody = body;
     if (colCount > 1 && st.title_span && !isPlain) {
         const lines = body.split(/\r?\n/);
@@ -588,57 +678,55 @@ function tbRenderLivePreview() {
         if (firstIdx >= 0) {
             const m = lines[firstIdx].trim().match(/^#\s+(.+)$/);
             if (m) {
-                spannedH1Html = `<h1 style='margin-bottom:10px;'>${tbFormatInlineMarkdown(m[1])}</h1>`;
+                const h1El = document.createElement('h1');
+                h1El.style.marginBottom = '10px';
+                tbAppendInlineMarkdown(h1El, m[1]);
+                boxEl.appendChild(h1El);
                 lines.splice(firstIdx, 1);
                 remainingBody = lines.join('\n');
             }
         }
     }
 
-    const hasBox = (Number(st.box_border_mm) > 0) || (st.box_fill && st.box_fill.toLowerCase() !== 'none');
-    const boxStyleParts = [
-        `font-family:${fontFamily}`,
-        `font-size:${Math.max(10, Math.min(22, Number(st.size_pt) || 11) * 1.12)}px`,
-        `line-height:${Math.max(1.05, Math.min(2.4, Number(st.line_spacing) || 1.25))}`,
-        `text-align:${textAlign}`,
-        `color:${tbEsc(textColor)}`,
-    ];
-    if (hasBox) {
-        const padPx = Math.max(6, (Number(st.box_pad_mm) || 4) * 3);
-        boxStyleParts.push(`padding:${padPx}px`);
-        if (Number(st.box_border_mm) > 0) {
-            boxStyleParts.push(`border:${Math.max(1, Number(st.box_border_mm) * 3)}px solid ${tbEsc(st.box_border_color || 'grey')}`);
-        }
-        if (st.box_fill && st.box_fill.toLowerCase() !== 'none') {
-            boxStyleParts.push(`background:${tbEsc(st.box_fill)}`);
-        }
-    }
-
-    let innerHtml = '';
     const hasManualSplits = remainingBody.split(/\r?\n/).some(l => l.trim().toLowerCase() === ':::column');
     if (colCount > 1 && (st.column_flow === 'manual' || hasManualSplits)) {
         const segments = remainingBody.split(/^\s*:::column\s*$/im);
         const gridCols = ratios.map(r => `${r.toFixed(2)}fr`).join(' ');
         const gapPx = Math.max(8, (Number(st.column_gap_mm) || 6) * 2.8);
-        const ruleStyle = Number(st.column_rule_mm) > 0
-            ? `border-left:1px solid ${tbEsc(st.column_rule_color || 'lightgrey')};padding-left:${(gapPx / 2).toFixed(0)}px;`
-            : '';
-        innerHtml = `<div class='tbPreviewManualCols' style='grid-template-columns:${gridCols};gap:${gapPx}px;'>` +
-            segments.map((seg, idx) =>
-                `<div class='tbPreviewManualCol' style='${idx > 0 ? ruleStyle : ''}'>${tbMarkdownSectionToHtml(seg, isPlain)}</div>`
-            ).join('') +
-            `</div>`;
+        const ruleColor = tbSafeCssColor(st.column_rule_color, 'lightgrey');
+        const hasRule = Number(st.column_rule_mm) > 0;
+
+        const colsWrap = document.createElement('div');
+        colsWrap.className = 'tbPreviewManualCols';
+        colsWrap.style.gridTemplateColumns = gridCols;
+        colsWrap.style.gap = `${gapPx}px`;
+        segments.forEach((seg, idx) => {
+            const colEl = document.createElement('div');
+            colEl.className = 'tbPreviewManualCol';
+            if (idx > 0 && hasRule) {
+                colEl.style.borderLeft = `1px solid ${ruleColor}`;
+                colEl.style.paddingLeft = `${(gapPx / 2).toFixed(0)}px`;
+            }
+            colEl.appendChild(tbBuildMarkdownSectionFragment(seg, isPlain));
+            colsWrap.appendChild(colEl);
+        });
+        boxEl.appendChild(colsWrap);
     } else if (colCount > 1) {
         const gapPx = Math.max(8, (Number(st.column_gap_mm) || 6) * 2.8);
-        const ruleCss = Number(st.column_rule_mm) > 0
-            ? `column-rule:${Math.max(1, Number(st.column_rule_mm) * 2.5)}px solid ${tbEsc(st.column_rule_color || 'lightgrey')};`
-            : '';
-        innerHtml = `<div style='column-count:${colCount};column-gap:${gapPx}px;${ruleCss}'>${tbMarkdownSectionToHtml(remainingBody, isPlain)}</div>`;
+        const colsWrap = document.createElement('div');
+        colsWrap.style.columnCount = String(colCount);
+        colsWrap.style.columnGap = `${gapPx}px`;
+        if (Number(st.column_rule_mm) > 0) {
+            const ruleColor = tbSafeCssColor(st.column_rule_color, 'lightgrey');
+            colsWrap.style.columnRule = `${Math.max(1, Number(st.column_rule_mm) * 2.5)}px solid ${ruleColor}`;
+        }
+        colsWrap.appendChild(tbBuildMarkdownSectionFragment(remainingBody, isPlain));
+        boxEl.appendChild(colsWrap);
     } else {
-        innerHtml = tbMarkdownSectionToHtml(remainingBody, isPlain);
+        boxEl.appendChild(tbBuildMarkdownSectionFragment(remainingBody, isPlain));
     }
 
-    canvas.innerHTML = `<div class='tbPreviewBox' style='${boxStyleParts.join(';')}'>${spannedH1Html}${innerHtml}</div>`;
+    canvas.replaceChildren(boxEl);
 }
 
 function tbApplyMarkdownAction(kind) {

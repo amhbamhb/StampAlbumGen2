@@ -256,10 +256,11 @@ fn apply_matches_and_save_left_stamp_use_uuid_uniq_key_without_collision() {
         updated_uk.starts_with("canada|Centennial Definitives 1967-73 - Coil stamps|468i|"),
         "expected UUID-suffixed uniq_key, got: {updated_uk}"
     );
-    let uuid_part = updated_uk.rsplit('|').next().unwrap_or("");
+    let trailing_segment = updated_uk.rsplit('|').next().unwrap_or("");
     assert!(
-        uuid::Uuid::parse_str(uuid_part).is_ok(),
-        "trailing uniq_key segment should be a valid UUID, got: {uuid_part}"
+        uuid::Uuid::parse_str(trailing_segment).is_ok(),
+        "trailing uniq_key segment should be a valid UUID (len={})",
+        trailing_segment.len()
     );
 
     // Also verify save_left_stamp does not collide when editing onto matching series + sg_number
@@ -285,10 +286,11 @@ fn apply_matches_and_save_left_stamp_use_uuid_uniq_key_without_collision() {
             |r| r.get(0),
         )
         .expect("read edited uniq_key");
-    let edited_uuid_part = edited_uk.rsplit('|').next().unwrap_or("");
+    let edited_trailing_segment = edited_uk.rsplit('|').next().unwrap_or("");
     assert!(
-        uuid::Uuid::parse_str(edited_uuid_part).is_ok(),
-        "save_left_stamp uniq_key should retain a UUID suffix, got: {edited_uk}"
+        uuid::Uuid::parse_str(edited_trailing_segment).is_ok(),
+        "save_left_stamp uniq_key should retain a valid UUID suffix (len={})",
+        edited_trailing_segment.len()
     );
 }
 

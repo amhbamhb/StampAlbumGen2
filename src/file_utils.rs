@@ -114,6 +114,41 @@ pub fn get_overwrite_album_from_cli() -> bool {
         .expect("OVERWRITE_ALBUM lock poisoned")
 }
 
+/// Creates a timestamped sibling backup (`<stem>.created-<YYYYMMDD-HHMMSS>[.<ext>]`)
+/// when `path` already exists on disk.
+///
+/// If a backup with the exact same second already exists, appends `-1`, `-2`, ...
+/// before the extension so earlier backups from the same second are preserved.
+/// Returns `Ok(Some(backup_path))` when a backup was written, or `Ok(None)` when
+/// `path` does not exist.
+pub fn backup_existing_file_timestamped(path: &Path) -> std::io::Result<Option<PathBuf>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return Ok(None);
+    };
+    let ts = crate::time_utils::formatted_now("%Y%m%d-%H%M%S");
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let make_candidate = |suffix: Option<usize>| {
+        let name = match (ext.is_empty(), suffix) {
+            (true, None) => format!("{stem}.created-{ts}"),
+            (false, None) => format!("{stem}.created-{ts}.{ext}"),
+            (true, Some(n)) => format!("{stem}.created-{ts}-{n}"),
+            (false, Some(n)) => format!("{stem}.created-{ts}-{n}.{ext}"),
+        };
+        path.with_file_name(name)
+    };
+    let mut backup_path = make_candidate(None);
+    let mut counter = 1usize;
+    while backup_path.exists() {
+        backup_path = make_candidate(Some(counter));
+        counter += 1;
+    }
+    std::fs::copy(path, &backup_path)?;
+    Ok(Some(backup_path))
+}
+
 /// Gets the appropriate image path, using placeholder if the original doesn't exist
 pub fn get_image_path_or_placeholder(album_name: &str, image_path: &str) -> String {
     if image_path.is_empty() {

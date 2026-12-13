@@ -1150,6 +1150,26 @@ pub fn convert_txt_to_stampalbum(
     strip_stale_page_centering_for_native_flow_pages(&mut lines);
     regenerate_stampalbum_page_banners(&mut lines);
     let content = format!("{}\n", lines.join("\n"));
+    match crate::file_utils::backup_existing_file_timestamped(output) {
+        Ok(Some(backup_path)) => {
+            log::info!(
+                "Created backup of existing .stampalbum file at {}",
+                backup_path.display()
+            );
+        }
+        Ok(None) => {}
+        Err(e) => {
+            log::error!(
+                "Failed to create backup of existing .stampalbum before overwrite ({}): {}",
+                output.display(),
+                e
+            );
+            return Err(format!(
+                "Cannot back up existing {} before overwrite: {e}",
+                output.display()
+            ));
+        }
+    }
     fs::write(output, content).map_err(|e| format!("Cannot write {}: {e}", output.display()))?;
     Ok(StampAlbumConversionReport {
         source_path: input.display().to_string(),

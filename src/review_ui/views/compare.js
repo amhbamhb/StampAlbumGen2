@@ -609,12 +609,25 @@ reviewColorRoot.style.setProperty('--column-second-bg', secondColumnColor);
 
 function b(v) { return !!v && String(v).trim().length > 0; }
 function fmt(v) { return b(v) ? String(v) : '(no info)'; }
-function html(v) { return String(v)
-  .replaceAll('&','&amp;')
-  .replaceAll('<','&lt;')
-  .replaceAll('>','&gt;')
-  .replaceAll('"','&quot;')
-  .replaceAll("'",'&#39;'); }
+function html(v) {
+  return String(v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+function safeCssColor(raw) {
+  const val = String(raw || '').trim();
+  return /^(#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8}|[a-z]{1,32})$/i.test(val) ? val : '';
+}
+function safeImageSrc(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (val.startsWith('/') && !val.startsWith('//')) return val;
+  if (/^(https?:\/\/|data:image\/)/i.test(val)) return val;
+  return '';
+}
 function row(k, v) {
     const val = fmt(v);
     const strVal = String(val).trim();
@@ -898,8 +911,9 @@ function effectiveCatalogCodeForItem(item) {
 }
 function imageBox(src, label, opts) {
   const side = opts && (opts.side === 'left' || opts.side === 'right') ? opts.side : '';
-  const hasImg = b(src);
-  const safeSrc = html(src || '');
+  const validatedSrc = safeImageSrc(src || '');
+  const hasImg = b(validatedSrc);
+  const safeSrc = html(validatedSrc);
   if (!side) {
     if (hasImg) return `<div class='imgbox'><img src='${safeSrc}' alt='${html(label)}'/></div>`;
     return `<div class='imgbox'><div class='imgph'>${html(label)}<br/>No image available</div></div>`;
@@ -2339,7 +2353,7 @@ function render(options) {
         </div>
         <div class='leftSearchRow'>
             <label for='leftSearchInput'>Search Left</label>
-            <input id='leftSearchInput' type='text' placeholder='Catalog #, series, name...' oninput='onLeftSearchInput()' value='${html(leftSearchQuery)}'/>
+            <input id='leftSearchInput' type='text' placeholder='Catalog #, series, name...' oninput='onLeftSearchInput()'/>
             <button class='leftBackButton' onclick='stepLeftSearch(-1)'>Back</button>
             <button class='leftForwardButton' onclick='stepLeftSearch(1)'>Forward</button>
             <span id='leftSearchStatus' class='badge'>Matches: 0/0</span>
@@ -2355,6 +2369,8 @@ function render(options) {
             <button class='navBtn LeftNavNextCandidateJump50MinusButton' onclick='jumpLeft(50)'>+50</button>
             <button class='navBtn LeftNavNextCandidateLastButton' onclick='lastLeft()'>Last</button>
         </div>`;
+  const leftSearchElAfter = document.getElementById('leftSearchInput');
+  if (leftSearchElAfter) leftSearchElAfter.value = leftSearchQuery;
   updateLeftSearchMatches(true);
   const rightCatalogQuery = String(document.getElementById('catalogCodeSearchInput')?.value || '');
   document.getElementById('leftPanel').innerHTML = `
@@ -2470,7 +2486,7 @@ function render(options) {
            <div class='rightBottomBlock'>
                 <div class='rightSearchRow'>
                     <label for='rightSearchInput'>Search Right</label>
-                    <input id='rightSearchInput' type='text' placeholder='ID, catalog #, name, series...' oninput='onRightSearchInput()' value='${html(rightSearchQuery)}'/>
+                    <input id='rightSearchInput' type='text' placeholder='ID, catalog #, name, series...' oninput='onRightSearchInput()'/>
                     <span id='rightSearchStatus' class='badge'>Matches: 0/0</span>
                 </div>
                 <p class='leftActionText'>${html(reason)}</p>
@@ -2480,23 +2496,42 @@ function render(options) {
                 <span class='badge'>0 candidates loaded</span>
            </div>
            <p class='leftActionText'>No Colnect candidates are loaded for this country yet. Expand <strong>Session Setup &amp; Data Sources</strong> above to import Colnect files.</p>`;
-    document.getElementById('rightPanel').innerHTML = `
-        <div class='panelCard'>
-            <div class='panelHead'>
-                <strong>No Right Candidate Visible</strong>
-                <div style='margin-top:6px; font-size:12px;'>${html(reason)}</div>
-            </div>
-            <div class='panelBody'>
-                <div class='imgph' style='text-align:left;'>
-                    <div><strong>Total candidates:</strong> ${rightAll.length}</div>
-                    <div><strong>Eligible before search:</strong> ${baseAvailCount}</div>
-                    <div><strong>Visible after search:</strong> ${avail.length}</div>
-                    <div><strong>Right search query:</strong> ${html(query || '(empty)')}</div>
-                    <div><strong>Unmatched-only filter:</strong> ${unmatchedOnly ? 'ON' : 'OFF'}</div>
-                </div>
-            </div>
-        </div>
-    `;
+    const emptyRightSearchEl = document.getElementById('rightSearchInput');
+    if (emptyRightSearchEl) emptyRightSearchEl.value = rightSearchQuery;
+    const rightPanelEl = document.getElementById('rightPanel');
+    if (rightPanelEl) {
+        const card = document.createElement('div');
+        card.className = 'panelCard';
+        const head = document.createElement('div');
+        head.className = 'panelHead';
+        const headTitle = document.createElement('strong');
+        headTitle.textContent = 'No Right Candidate Visible';
+        const headReason = document.createElement('div');
+        headReason.style.marginTop = '6px';
+        headReason.style.fontSize = '12px';
+        headReason.textContent = reason;
+        head.append(headTitle, headReason);
+        const body = document.createElement('div');
+        body.className = 'panelBody';
+        const summary = document.createElement('div');
+        summary.className = 'imgph';
+        summary.style.textAlign = 'left';
+        const addStat = (label, val) => {
+            const line = document.createElement('div');
+            const strong = document.createElement('strong');
+            strong.textContent = label;
+            line.append(strong, document.createTextNode(` ${val}`));
+            summary.appendChild(line);
+        };
+        addStat('Total candidates:', String(rightAll.length));
+        addStat('Eligible before search:', String(baseAvailCount));
+        addStat('Visible after search:', String(avail.length));
+        addStat('Right search query:', query || '(empty)');
+        addStat('Unmatched-only filter:', unmatchedOnly ? 'ON' : 'OFF');
+        body.appendChild(summary);
+        card.append(head, body);
+        rightPanelEl.replaceChildren(card);
+    }
         updateRightSearchStatus();
     restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
@@ -2528,7 +2563,7 @@ function render(options) {
         <div class='rightBottomBlock'>
         <div class='rightCatalogRow'>
             <label for='catalogCodeSearchInput'>Catalog code to assign (for catalog number replace)</label>
-            <input id='catalogCodeSearchInput' type='text' list='catalogCodeSearchList' value='${html(rightCatalogQuery)}' placeholder='Type to filter catalogs...' oninput='render({ preserveRightScroll: true })' onchange='applyRightCatalogSearchChoice()' onblur='tryApplyRightCatalogSearchChoice()' />
+            <input id='catalogCodeSearchInput' type='text' list='catalogCodeSearchList' placeholder='Type to filter catalogs...' oninput='render({ preserveRightScroll: true })' onchange='applyRightCatalogSearchChoice()' onblur='tryApplyRightCatalogSearchChoice()' />
             <datalist id='catalogCodeSearchList'></datalist>
             <select id='catalogCodeSelect' onchange='rememberCatalogCode()'>
                 ${rightCatalogOptions}
@@ -2536,7 +2571,7 @@ function render(options) {
         </div>
         <div class='rightSearchRow'>
             <label for='rightSearchInput'>Search Right</label>
-            <input id='rightSearchInput' type='text' placeholder='ID, catalog #, name, series...' oninput='onRightSearchInput()' value='${html(rightSearchQuery)}'/>
+            <input id='rightSearchInput' type='text' placeholder='ID, catalog #, name, series...' oninput='onRightSearchInput()'/>
             <button class='navBtn rightBackButton' onclick='jumpRight(-1)'>Back</button>
             <button class='rightForwardButton' onclick='jumpRight(1)'>Forward</button>
             <span id='rightSearchStatus' class='badge'>Matches: 0/0</span>
@@ -2553,6 +2588,10 @@ function render(options) {
         </div>
  
         </div>`;
+  const catSearchElAfter = document.getElementById('catalogCodeSearchInput');
+  if (catSearchElAfter) catSearchElAfter.value = rightCatalogQuery;
+  const rightSearchElAfter = document.getElementById('rightSearchInput');
+  if (rightSearchElAfter) rightSearchElAfter.value = rightSearchQuery;
   updateRightSearchStatus();
   document.getElementById('rightPanel').innerHTML = `
         <div class='panelCard'>
@@ -3382,7 +3421,16 @@ function updateLeftEditorPreviewIdentity() {
     const parts = [];
     if (cat || sg) parts.push(`${cat ? cat + ' ' : ''}${sg || '(no #)'}`);
     if (yr) parts.push(yr);
-    idEl.innerHTML = `<strong>${html(parts.join(' · ') || 'New Stamp Draft')}</strong>${series ? `<br/><span>${html(series)}</span>` : ''}`;
+    const strongEl = document.createElement('strong');
+    strongEl.textContent = parts.join(' · ') || 'New Stamp Draft';
+    if (series) {
+        const brEl = document.createElement('br');
+        const spanEl = document.createElement('span');
+        spanEl.textContent = series;
+        idEl.replaceChildren(strongEl, brEl, spanEl);
+    } else {
+        idEl.replaceChildren(strongEl);
+    }
 }
 
 function collectLeftEditorDraftPayload() {
@@ -5350,8 +5398,9 @@ function summarizeStampStylePills(style) {
 function renderStampStylePillsHtml(pills) {
     if (!pills || !pills.length) return '';
     const chips = pills.map(p => {
-        const sw = p.swatch
-            ? `<span class='stampStylePillSwatch' style='background:${html(p.swatch)};'></span>`
+        const swatchColor = safeCssColor(p.swatch);
+        const sw = swatchColor
+            ? `<span class='stampStylePillSwatch' style='background:${html(swatchColor)};'></span>`
             : '';
         return `<span class='stampStylePill'>${sw}${html(p.text)}</span>`;
     }).join('');
@@ -5850,14 +5899,29 @@ function updateStampStylePreview() {
     }
     const pillsWrap = document.getElementById('stampStyleModalSummaryPills');
     if (pillsWrap) {
-        pillsWrap.innerHTML = pills.length
-            ? pills.map(p => {
-                const sw = p.swatch
-                    ? `<span class='stampStylePillSwatch' style='background:${html(p.swatch)};'></span>`
-                    : '';
-                return `<span class='stampStylePill'>${sw}${html(p.text)}</span>`;
-            }).join('')
-            : `<span style='font-size:11.5px;color:#64748b;'>Inherits all defaults from your album config.</span>`;
+        if (pills.length) {
+            const frag = document.createDocumentFragment();
+            pills.forEach(p => {
+                const pillEl = document.createElement('span');
+                pillEl.className = 'stampStylePill';
+                const swatchColor = safeCssColor(p.swatch);
+                if (swatchColor) {
+                    const swEl = document.createElement('span');
+                    swEl.className = 'stampStylePillSwatch';
+                    swEl.style.backgroundColor = swatchColor;
+                    pillEl.appendChild(swEl);
+                }
+                pillEl.appendChild(document.createTextNode(String(p.text || '')));
+                frag.appendChild(pillEl);
+            });
+            pillsWrap.replaceChildren(frag);
+        } else {
+            const emptyEl = document.createElement('span');
+            emptyEl.style.fontSize = '11.5px';
+            emptyEl.style.color = '#64748b';
+            emptyEl.textContent = 'Inherits all defaults from your album config.';
+            pillsWrap.replaceChildren(emptyEl);
+        }
     }
 }
 
@@ -6616,14 +6680,70 @@ function isLikelyImageFile(file) {
 
 function extractImageUrlFromHtmlSnippet(htmlText) {
     if (!b(htmlText)) return '';
-    try {
-        const doc = new DOMParser().parseFromString(htmlText, 'text/html');
-        const img = doc.querySelector('img[src]');
-        const src = img ? String(img.getAttribute('src') || '').trim() : '';
-        if (src) return src;
-    } catch (_) {}
-    const m = String(htmlText).match(/<img[^>]+src=["']([^"']+)["']/i);
-    return m && m[1] ? m[1].trim() : '';
+    const raw = String(htmlText);
+    const len = raw.length;
+    const isWs = (ch) => ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
+    let i = 0;
+    while (i < len) {
+        const lt = raw.indexOf('<', i);
+        if (lt === -1) return '';
+        const next4 = raw.slice(lt, lt + 4).toLowerCase();
+        const afterName = lt + 4 < len ? raw[lt + 4] : '';
+        if (next4 !== '<img' || (afterName && !isWs(afterName) && afterName !== '/' && afterName !== '>')) {
+            i = lt + 1;
+            continue;
+        }
+        let pos = lt + 4;
+        while (pos < len) {
+            while (pos < len && isWs(raw[pos])) pos += 1;
+            if (pos >= len) return '';
+            if (raw[pos] === '>') {
+                pos += 1;
+                break;
+            }
+            if (raw[pos] === '/') {
+                pos += 1;
+                continue;
+            }
+            const nameStart = pos;
+            while (pos < len && !isWs(raw[pos]) && raw[pos] !== '=' && raw[pos] !== '>' && raw[pos] !== '/') {
+                pos += 1;
+            }
+            const attrName = raw.slice(nameStart, pos).toLowerCase();
+            while (pos < len && isWs(raw[pos])) pos += 1;
+            let attrVal = '';
+            if (pos < len && raw[pos] === '=') {
+                pos += 1;
+                while (pos < len && isWs(raw[pos])) pos += 1;
+                if (pos < len && (raw[pos] === '"' || raw[pos] === "'")) {
+                    const quote = raw[pos];
+                    pos += 1;
+                    const valStart = pos;
+                    const endQuote = raw.indexOf(quote, pos);
+                    if (endQuote === -1) {
+                        attrVal = raw.slice(valStart);
+                        pos = len;
+                    } else {
+                        attrVal = raw.slice(valStart, endQuote);
+                        pos = endQuote + 1;
+                    }
+                } else {
+                    const valStart = pos;
+                    while (pos < len && !isWs(raw[pos]) && raw[pos] !== '>') {
+                        pos += 1;
+                    }
+                    attrVal = raw.slice(valStart, pos);
+                }
+            }
+            if (attrName === 'src' && attrVal) {
+                const decoded = attrVal.trim().replace(/&(?:amp|#38|#x26);/gi, '&');
+                const safe = safeImageSrc(decoded);
+                if (safe) return safe;
+            }
+        }
+        i = pos;
+    }
+    return '';
 }
 
 function extractFirstUrlFromUriList(uriList) {
