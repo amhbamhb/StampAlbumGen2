@@ -12,8 +12,8 @@ use tempfile::TempDir;
 fn test_album_stamp_img_new_setting_parameter_usage() {
     // Read the source files to check parameter usage
     let config_rs = fs::read_to_string("src/config.rs").expect("Failed to read config.rs");
-    let album_globals_rs = fs::read_to_string("src/album_globals/generator.rs")
-        .expect("Failed to read album_globals/generator.rs");
+    let album_globals_rs = fs::read_to_string("src/album_globals/generator/mod.rs")
+        .expect("Failed to read album_globals/generator/mod.rs");
     let album_utils_rs = fs::read_to_string("src/album_utils/globals.rs")
         .expect("Failed to read album_utils/globals.rs")
         .replace("\r\n", "\n");
@@ -80,8 +80,8 @@ fn test_album_stamp_img_new_setting_parameter_usage() {
 /// Test to identify specific lines where width parameter is missing
 #[test]
 fn test_identify_missing_width_usage() {
-    let album_globals_rs = fs::read_to_string("src/album_globals/generator.rs")
-        .expect("Failed to read album_globals/generator.rs");
+    let album_globals_rs = fs::read_to_string("src/album_globals/generator/mod.rs")
+        .expect("Failed to read album_globals/generator/mod.rs");
     let lines: Vec<&str> = album_globals_rs.lines().collect();
 
     let mut missing_width_lines = Vec::new();

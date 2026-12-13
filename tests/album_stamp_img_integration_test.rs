@@ -101,8 +101,8 @@ fn test_album_stamp_img_new_setting_command_format() {
 /// Test to verify the parameter usage pattern is consistent across the codebase
 #[test]
 fn test_parameter_usage_consistency() {
-    let album_globals_content = fs::read_to_string("src/album_globals/generator.rs")
-        .expect("Failed to read album_globals/generator.rs");
+    let album_globals_content = fs::read_to_string("src/album_globals/generator/mod.rs")
+        .expect("Failed to read album_globals/generator/mod.rs");
 
     // Count all usages of each parameter
     let w_mm_usage = album_globals_content.matches("extra_width_mm").count();
@@ -113,7 +113,7 @@ fn test_parameter_usage_consistency() {
     let usage_delta = w_mm_usage.abs_diff(h_mm_usage);
     assert!(
         usage_delta <= 5,
-        "Width/height parameter usage drifted too far in album_globals/generator.rs. Found w_mm: {}, h_mm: {}",
+        "Width/height parameter usage drifted too far in album_globals/generator/mod.rs. Found w_mm: {}, h_mm: {}",
         w_mm_usage,
         h_mm_usage
     );
@@ -174,8 +174,8 @@ fn test_default_values_consistency() {
 /// Test to verify that the changes we made solve the original issue
 #[test]
 fn test_issue_resolution() {
-    let album_globals_content = fs::read_to_string("src/album_globals/generator.rs")
-        .expect("Failed to read album_globals/generator.rs");
+    let album_globals_content = fs::read_to_string("src/album_globals/generator/mod.rs")
+        .expect("Failed to read album_globals/generator/mod.rs");
 
     // These are the specific lines that were missing width parameter usage
 
@@ -195,7 +195,7 @@ fn test_issue_resolution() {
     for pattern in required_patterns {
         assert!(
             compact_content.contains(pattern),
-            "Pattern '{}' should exist in album_globals/generator.rs",
+            "Pattern '{}' should exist in album_globals/generator/mod.rs",
             pattern
         );
     }
