@@ -1892,35 +1892,7 @@ pub(super) struct ReviewHandlersStateRequests {
     pub(super) pdf_renderer: String,
     pub(super) catalog_family_options: Vec<String>,
 }
-// struct ReviewHandlersStateRequests {
-//     // server: Server,
-//     conn: Connection,
-//     db_path: String,
-//     album_name: String,
-//     html: String,
-//     right_map: HashMap<String, RightCandidate>,
-//     default_catalog_code: String,
-//     default_sort_mode: String,
-//     odd_row_color: String,
-//     even_row_color: String,
-//     first_column_color: String,
-//     second_column_color: String,
-//     series_default_checked: bool,
-//     description_default_checked: bool,
-//     watermark_default_checked: bool,
-//     design_default_checked: bool,
-//     engraving_default_checked: bool,
-//     perforation_default_checked: bool,
-//     context_default_checked: bool,
-//     colnect_links_default_checked: bool,
-//     colnect_image_url_default_checked: bool,
-//     colnect_metadata_default_checked: bool,
-//     replace_sg_number_default_checked: bool,
-//     right_unmatched_only_default_checked: bool,
-//     albumeasy_auto_generate_pdf_default: bool,
-//     albumeasy_cli_configured: bool,
-//     catalog_family_options: Vec<String>,
-// }
+
 fn find_latest_album_txt_for_conversion(album_dir: &Path, album_name: &str) -> Option<PathBuf> {
     let primary_names = [
         format!("{album_name}.txt").to_ascii_lowercase(),

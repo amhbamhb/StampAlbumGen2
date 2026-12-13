@@ -36,7 +36,6 @@ pub use http_handlers::is_allowed_image_file;
 mod http_utils;
 mod pdf_generation;
 mod text_blocks_api;
-// mod report_generation;
 mod ui_state;
 
 #[cfg(any(windows, test))]
@@ -4402,37 +4401,6 @@ pub fn run_review_ui(
         log_runtime_event("Review UI: waiting for bootstrap tab to load compare view...");
     }
 
-    // struct ReviewState {
-    //     reload_requested: bool,
-    //     return_to_start_requested: bool,
-    //     conn: Connection,
-    //     db_path: String,
-    //     album_name: String,
-    //     html: String,
-    //     right_map: HashMap<String, RightCandidate>,
-    //     default_catalog_code: String,
-    //     default_sort_mode: String,
-    //     odd_row_color: String,
-    //     even_row_color: String,
-    //     first_column_color: String,
-    //     second_column_color: String,
-    //     series_default_checked: bool,
-    //     description_default_checked: bool,
-    //     watermark_default_checked: bool,
-    //     design_default_checked: bool,
-    //     engraving_default_checked: bool,
-    //     perforation_default_checked: bool,
-    //     context_default_checked: bool,
-    //     colnect_links_default_checked: bool,
-    //     colnect_image_url_default_checked: bool,
-    //     colnect_metadata_default_checked: bool,
-    //     replace_sg_number_default_checked: bool,
-    //     right_unmatched_only_default_checked: bool,
-    //     albumeasy_auto_generate_pdf_default: bool,
-    //     albumeasy_cli_configured: bool,
-    //     catalog_family_options: Vec<String>,
-    // }
-    // When calling serve_review_requests:
     let review_state = serve_review_requests(
         &server,
         ReviewHandlersStateRequests {
