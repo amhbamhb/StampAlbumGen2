@@ -93,7 +93,8 @@ fn config_template_key_usage_audit() {
         "No keys parsed from config_template.toml"
     );
 
-    let config_rs = fs::read_to_string("src/config.rs").expect("Failed to read src/config.rs");
+    let config_rs =
+        fs::read_to_string("src/config/schema.rs").expect("Failed to read src/config/schema.rs");
 
     let mut rs_files = Vec::new();
     collect_rs_files(Path::new("src"), &mut rs_files);
@@ -122,7 +123,7 @@ fn config_template_key_usage_audit() {
             let refs = count_occurrences(&content, &item.key);
             total_refs += refs;
 
-            if path != Path::new("src/config.rs") {
+            if !path.starts_with(Path::new("src/config")) {
                 non_config_refs += refs;
             }
         }
@@ -141,7 +142,9 @@ fn config_template_key_usage_audit() {
     println!("single runtime ref   : {}", low_runtime_refs.len());
 
     if !disconnected.is_empty() {
-        println!("\\nDisconnected keys (present in template, not declared in src/config.rs):");
+        println!(
+            "\\nDisconnected keys (present in template, not declared in src/config/schema.rs):"
+        );
         for k in &disconnected {
             println!("  - {} (line {})", k.full_key, k.line_number);
         }
@@ -178,7 +181,7 @@ fn config_template_key_usage_audit() {
     if strict_usage {
         assert!(
             disconnected.is_empty(),
-            "Strict mode: found disconnected config keys (template key not declared in src/config.rs)"
+            "Strict mode: found disconnected config keys (template key not declared in src/config/schema.rs)"
         );
         assert!(
             no_runtime_refs.is_empty(),

@@ -11,7 +11,8 @@ use tempfile::TempDir;
 #[test]
 fn test_album_stamp_img_new_setting_parameter_usage() {
     // Read the source files to check parameter usage
-    let config_rs = fs::read_to_string("src/config.rs").expect("Failed to read config.rs");
+    let config_rs =
+        fs::read_to_string("src/config/schema.rs").expect("Failed to read src/config/schema.rs");
     let album_globals_rs = fs::read_to_string("src/album_globals/generator/mod.rs")
         .expect("Failed to read album_globals/generator/mod.rs");
     let album_utils_rs = fs::read_to_string("src/album_utils/globals.rs")
