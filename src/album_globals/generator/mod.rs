@@ -1,3 +1,9 @@
+pub mod commemorative_layout;
+pub mod emit;
+pub mod helpers;
+pub mod layout;
+pub(crate) mod postprocess;
+
 use super::constants::MONTH_NAMES;
 use super::globals::{compute_usable_height, write_globals};
 use super::helpers::{
@@ -7,12 +13,11 @@ use super::helpers::{
 };
 
 use super::structs::Stamp;
-use crate::album_globals::generator_new::helpers::RowSpacingMode;
-use crate::album_globals::generator_new::layout;
 use crate::album_utils::clean_text;
 use crate::config::load_effective_config;
 use crate::db_utils::{get_all_series, init_db};
 use crate::image_utils::{calc_mm_per_pixel_embedded, estimate_real_dimensions};
+use helpers::RowSpacingMode;
 use log::{error, info, warn};
 use rusqlite::Connection;
 use std::fs::File;
@@ -1112,7 +1117,7 @@ fn stamp_content_height_with_policy(
         None
     };
     let label = if show_catalog_numbers {
-        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+        crate::album_globals::generator::emit::resolve_stamp_heading_label(
             config,
             stamp.attrs.get("catalog_code").map(String::as_str),
         )
@@ -1129,7 +1134,7 @@ fn stamp_content_height_with_policy(
     let sh_font = config.stamp_heading_font.as_deref().unwrap_or("HN");
     let heading_size = config.stamp_heading_size.unwrap_or(10.0) as i32;
     let heading_lines =
-        crate::album_globals::generator_new::emit::estimate_stamp_heading_line_count_with_policy_capped(
+        crate::album_globals::generator::emit::estimate_stamp_heading_line_count_with_policy_capped(
             &label,
             number,
             heading_name,
@@ -1207,7 +1212,7 @@ fn stamp_content_width_with_policy(
         config.include_perforation.unwrap_or(true),
     );
     let label = if show_catalog_numbers {
-        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+        crate::album_globals::generator::emit::resolve_stamp_heading_label(
             config,
             stamp.attrs.get("catalog_code").map(String::as_str),
         )
@@ -1234,7 +1239,7 @@ fn stamp_content_width_with_policy(
         .or_else(|| stamp.attrs.get("perforation"))
         .map(String::as_str);
 
-    let heading_w = crate::album_globals::generator_new::emit::format_stamp_heading_with_policy(
+    let heading_w = crate::album_globals::generator::emit::format_stamp_heading_with_policy(
         &label,
         number,
         stamp_name,
@@ -1766,7 +1771,7 @@ where
     }
 
     // Emit page header for first stamp page
-    let _ = crate::album_globals::generator_new::layout::write_stamp_page_header(
+    let _ = crate::album_globals::generator::layout::write_stamp_page_header(
         &mut output,
         starting_page_number,
         &config,
@@ -1889,7 +1894,7 @@ where
     // Treat series_list as Vec<String> (series names). We don't filter by year here.
     let filtered_series: Vec<String> = series_list.to_vec();
     let _series_count = filtered_series.len();
-    crate::album_globals::generator_new::for_each_series(conn, series_order_slice, | _series_idx, series | {
+    crate::album_globals::generator::for_each_series(conn, series_order_slice, | _series_idx, series | {
         if let Some(cb) = page_callback.as_mut() {
             cb(page_counter);
         }
@@ -1897,7 +1902,7 @@ where
         let stamps_iter = if let Some(selected) = prepared.as_ref() {
             selected.get(series).cloned().unwrap_or_default()
         } else {
-            crate::album_globals::generator_new::helpers::
+            crate::album_globals::generator::helpers::
                 fetch_and_filter_stamps(conn, series, passed_start_year, passed_end_year)
                 .expect("Failed to get stamps")
         };
@@ -2046,9 +2051,9 @@ where
             // If pixel dims are present (placeholders set them later), print them too.
             let diag_px_w = s.image_width_px.unwrap_or(0);
             let diag_px_h = s.image_height_px.unwrap_or(0);
-            let _ = crate::album_globals::generator_new::helpers::emit_stamp_diag(
+            let _ = crate::album_globals::generator::helpers::emit_stamp_diag(
                 &mut output,
-                &crate::album_globals::generator_new::helpers::StampDiag {
+                &crate::album_globals::generator::helpers::StampDiag {
                     sg: &diag_sg,
                     source: est_source,
                     est_w_mm: diag_w_mm,
@@ -2077,7 +2082,7 @@ where
                     .map(|v| v.as_str())
                     .unwrap_or("");
                 let year_str = s.attrs.get("year").map(|v| v.as_str()).unwrap_or("");
-                let ph_opts = crate::album_globals::generator_new::helpers::PlaceholderCallOptions {
+                let ph_opts = crate::album_globals::generator::helpers::PlaceholderCallOptions {
                     album_name,
                     series_name: Some(series),
                     catalog_number: catalog_num,
@@ -2087,7 +2092,7 @@ where
                     mm_per_pixel_w: Some(mm_per_pixel_w),
                     mm_per_pixel_h: Some(mm_per_pixel_h),
                 };
-                if let Some((rel, px_w, px_h)) = crate::album_globals::generator_new::helpers::
+                if let Some((rel, px_w, px_h)) = crate::album_globals::generator::helpers::
                     ensure_placeholder_for_stamp_and_update_db(conn, &ph_opts, Some(&mut output))
                 {
                     s.image_path = rel;
@@ -2099,7 +2104,7 @@ where
 
         // COMMEMORATIVE SEPARATION: Check if this series has commemoratives and route accordingly
         let (commemorative_stamps, regular_stamps): (Vec<Stamp>, Vec<Stamp>) = stamps_vec.into_iter().partition(|stamp| {
-            crate::album_globals::generator_new::commemorative_layout::is_commemorative(stamp, passed_start_year)
+            crate::album_globals::generator::commemorative_layout::is_commemorative(stamp, passed_start_year)
         });
 
         // If this series has commemoratives, emit them using the nice layout
@@ -2387,7 +2392,7 @@ where
                         }
                         *emitted = true;
                         if block.page_break_after {
-                            let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                            let _ = crate::album_globals::generator::layout::start_stamp_page(
                                 &mut output,
                                 &mut page_counter,
                                 &config,
@@ -2412,7 +2417,7 @@ where
                 .filter(|b| b.anchor_key.trim().eq_ignore_ascii_case(series.trim()))
             {
                 if block.page_break_before && (rows_on_page > 0 || current_height > 0.0) {
-                    let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                    let _ = crate::album_globals::generator::layout::start_stamp_page(
                         &mut output,
                         &mut page_counter,
                         &config,
@@ -2428,7 +2433,7 @@ where
                 .is_ok()
                 {
                     if block.page_break_after {
-                        let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                        let _ = crate::album_globals::generator::layout::start_stamp_page(
                             &mut output,
                             &mut page_counter,
                             &config,
@@ -2544,7 +2549,7 @@ where
                 // conservative page-fit check instead.
                 if force_new_page {
                     // start a new page using the centralized layout helper
-                    let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                    let _ = crate::album_globals::generator::layout::start_stamp_page(
                         &mut output,
                         &mut page_counter,
                         &config,
@@ -2711,7 +2716,7 @@ where
                 // Delegate header emission to layout helper which writes the
                 // page vspace markers and header lines and returns the
                 // total vertical millimetre height consumed.
-                match crate::album_globals::generator_new::layout::write_header_block(
+                match crate::album_globals::generator::layout::write_header_block(
                     &mut output,
                     &pending_lines,
                     v_before,
@@ -2778,7 +2783,7 @@ where
             } else {
                 RowSpacingMode::FS
             };
-            let _ = crate::album_globals::generator_new::layout::emit_row_start(&mut output, row_mode, &config);
+            let _ = crate::album_globals::generator::layout::emit_row_start(&mut output, row_mode, &config);
 
             // row start written (diagnostics suppressed)
             for stamp in stamps_in_row {
@@ -2907,7 +2912,7 @@ where
                 );
                 let hide_heading_colnect_name = !resolve_vis(&stamp_vis, "stamp_name", true);
                 let heading_label = if show_stamp_catalog_numbers {
-                    crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+                    crate::album_globals::generator::emit::resolve_stamp_heading_label(
                         &config,
                         Some(heading_catalog_code.as_str()),
                     )
@@ -2999,7 +3004,7 @@ where
                             .get("colnect_perforation")
                             .or_else(|| stamp.attrs.get("perforation"))
                             .map(|s| s.as_str());
-                        let ctx = crate::album_globals::generator_new::emit::EmitContext {
+                        let ctx = crate::album_globals::generator::emit::EmitContext {
                             emit_width,
                             emit_height,
                             image_path,
@@ -3026,7 +3031,7 @@ where
                             );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
-                        let _ = crate::album_globals::generator_new::emit::emit_stamp_with_policy(&mut output, true, &ctx, stamp_text_policy.as_ref());
+                        let _ = crate::album_globals::generator::emit::emit_stamp_with_policy(&mut output, true, &ctx, stamp_text_policy.as_ref());
                     }
                 } else {
                     let _safe_series = clean_text(series)
@@ -3145,7 +3150,7 @@ where
 
                         // sgnum already contains Scott number (or SG fallback), use for both DB and filename
                         let _sg_for_db = stamp.attrs.get("sg_number").map(|v| v.as_str()).unwrap_or("");
-                        let ph_call_opts = crate::album_globals::generator_new::helpers::PlaceholderCallOptions {
+                        let ph_call_opts = crate::album_globals::generator::helpers::PlaceholderCallOptions {
                             album_name,
                             series_name: Some(series),
                             catalog_number: &sgnum,
@@ -3155,7 +3160,7 @@ where
                             mm_per_pixel_w: Some(mm_per_pixel_w),
                             mm_per_pixel_h: Some(mm_per_pixel_h),
                         };
-                        if let Some((rel_path, _, _)) = crate::album_globals::generator_new::helpers::ensure_placeholder_for_stamp_and_update_db(
+                        if let Some((rel_path, _, _)) = crate::album_globals::generator::helpers::ensure_placeholder_for_stamp_and_update_db(
                             conn,
                             &ph_call_opts,
                             Some(&mut output),
@@ -3177,7 +3182,7 @@ where
                             .get("colnect_perforation")
                             .or_else(|| stamp.attrs.get("perforation"))
                             .map(|s| s.as_str());
-                        let ctx = crate::album_globals::generator_new::emit::EmitContext {
+                        let ctx = crate::album_globals::generator::emit::EmitContext {
                             emit_width,
                             emit_height,
                             image_path: &img_rel,
@@ -3204,7 +3209,7 @@ where
                             );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
-                        let _ = crate::album_globals::generator_new::emit::emit_stamp_with_policy(&mut output, true, &ctx, stamp_text_policy.as_ref());
+                        let _ = crate::album_globals::generator::emit::emit_stamp_with_policy(&mut output, true, &ctx, stamp_text_policy.as_ref());
                     } else {
                         // Could not create a placeholder; fall back to the textual box
                         let sh_font = config
@@ -3218,7 +3223,7 @@ where
                             .get("colnect_perforation")
                             .or_else(|| stamp.attrs.get("perforation"))
                             .map(|s| s.as_str());
-                        let ctx = crate::album_globals::generator_new::emit::EmitContext {
+                        let ctx = crate::album_globals::generator::emit::EmitContext {
                             emit_width,
                             emit_height,
                             image_path: "Image\\nNot\\nAvailable",
@@ -3245,7 +3250,7 @@ where
                             );
                             let _ = writeln!(output, "{}{}", crate::native_pdf::stamp_style::NATIVE_STAMP_STYLE_MARKER, style_json.trim().replace('\r', "").replace('\n', " "));
                         }
-                        let _ = crate::album_globals::generator_new::emit::emit_stamp_with_policy(&mut output, false, &ctx, stamp_text_policy.as_ref());
+                        let _ = crate::album_globals::generator::emit::emit_stamp_with_policy(&mut output, false, &ctx, stamp_text_policy.as_ref());
                         let _ = writeln!(output, "# PAGE_FIT_STATE step=\"stamp_emitted\" series=\"{}\" img=\"{}\" emit_h=\"{:.2}\" current=\"{:.2}\"",
                                 clean_text(series).replace('\n', " ").replace('"', "'"), image_path, emit_height, current_height + total_row_height);
                     }
@@ -3264,7 +3269,7 @@ where
                 .filter(|b| b.anchor_key.trim().eq_ignore_ascii_case(series.trim()))
             {
                 if block.page_break_before && (rows_on_page > 0 || current_height > 0.0) {
-                    let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                    let _ = crate::album_globals::generator::layout::start_stamp_page(
                         &mut output,
                         &mut page_counter,
                         &config,
@@ -3280,7 +3285,7 @@ where
                 .is_ok()
                 {
                     if block.page_break_after {
-                        let _ = crate::album_globals::generator_new::layout::start_stamp_page(
+                        let _ = crate::album_globals::generator::layout::start_stamp_page(
                             &mut output,
                             &mut page_counter,
                             &config,
@@ -3443,11 +3448,7 @@ fn center_tmp_pages(
     config: &crate::config::Config,
     usable_height: f64,
 ) -> std::io::Result<()> {
-    crate::album_globals::generator_new::postprocess::center_tmp_pages(
-        tmp_path,
-        config,
-        usable_height,
-    )
+    crate::album_globals::generator::postprocess::center_tmp_pages(tmp_path, config, usable_height)
 }
 
 /// Exact `config.toml`-driven heading, caption, and box geometry preview for a
@@ -3533,7 +3534,7 @@ pub fn preview_stamp_text_for_rowid_with_policy(
         .map_err(|e| format!("Stamp rowid {rowid} not found: {e}"))?;
 
     let year_opt = if year > 0 { Some(year) } else { None };
-    let fetched = crate::album_globals::generator_new::helpers::fetch_and_filter_stamps(
+    let fetched = crate::album_globals::generator::helpers::fetch_and_filter_stamps(
         conn, &series, year_opt, year_opt,
     )
     .map_err(|e| format!("Failed to load stamp metadata for preview: {e}"))?;
@@ -3657,7 +3658,7 @@ pub fn preview_stamp_text_for_rowid_with_policy(
         config.include_perforation.unwrap_or(true),
     );
     let heading_label = if include_catalog_numbers {
-        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+        crate::album_globals::generator::emit::resolve_stamp_heading_label(
             config,
             Some(heading_catalog_code.as_str()),
         )
@@ -3680,7 +3681,7 @@ pub fn preview_stamp_text_for_rowid_with_policy(
         .or_else(|| stamp.attrs.get("perforation"))
         .map(|s| s.as_str());
     let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_w, config);
-    let heading = crate::album_globals::generator_new::emit::format_stamp_heading_with_policy(
+    let heading = crate::album_globals::generator::emit::format_stamp_heading_with_policy(
         &heading_label,
         &sgnum,
         stamp_name,
@@ -4070,7 +4071,7 @@ pub fn preview_stamp_draft_with_policy(
     // Seed non-edited DB columns (denomination, color, mint/used, month/day, image dimensions,
     // colnect_id, saved native_style_json) using the same loader rules as album generation.
     let loaded_row = req.rowid.and_then(|rowid| {
-        crate::album_globals::generator_new::helpers::load_stamp_stub_and_meta_by_rowid(conn, rowid)
+        crate::album_globals::generator::helpers::load_stamp_stub_and_meta_by_rowid(conn, rowid)
             .ok()
             .flatten()
     });
@@ -4084,8 +4085,8 @@ pub fn preview_stamp_draft_with_policy(
     });
     let (mut draft_stub, mut draft_meta) = loaded_row.unwrap_or_else(|| {
         (
-            crate::album_globals::generator_new::helpers::empty_stamp_stub(),
-            crate::album_globals::generator_new::helpers::StoredColnectMeta::default(),
+            crate::album_globals::generator::helpers::empty_stamp_stub(),
+            crate::album_globals::generator::helpers::StoredColnectMeta::default(),
         )
     });
 
@@ -4144,7 +4145,7 @@ pub fn preview_stamp_draft_with_policy(
         &norm_vis,
     );
 
-    let stamp = crate::album_globals::generator_new::helpers::build_stamp_from_stub_and_meta(
+    let stamp = crate::album_globals::generator::helpers::build_stamp_from_stub_and_meta(
         conn,
         &draft_stub,
         Some(&draft_meta),
@@ -4223,7 +4224,7 @@ pub fn preview_stamp_draft_with_policy(
     let target_series = req.series.trim();
     let year_opt = if req.year > 0 { Some(req.year) } else { None };
     let mut series_stamps: Vec<Stamp> = if !target_series.is_empty() {
-        crate::album_globals::generator_new::helpers::fetch_and_filter_stamps(
+        crate::album_globals::generator::helpers::fetch_and_filter_stamps(
             conn,
             target_series,
             year_opt,
@@ -4303,7 +4304,7 @@ pub fn preview_stamp_draft_with_policy(
         config.include_perforation.unwrap_or(true),
     );
     let heading_label = if include_catalog_numbers {
-        crate::album_globals::generator_new::emit::resolve_stamp_heading_label(
+        crate::album_globals::generator::emit::resolve_stamp_heading_label(
             config,
             Some(heading_catalog_code.as_str()),
         )
@@ -4325,7 +4326,7 @@ pub fn preview_stamp_draft_with_policy(
         .get("colnect_perforation")
         .or_else(|| stamp.attrs.get("perforation"))
         .map(String::as_str);
-    let heading = crate::album_globals::generator_new::emit::format_stamp_heading_with_policy(
+    let heading = crate::album_globals::generator::emit::format_stamp_heading_with_policy(
         &heading_label,
         &sgnum,
         stamp_name,
@@ -4375,6 +4376,25 @@ fn should_force_new_page_before_header(
 ) -> bool {
     (rows_on_page > 0 || current_height > 0.0)
         && (current_height + conservative_needed > usable_height)
+}
+
+/// Helper: return list of series from the database using existing wrapper.
+pub fn list_series(conn: &Connection, _order: Option<&str>) -> rusqlite::Result<Vec<String>> {
+    stamp_album_db::get_all_series(conn)
+}
+
+/// Iterate series and invoke a callback for each series.
+///
+/// The callback receives the series index and the series name.
+pub fn for_each_series<F>(conn: &Connection, order: Option<&str>, mut cb: F) -> rusqlite::Result<()>
+where
+    F: FnMut(usize, &str),
+{
+    let series = crate::db_utils::get_all_series(conn, order)?;
+    for (i, s) in series.iter().enumerate() {
+        cb(i, s);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

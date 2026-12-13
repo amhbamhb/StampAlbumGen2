@@ -1,4 +1,4 @@
-use stamp_album_gen2::album_globals::generator_new::helpers;
+use stamp_album_gen2::album_globals::generator::helpers;
 
 #[test]
 fn test_fetch_and_filter_stamps_basic() {

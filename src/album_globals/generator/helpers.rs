@@ -35,9 +35,6 @@ pub struct PlaceholderCallOptions<'a> {
     pub mm_per_pixel_h: Option<f32>,
 }
 
-// Local copy of helper functions so the refactor can be worked on inside
-// `generator_new` without changing behavior. These mirror the existing
-// `crate::album_globals::helpers` implementations and will be unified later.
 pub enum RowSpacingMode {
     ES,
     JS,

@@ -1,5 +1,5 @@
-use crate::album_globals::generator_new::helpers::RowSpacingMode;
-use crate::album_globals::generator_new::layout;
+use crate::album_globals::generator::helpers::RowSpacingMode;
+use crate::album_globals::generator::layout;
 use log::info;
 use std::io::Write;
 use std::path::Path;
@@ -414,7 +414,7 @@ pub async fn write_globals<W: Write>(
                 // Ensure page sections begin with a row start when enabled
                 if cfg_row_start_es {
                     // Use centralized helper to emit ROW_START_ES
-                    let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                    let _ = crate::album_globals::generator::layout::emit_row_start(
                         writer,
                         RowSpacingMode::FS,
                         &cfg,
@@ -432,7 +432,7 @@ pub async fn write_globals<W: Write>(
             let _ = layout::write_page_start(writer);
             // Follow PAGE_START with a ROW_START_ES so the page has an initialized row
             if cfg_row_start_es {
-                let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                let _ = crate::album_globals::generator::layout::emit_row_start(
                     writer,
                     RowSpacingMode::FS,
                     &cfg,
@@ -550,7 +550,7 @@ pub async fn write_globals<W: Write>(
                     if let Some(cp) = coat_path_opt.as_ref() {
                         // Emit a row start before the coat (large vertical element)
                         if cfg_row_start_es {
-                            let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                            let _ = crate::album_globals::generator::layout::emit_row_start(
                                 writer,
                                 RowSpacingMode::FS,
                                 &cfg,
@@ -564,7 +564,7 @@ pub async fn write_globals<W: Write>(
                         let coat_w = cfg.flag_cover_coat_img_w_mm.unwrap_or(80.0);
                         let coat_h = cfg.flag_cover_coat_img_h_mm.unwrap_or(100.0);
                         let _ = writeln!(writer, "# Coat of arms for album (if available)");
-                        let ctx = crate::album_globals::generator_new::emit::EmitContext {
+                        let ctx = crate::album_globals::generator::emit::EmitContext {
                             emit_width: coat_w as f64,
                             emit_height: coat_h as f64,
                             image_path: cp,
@@ -579,7 +579,7 @@ pub async fn write_globals<W: Write>(
                             perforation: None,
                             include_perforation: false,
                         };
-                        let _ = crate::album_globals::generator_new::emit::emit_image_only(
+                        let _ = crate::album_globals::generator::emit::emit_image_only(
                             writer,
                             &ctx,
                             Some("NO_FRAME"),
@@ -592,7 +592,7 @@ pub async fn write_globals<W: Write>(
                     if let Some(fp) = flag_path_opt.as_ref() {
                         // Emit a small-row_start before the flag (HN 1 as requested)
                         if cfg_row_start_es {
-                            let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                            let _ = crate::album_globals::generator::layout::emit_row_start(
                                 writer,
                                 RowSpacingMode::FS,
                                 &cfg,
@@ -601,7 +601,7 @@ pub async fn write_globals<W: Write>(
                         let _ = writeln!(writer, "# Cover flag image for album");
                         let img_w = cfg.flag_cover_img_w_mm.unwrap_or(160.0);
                         let img_h = cfg.flag_cover_img_h_mm.unwrap_or(80.0);
-                        let ctx = crate::album_globals::generator_new::emit::EmitContext {
+                        let ctx = crate::album_globals::generator::emit::EmitContext {
                             emit_width: img_w as f64,
                             emit_height: img_h as f64,
                             image_path: fp,
@@ -616,7 +616,7 @@ pub async fn write_globals<W: Write>(
                             perforation: None,
                             include_perforation: false,
                         };
-                        let _ = crate::album_globals::generator_new::emit::emit_image_only(
+                        let _ = crate::album_globals::generator::emit::emit_image_only(
                             writer,
                             &ctx,
                             Some("NO_FRAME"),
@@ -630,7 +630,7 @@ pub async fn write_globals<W: Write>(
                 }
                 "name" => {
                     if cfg_row_start_es {
-                        let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                        let _ = crate::album_globals::generator::layout::emit_row_start(
                             writer,
                             RowSpacingMode::FS,
                             &cfg,
@@ -661,7 +661,7 @@ pub async fn write_globals<W: Write>(
                 let title_size = max_safe_size;
 
                 let _ = layout::write_page_vspace(writer, top_vspace as f64);
-                let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                let _ = crate::album_globals::generator::layout::emit_row_start(
                     writer,
                     RowSpacingMode::FS,
                     &cfg,
@@ -684,7 +684,7 @@ pub async fn write_globals<W: Write>(
                 let title_size = cfg.flag_cover_text_only_title_size.unwrap_or(48.0);
 
                 let _ = layout::write_page_vspace(writer, top_vspace as f64);
-                let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                let _ = crate::album_globals::generator::layout::emit_row_start(
                     writer,
                     RowSpacingMode::FS,
                     &cfg,
@@ -800,7 +800,7 @@ fn add_wikipedia_section<W: Write>(
             // Add row start if configured and account for its height
             let _row_start_height = if cfg.row_start_es_enabled.unwrap_or(true) {
                 let rs_vspace = cfg.row_start_es_vspace.unwrap_or(5.0);
-                let _ = crate::album_globals::generator_new::layout::emit_row_start(
+                let _ = crate::album_globals::generator::layout::emit_row_start(
                     writer,
                     RowSpacingMode::FS,
                     cfg,

@@ -1,4 +1,4 @@
-use stamp_album_gen2::album_globals::generator_new;
+use stamp_album_gen2::album_globals::generator;
 
 #[test]
 fn test_for_each_series_basic() {
@@ -16,7 +16,7 @@ fn test_for_each_series_basic() {
     .unwrap();
 
     let mut seen: Vec<(usize, String)> = Vec::new();
-    generator_new::for_each_series(&conn, None, |i, s| {
+    generator::for_each_series(&conn, None, |i, s| {
         seen.push((i, s.to_string()));
     })
     .expect("for_each_series");

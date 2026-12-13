@@ -48,7 +48,7 @@ fn test_ensure_placeholder_for_stamp_and_update_db() {
     let mm_per_px_w = 0.5_f32; // -> 80 px
     let mm_per_px_h = 0.5_f32; // -> 50 px
 
-    let opts = stamp_album_gen2::album_globals::generator_new::helpers::PlaceholderCallOptions {
+    let opts = stamp_album_gen2::album_globals::generator::helpers::PlaceholderCallOptions {
         album_name,
         series_name: Some(series_name),
         catalog_number: sg_number,
@@ -59,7 +59,7 @@ fn test_ensure_placeholder_for_stamp_and_update_db() {
         mm_per_pixel_h: Some(mm_per_px_h),
     };
 
-    let res = stamp_album_gen2::album_globals::generator_new::helpers::ensure_placeholder_for_stamp_and_update_db(
+    let res = stamp_album_gen2::album_globals::generator::helpers::ensure_placeholder_for_stamp_and_update_db(
         &conn,
         &opts,
         None,

@@ -655,7 +655,7 @@ series_page_text_centre_format = 'PAGE_TEXT_CENTRE (HB 9 "Series: {}" 1.0)'
 
     // Also verify emit_stamp emits STAMP_HEADING_VA when sh_label is empty but stamp_name/perforation are present
     let mut emitted = Vec::new();
-    let ctx = crate::album_globals::generator_new::emit::EmitContext {
+    let ctx = crate::album_globals::generator::emit::EmitContext {
         emit_width: 35.0,
         emit_height: 40.0,
         image_path: "images/10.jpg",
@@ -670,7 +670,7 @@ series_page_text_centre_format = 'PAGE_TEXT_CENTRE (HB 9 "Series: {}" 1.0)'
         perforation: Some("14 x 13.5"),
         include_perforation: true,
     };
-    crate::album_globals::generator_new::emit::emit_stamp(&mut emitted, true, &ctx)
+    crate::album_globals::generator::emit::emit_stamp(&mut emitted, true, &ctx)
         .expect("emit stamp");
     let emitted_str = String::from_utf8(emitted).expect("utf8");
     let emitted_flat = emitted_str
