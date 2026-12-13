@@ -18,9 +18,10 @@
 | **Tier 1 §4.3**     | Split `src/review_ui.rs` (4,455L → 545L + 9 submodules)     | [#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215) | `b33455c7`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 1 §4.4**     | Split `src/config.rs` (3,204L → `src/config/` 7 files)      | [#216](https://github.com/amhbamhb/StampAlbumGen2/issues/216) | `56f6a2e9`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 1 §4.5**     | Split `src/db_utils/migrations.rs` (1,754L → 6 files)       | [#217](https://github.com/amhbamhb/StampAlbumGen2/issues/217) | `50d77542`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.6**     | Split `src/review_ui/matcher_service.rs` (2,699L → 8 files) | [#218](https://github.com/amhbamhb/StampAlbumGen2/issues/218) | `58a248a2`                                                                  | `[x]` **Committed & Pushed** |
-| **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L after Tier 0)                  | —                                                             | —                                                                           | `[ ]` Next (final Tier 1 item)      |
-| **Tier 2 §5.1–5.5** | Stateful splits & finish existing splits                    | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 1 §4.6**     | Split `src/review_ui/matcher_service.rs` (2,699L → 8 files) | [#218](https://github.com/amhbamhb/StampAlbumGen2/issues/218) | `58a248a2`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L → 4 files)                     | [#219](https://github.com/amhbamhb/StampAlbumGen2/issues/219) | `49c68093`                                                                  | `[x]` **Committed & Pushed** |
+| **Tier 2 §5.1**     | Split `src/native_pdf/albumeasy.rs` (4,776L)                | —                                                             | —                                                                           | `[ ]` Next (Tier 2 start)           |
+| **Tier 2 §5.2–5.5** | Stateful splits & finish existing splits                    | —                                                             | —                                                                           | `[ ]` Planned                       |
 | **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                    | —                                                             | —                                                                           | `[ ]` Planned                       |
 
 ---
@@ -142,7 +143,7 @@
 
 ### 8. Tier 1 §4.6 — Modularize `src/review_ui/matcher_service.rs` ([#218](https://github.com/amhbamhb/StampAlbumGen2/issues/218))
 
-- **Commit:** `58a248a2` (+ progress log, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Commit:** `58a248a2` (+ progress log `533c96c8`, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
 - **Diff Summary:** `9 files changed, 2,627 insertions(+), 2,699 deletions(-)` (**net `-72` lines**; deduplicated the 43-column `RightCandidate` SELECT and row mapper between bulk and single-candidate loaders).
 - **New Layout (`src/review_ui/matcher_service/`):**
   - `mod.rs` (32L) — Thin module root, re-exports, and `#[cfg(test)] mod stamp_style_tests;`.
@@ -153,4 +154,17 @@
   - `stamp_style.rs` (306L) — `save_stamp_native_style` and `save_stamp_field_visibility`.
   - `image_ops.rs` (426L) — Sync/async left and right image upload helpers and job polling.
   - `stamp_style_tests.rs` (1,761L) — Relocated from `src/review_ui/matcher_service_tests.rs` via `git mv`.
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 9. Tier 1 §4.7 — Modularize `src/modes.rs` ([#219](https://github.com/amhbamhb/StampAlbumGen2/issues/219)) — Tier 1 Complete (7/7)
+
+- **Commit:** `49c68093` (+ progress log, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Diff Summary:** `5 files changed, 1,269 insertions(+), 1,256 deletions(-)`.
+- **New Layout (`src/modes/`):**
+  - `mod.rs` (57L) — Shared helpers (`canonical_album_dir_name`, `resolve_runtime_albums_root`, `has_downloaded_images`) and public re-exports.
+  - `colnect_inbox.rs` (477L) — Colnect CSV filename parser, SHA-256 import history tracking, country inbox routing, and `run_colnect_inbox_mode`.
+  - `database.rs` (257L) — `run_database_mode` and `run_stampworld_file_import`.
+  - `scraping.rs` (478L) — `run_scraping_mode` (StampWorld / US1847 / Wikipedia orchestration).
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
