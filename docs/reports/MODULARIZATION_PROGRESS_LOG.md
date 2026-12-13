@@ -1,0 +1,84 @@
+# Large File Modularization — Progress & Change Log
+
+**Branch:** `refactor/issue-212-tier0-dead-code-cleanup` (stacked commits; full PR to be opened once planned modularization milestones are complete)  
+**Master Plan:** [`docs/future_plans/LARGE_FILE_MODULARIZATION_PLAN.md`](../future_plans/LARGE_FILE_MODULARIZATION_PLAN.md)  
+**Related Audit:** [`docs/reports/TIER0_DEAD_CODE_AUDIT.md`](TIER0_DEAD_CODE_AUDIT.md)  
+**Last Updated:** 2026-12-13
+
+---
+
+## Overall Roadmap Status
+
+| Milestone | Scope | Issue | Commit / PR | Status |
+|---|---|---|---|---|
+| **Prerequisite** | Consolidate `album_globals::generator` & `generator_new/` | [#210](https://github.com/amhbamhb/StampAlbumGen2/issues/210) | [PR #211](https://github.com/amhbamhb/StampAlbumGen2/pull/211) (`a3a465f8`) | `[x]` **Merged to `main`** |
+| **Tier 0** | Dead & orphan code cleanup (~1,479 lines, 7 files) | [#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212) | `31fd9b8b` | `[x]` **Committed & Pushed** |
+| **Tier 1 §4.1** | Split `src/review_ui/http_handlers.rs` (4,124L) | [#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213) | `9290c066` | `[x]` **Committed & Pushed** |
+| **Tier 1 §4.2** | Split `src/native_pdf/text_block.rs` (2,917L) | [#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214) | `e2455bc3` | `[x]` **Committed (ready to push)** |
+| **Tier 1 §4.3** | Split `src/review_ui.rs` (4,455L) | — | — | `[ ]` Next |
+| **Tier 1 §4.4** | Split `src/config.rs` (3,205L) | — | — | `[ ]` Planned |
+| **Tier 1 §4.5** | Split `src/db_utils/migrations.rs` (1,754L) | — | — | `[ ]` Planned |
+| **Tier 1 §4.6** | Split `src/review_ui/matcher_service.rs` (2,179L) | — | — | `[ ]` Planned |
+| **Tier 1 §4.7** | Split `src/modes.rs` (1,256L after Tier 0) | — | — | `[ ]` Planned |
+| **Tier 2 §5.1–5.5** | Stateful splits & finish existing splits | — | — | `[ ]` Planned |
+| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction | — | — | `[ ]` Planned |
+
+---
+
+## Detailed Change Log
+
+### 1. Prerequisite — Generator Module Consolidation ([#210](https://github.com/amhbamhb/StampAlbumGen2/issues/210) / [PR #211](https://github.com/amhbamhb/StampAlbumGen2/pull/211))
+- **Merged Commit:** `a3a465f8` on `main`.
+- **Changes:**
+  - Consolidated `src/album_globals/generator.rs` + `src/album_globals/generator_new/` into `src/album_globals/generator/` via `git mv`.
+  - Removed the 2 unused `generator_new` no-op stubs.
+  - Updated all imports and 4 hardcoded test file paths (`tests/album_stamp_img_new_setting_usage.rs`, `tests/album_stamp_img_integration_test.rs`).
+- **Verification:** 8/8 CI checks passed; 0 CodeQL alerts.
+
+---
+
+### 2. Tier 0 — Dead & Orphan Code Cleanup ([#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212))
+- **Commit:** `31fd9b8b` (pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Diff Summary:** `17 files changed, 180 insertions(+), 1,479 deletions(-)` — 7 uncompiled/orphan `.rs` files removed.
+- **Changes:**
+  - Deleted broken AI-draft stubs & empty files: `src/review/{config_api,pdf_generation,ui_state}.rs`, `src/review_ui/{config_api,html_templates,mods}.rs`.
+  - Archived superseded `src/data_sources/stampworld.rs` to gitignored local `Archive/data_sources_stampworld.rs`, deleted from `src/`, and cleaned `src/data_sources/mod.rs`.
+  - Archived pre-Review-UI Colnect batch fuzzy auto-matching & sync pipeline (`sync_missing_stamps_from_colnect` + `infer_and_fix_catalog_codes_for_colnect_rows`) to gitignored local `Archive/colnect_batch_fuzzy_auto_matching.rs`, reducing `src/modes.rs` from `1,962 → 1,256` lines.
+  - Deleted unused `collect_stampworld_data_async` prototype & its unused imports in `src/stampworld/data_collector.rs`.
+  - Demoted unconditional `println!("FORCE_WIKI_PAGE_METRICS_RUN ...")` in `src/modes.rs` to `log::debug!`.
+  - Removed obsolete commented blocks in `src/flagdb.rs` (+ stale `# full-flag-db = []` in `Cargo.toml`), `src/review_ui.rs`, `src/review_ui/http_handlers.rs`, `src/main.rs`, and `src/lib.rs`.
+  - Full item-by-item audit recorded in [`docs/reports/TIER0_DEAD_CODE_AUDIT.md`](TIER0_DEAD_CODE_AUDIT.md).
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), integration test suite (zero regressions), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 3. Tier 1 §4.1 — Modularize `src/review_ui/http_handlers.rs` ([#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213))
+- **Commit:** `9290c066` (pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Diff Summary:** `10 files changed, 3,979 insertions(+), 4,124 deletions(-)` (**net `-145` lines**).
+- **New Layout (`src/review_ui/http_handlers/`):**
+  - `mod.rs` (49L) — Module wiring, `ReviewHandlersStateRequests`, re-exports (`is_allowed_image_file`, `serve_bootstrap_requests`, `serve_review_requests`), and `#[cfg(test)] mod tests;`.
+  - `shared.rs` (860L) — Origin/CSRF guard (`protect_local_request`), shared pre-routes, and deduplicated common status/StampWorld endpoints (~200 lines deduplicated between bootstrap and review loops).
+  - `bootstrap.rs` (881L) — Bootstrap-screen endpoints.
+  - `review.rs` (541L) — Review-screen dispatch, lifecycle, and config-editor endpoints.
+  - `matcher.rs` (753L) — Images, match apply, left CRUD, uploads, previews, Colnect queue, and stamp styles.
+  - `db_admin.rs` (253L) — DB upgrades, manual backups, and restore endpoints.
+  - `pdf_convert.rs` (511L) — PDF generation, `.txt` → `.stampalbum` conversion (`find_latest_album_txt_for_conversion`), and local folder actions.
+  - `release_notes.html` (131L) — Extracted inline Release Notes HTML/CSS/JS loaded via `include_str!("release_notes.html")`.
+  - `tests.rs` (216L) — Relocated from `src/review_ui/http_handlers_tests.rs` via `git mv`.
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), `node --test tests/review_ui_security.test.cjs` (`4 passed`), `node --check` on `release_notes.html` `<script>`, Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 4. Tier 1 §4.2 — Modularize `src/native_pdf/text_block.rs` ([#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214))
+- **Commit:** `e2455bc3` (committed locally on `refactor/issue-212-tier0-dead-code-cleanup`; ready to push).
+- **Diff Summary:** `9 files changed, 2,958 insertions(+), 2,917 deletions(-)`.
+- **New Layout (`src/native_pdf/text_block/`):**
+  - `mod.rs` (22L) — Public API re-exports and `#[cfg(test)] mod tests;`.
+  - `options.rs` (438L) — Config structs, WinAnsi sanitizer, KV tokenizer, and `parse_header_options`.
+  - `metrics.rs` (121L) — Built-in font family specs and glyph width metrics.
+  - `markdown.rs` (384L) — Markdown AST, `parse_body`, `parse_markdown`, and `parse_inline_spans`.
+  - `wrap.rs` (537L) — Span-aware `WordCluster` tokenization and line wrapping.
+  - `paginate.rs` (1,062L) — Multi-column balanced/manual pagination and orphan protection.
+  - `render.rs` (394L) — `PagePlan` → PDF primitives emitter.
+  - `tests.rs` (399L) — Relocated from `src/native_pdf/text_block_tests.rs` via `git mv`.
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), `cargo test --test native_pdf_text_block --test album_text_blocks_e2e` (`8 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
