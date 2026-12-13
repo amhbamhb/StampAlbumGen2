@@ -30,7 +30,7 @@ MERGE_PR_RE = re.compile(r"Merge pull request #(\d+)\b", re.IGNORECASE)
 SQUASH_PR_RE = re.compile(r"\(#(\d+)\)\s*$")
 RELEASE_COMMIT_RE = re.compile(r"^chore\(release\):", re.IGNORECASE)
 CLOSES_LINE_RE = re.compile(
-    r"^\s*(?:closes|fixes|resolves)\s+#\d+(?:\s*,\s*(?:closes|fixes|resolves)?\s*#\d+)*\s*$",
+    r"^\s*(?:closes|fixes|resolves)\s+#\d+(?:\s*,\s*(?:(?:closes|fixes|resolves)\s+)?#\d+)*\s*$",
     re.IGNORECASE,
 )
 TECH_CUTOFF_RE = re.compile(

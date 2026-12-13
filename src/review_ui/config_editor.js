@@ -23,11 +23,11 @@ const configEditorState = {
 };
 function cfgHtml(v) {
   return String(v)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 function stripTomlQuotes(v) {
   const s = String(v ?? "").trim();
@@ -533,13 +533,13 @@ function updateConfigConflictBanner() {
   const values = collectConfigEditorValues();
   if (!Object.keys(values).length) {
     banner.classList.add("cfgHidden");
-    banner.innerHTML = "";
+    banner.replaceChildren();
     return;
   }
   const renderer = detectConfigEditorRenderer(values);
   if (renderer !== "native_pdf") {
     banner.classList.add("cfgHidden");
-    banner.innerHTML = "";
+    banner.replaceChildren();
     return;
   }
   const isEnabled = (id) =>
@@ -564,9 +564,13 @@ function updateConfigConflictBanner() {
         const a = active[i];
         const b = active[j];
         if (positionsMayOverlap(a.pos, b.pos)) {
-          conflicts.push(
-            `<strong>${cfgHtml(bandName)} overlap:</strong> <code>${cfgHtml(a.label)}</code> (${cfgHtml(a.pos)}) and <code>${cfgHtml(b.label)}</code> (${cfgHtml(b.pos)}) share the same horizontal slot. Assign distinct <strong>L</strong>, <strong>C</strong>, and <strong>R</strong> positions so all enabled items fit cleanly on one line.`,
-          );
+          conflicts.push({
+            bandName,
+            aLabel: a.label,
+            aPos: a.pos,
+            bLabel: b.label,
+            bPos: b.pos,
+          });
         }
       }
     }
@@ -619,14 +623,60 @@ function updateConfigConflictBanner() {
 
   if (!conflicts.length) {
     banner.classList.add("cfgHidden");
-    banner.innerHTML = "";
+    banner.replaceChildren();
     return;
   }
 
-  banner.innerHTML =
-    `<strong>Native PDF Header / Footer Position Conflict Detected</strong>` +
-    `<div>Both Header and Footer support <strong>L</strong> (left), <strong>C</strong> (center), and <strong>R</strong> (right) on the same line, as long as no two enabled items share a slot:</div>` +
-    `<ul>${conflicts.map((c) => `<li>${c}</li>`).join("")}</ul>`;
+  const titleEl = document.createElement("strong");
+  titleEl.textContent = "Native PDF Header / Footer Position Conflict Detected";
+
+  const descEl = document.createElement("div");
+  const appendStrong = (parent, text) => {
+    const el = document.createElement("strong");
+    el.textContent = text;
+    parent.appendChild(el);
+  };
+  descEl.appendChild(document.createTextNode("Both Header and Footer support "));
+  appendStrong(descEl, "L");
+  descEl.appendChild(document.createTextNode(" (left), "));
+  appendStrong(descEl, "C");
+  descEl.appendChild(document.createTextNode(" (center), and "));
+  appendStrong(descEl, "R");
+  descEl.appendChild(
+    document.createTextNode(
+      " (right) on the same line, as long as no two enabled items share a slot:",
+    ),
+  );
+
+  const listEl = document.createElement("ul");
+  conflicts.forEach((c) => {
+    const li = document.createElement("li");
+    appendStrong(li, `${c.bandName} overlap:`);
+    li.appendChild(document.createTextNode(" "));
+    const aCode = document.createElement("code");
+    aCode.textContent = c.aLabel;
+    li.appendChild(aCode);
+    li.appendChild(document.createTextNode(` (${c.aPos}) and `));
+    const bCode = document.createElement("code");
+    bCode.textContent = c.bLabel;
+    li.appendChild(bCode);
+    li.appendChild(
+      document.createTextNode(
+        ` (${c.bPos}) share the same horizontal slot. Assign distinct `,
+      ),
+    );
+    appendStrong(li, "L");
+    li.appendChild(document.createTextNode(", "));
+    appendStrong(li, "C");
+    li.appendChild(document.createTextNode(", and "));
+    appendStrong(li, "R");
+    li.appendChild(
+      document.createTextNode(" positions so all enabled items fit cleanly on one line."),
+    );
+    listEl.appendChild(li);
+  });
+
+  banner.replaceChildren(titleEl, descEl, listEl);
   banner.classList.remove("cfgHidden");
 }
 
