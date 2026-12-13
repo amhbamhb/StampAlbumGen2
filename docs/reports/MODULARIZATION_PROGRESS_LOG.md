@@ -9,25 +9,26 @@
 
 ## Overall Roadmap Status
 
-| Milestone | Scope | Issue | Commit / PR | Status |
-|---|---|---|---|---|
-| **Prerequisite** | Consolidate `album_globals::generator` & `generator_new/` | [#210](https://github.com/amhbamhb/StampAlbumGen2/issues/210) | [PR #211](https://github.com/amhbamhb/StampAlbumGen2/pull/211) (`a3a465f8`) | `[x]` **Merged to `main`** |
-| **Tier 0** | Dead & orphan code cleanup (~1,479 lines, 7 files) | [#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212) | `31fd9b8b` | `[x]` **Committed & Pushed** |
-| **Tier 1 §4.1** | Split `src/review_ui/http_handlers.rs` (4,124L) | [#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213) | `9290c066` | `[x]` **Committed & Pushed** |
-| **Tier 1 §4.2** | Split `src/native_pdf/text_block.rs` (2,917L) | [#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214) | `e2455bc3` | `[x]` **Committed (ready to push)** |
-| **Tier 1 §4.3** | Split `src/review_ui.rs` (4,455L) | — | — | `[ ]` Next |
-| **Tier 1 §4.4** | Split `src/config.rs` (3,205L) | — | — | `[ ]` Planned |
-| **Tier 1 §4.5** | Split `src/db_utils/migrations.rs` (1,754L) | — | — | `[ ]` Planned |
-| **Tier 1 §4.6** | Split `src/review_ui/matcher_service.rs` (2,179L) | — | — | `[ ]` Planned |
-| **Tier 1 §4.7** | Split `src/modes.rs` (1,256L after Tier 0) | — | — | `[ ]` Planned |
-| **Tier 2 §5.1–5.5** | Stateful splits & finish existing splits | — | — | `[ ]` Planned |
-| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction | — | — | `[ ]` Planned |
+| Milestone           | Scope                                                     | Issue                                                         | Commit / PR                                                                 | Status                              |
+| ------------------- | --------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------- |
+| **Prerequisite**    | Consolidate `album_globals::generator` & `generator_new/` | [#210](https://github.com/amhbamhb/StampAlbumGen2/issues/210) | [PR #211](https://github.com/amhbamhb/StampAlbumGen2/pull/211) (`a3a465f8`) | `[x]` **Merged to `main`**          |
+| **Tier 0**          | Dead & orphan code cleanup (~1,479 lines, 7 files)        | [#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212) | `31fd9b8b`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.1**     | Split `src/review_ui/http_handlers.rs` (4,124L)           | [#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213) | `9290c066`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.2**     | Split `src/native_pdf/text_block.rs` (2,917L)             | [#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214) | `e2455bc3`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.3**     | Split `src/review_ui.rs` (4,455L → 545L + 9 submodules)   | [#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215) | `b33455c7`                                                                  | `[x]` **Committed & Pushed** |
+| **Tier 1 §4.4**     | Split `src/config.rs` (3,205L)                            | —                                                             | —                                                                           | `[ ]` Next                          |
+| **Tier 1 §4.5**     | Split `src/db_utils/migrations.rs` (1,754L)               | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 1 §4.6**     | Split `src/review_ui/matcher_service.rs` (2,179L)         | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L after Tier 0)                | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 2 §5.1–5.5** | Stateful splits & finish existing splits                  | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                  | —                                                             | —                                                                           | `[ ]` Planned                       |
 
 ---
 
 ## Detailed Change Log
 
 ### 1. Prerequisite — Generator Module Consolidation ([#210](https://github.com/amhbamhb/StampAlbumGen2/issues/210) / [PR #211](https://github.com/amhbamhb/StampAlbumGen2/pull/211))
+
 - **Merged Commit:** `a3a465f8` on `main`.
 - **Changes:**
   - Consolidated `src/album_globals/generator.rs` + `src/album_globals/generator_new/` into `src/album_globals/generator/` via `git mv`.
@@ -38,6 +39,7 @@
 ---
 
 ### 2. Tier 0 — Dead & Orphan Code Cleanup ([#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212))
+
 - **Commit:** `31fd9b8b` (pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
 - **Diff Summary:** `17 files changed, 180 insertions(+), 1,479 deletions(-)` — 7 uncompiled/orphan `.rs` files removed.
 - **Changes:**
@@ -53,6 +55,7 @@
 ---
 
 ### 3. Tier 1 §4.1 — Modularize `src/review_ui/http_handlers.rs` ([#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213))
+
 - **Commit:** `9290c066` (pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
 - **Diff Summary:** `10 files changed, 3,979 insertions(+), 4,124 deletions(-)` (**net `-145` lines**).
 - **New Layout (`src/review_ui/http_handlers/`):**
@@ -70,7 +73,8 @@
 ---
 
 ### 4. Tier 1 §4.2 — Modularize `src/native_pdf/text_block.rs` ([#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214))
-- **Commit:** `e2455bc3` (committed locally on `refactor/issue-212-tier0-dead-code-cleanup`; ready to push).
+
+- **Commit:** `e2455bc3` (+ progress log `14444bb9`, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
 - **Diff Summary:** `9 files changed, 2,958 insertions(+), 2,917 deletions(-)`.
 - **New Layout (`src/native_pdf/text_block/`):**
   - `mod.rs` (22L) — Public API re-exports and `#[cfg(test)] mod tests;`.
@@ -82,3 +86,22 @@
   - `render.rs` (394L) — `PagePlan` → PDF primitives emitter.
   - `tests.rs` (399L) — Relocated from `src/native_pdf/text_block_tests.rs` via `git mv`.
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), `cargo test --test native_pdf_text_block --test album_text_blocks_e2e` (`8 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 5. Tier 1 §4.3 — Modularize `src/review_ui.rs` ([#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215))
+
+- **Commit:** `b33455c7` (+ progress log, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Diff Summary:** `10 files changed, 4,174 insertions(+), 4,114 deletions(-)` (`src/review_ui.rs` trimmed from `4,455 → 545` lines).
+- **New Layout (`src/review_ui.rs` + 9 domain submodules under `src/review_ui/`):**
+  - `src/review_ui.rs` (545L) — Thin module root, public/crate re-exports, `PdfGenerationGuard`, `run_review_ui_bootstrap`, `run_review_ui`, and `#[cfg(test)] mod tests;`.
+  - `runtime_log.rs` (143L) — Runtime log ring buffer, `sanitize_credentials_in_text`, `log_runtime_event`, and `tail_current_log`.
+  - `models.rs` (864L) — All Review UI & Bootstrap DTO structs/enums (`LeftStamp`, `RightCandidate`, `MatcherPayload`, `Bootstrap*`, `ReviewUi*`, `MatcherPayloadOptions`, etc.).
+  - `stampworld_job.rs` (385L) — `StampWorldJobState`, CLI flag/arg builder, and `start_bootstrap_stampworld_job`.
+  - `credentials.rs` (276L) — `CONFIG_FILE_LOCK`, `lock_config_file`, `SiteAccountDetail`, `save_site_credentials`, and runtime config writers.
+  - `server_bind.rs` (364L) — Loopback `bind_review_server`, `probe_port`, browser launch, `open_local_path`, and `mime_from_path`.
+  - `bootstrap.rs` (402L) — Country discovery (`scan_bootstrap_countries`), scaffolding (`create_bootstrap_country_or_theme`), and bundled placeholder JPEG helper.
+  - `file_dialogs.rs` (452L) — Cross-platform OS folder/file pickers (`pick_folder_via_dialog`, `pick_csv_file_via_dialog`, `pick_image_file_via_dialog`), `normalize_windows_explorer_path`, and `open_folder_in_file_manager`.
+  - `image_uploads.rs` (886L) — `resolve_image_abs`, uploaded/data-URL storage, SSRF-safe remote image fetching, async remote image job registry, and `ingest_dropped_image`.
+  - `colnect_import.rs` (198L) — Colnect CSV inbox import (`colnect_import_data`).
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), `node --test tests/review_ui_{external_album,security,stampworld_credentials}.test.cjs` (`15 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
