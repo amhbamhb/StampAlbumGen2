@@ -6681,18 +6681,69 @@ function isLikelyImageFile(file) {
 function extractImageUrlFromHtmlSnippet(htmlText) {
     if (!b(htmlText)) return '';
     const raw = String(htmlText);
-    const imgTagMatch = raw.match(/<img\b[^>]*>/i);
-    if (!imgTagMatch) return '';
-    const tag = imgTagMatch[0];
-    const srcMatch = tag.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
-    const captured = srcMatch ? (srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? '') : '';
-    if (!captured) return '';
-    const decoded = captured
-        .trim()
-        .replace(/&amp;/gi, '&')
-        .replace(/&#38;/g, '&')
-        .replace(/&#x26;/gi, '&');
-    return safeImageSrc(decoded);
+    const len = raw.length;
+    const isWs = (ch) => ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
+    let i = 0;
+    while (i < len) {
+        const lt = raw.indexOf('<', i);
+        if (lt === -1) return '';
+        const next4 = raw.slice(lt, lt + 4).toLowerCase();
+        const afterName = lt + 4 < len ? raw[lt + 4] : '';
+        if (next4 !== '<img' || (afterName && !isWs(afterName) && afterName !== '/' && afterName !== '>')) {
+            i = lt + 1;
+            continue;
+        }
+        let pos = lt + 4;
+        while (pos < len) {
+            while (pos < len && isWs(raw[pos])) pos += 1;
+            if (pos >= len) return '';
+            if (raw[pos] === '>') {
+                pos += 1;
+                break;
+            }
+            if (raw[pos] === '/') {
+                pos += 1;
+                continue;
+            }
+            const nameStart = pos;
+            while (pos < len && !isWs(raw[pos]) && raw[pos] !== '=' && raw[pos] !== '>' && raw[pos] !== '/') {
+                pos += 1;
+            }
+            const attrName = raw.slice(nameStart, pos).toLowerCase();
+            while (pos < len && isWs(raw[pos])) pos += 1;
+            let attrVal = '';
+            if (pos < len && raw[pos] === '=') {
+                pos += 1;
+                while (pos < len && isWs(raw[pos])) pos += 1;
+                if (pos < len && (raw[pos] === '"' || raw[pos] === "'")) {
+                    const quote = raw[pos];
+                    pos += 1;
+                    const valStart = pos;
+                    const endQuote = raw.indexOf(quote, pos);
+                    if (endQuote === -1) {
+                        attrVal = raw.slice(valStart);
+                        pos = len;
+                    } else {
+                        attrVal = raw.slice(valStart, endQuote);
+                        pos = endQuote + 1;
+                    }
+                } else {
+                    const valStart = pos;
+                    while (pos < len && !isWs(raw[pos]) && raw[pos] !== '>') {
+                        pos += 1;
+                    }
+                    attrVal = raw.slice(valStart, pos);
+                }
+            }
+            if (attrName === 'src' && attrVal) {
+                const decoded = attrVal.trim().replace(/&(?:amp|#38|#x26);/gi, '&');
+                const safe = safeImageSrc(decoded);
+                if (safe) return safe;
+            }
+        }
+        i = pos;
+    }
+    return '';
 }
 
 function extractFirstUrlFromUriList(uriList) {

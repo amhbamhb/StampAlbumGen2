@@ -333,6 +333,18 @@ test("compare.js escapes HTML via regex, validates CSS/image URLs, and extracts 
     ),
     "",
   );
+  assert.equal(
+    ctx.extractImageUrlFromHtmlSnippet(
+      '<img alt="value > 1" data-src="https://wrong.example/a.jpg" title="src=https://wrong.example/b.jpg" disabled src="https://example.com/real.jpg?a=1&amp;amp;b=2&amp;c=3">',
+    ),
+    "https://example.com/real.jpg?a=1&amp;b=2&c=3",
+  );
+  assert.equal(
+    ctx.extractImageUrlFromHtmlSnippet(
+      '<img src=https://example.com/unquoted.png alt="x">',
+    ),
+    "https://example.com/unquoted.png",
+  );
 });
 
 test("scripts/extract_release_notes.py CLOSES_LINE_RE matches valid lines without ReDoS backtracking (Alert #21)", () => {

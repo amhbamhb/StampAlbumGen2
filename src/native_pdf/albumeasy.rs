@@ -1164,6 +1164,10 @@ pub fn convert_txt_to_stampalbum(
                 output.display(),
                 e
             );
+            return Err(format!(
+                "Cannot back up existing {} before overwrite: {e}",
+                output.display()
+            ));
         }
     }
     fs::write(output, content).map_err(|e| format!("Cannot write {}: {e}", output.display()))?;
