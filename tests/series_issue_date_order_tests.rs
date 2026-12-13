@@ -163,7 +163,7 @@ fn test_series_order_uses_earliest_issue_date() {
     );
 
     let mut iterated = Vec::new();
-    stamp_album_gen2::album_globals::generator_new::for_each_series(
+    stamp_album_gen2::album_globals::generator::for_each_series(
         &conn,
         Some("first_date"),
         |_, s| iterated.push(s.to_string()),

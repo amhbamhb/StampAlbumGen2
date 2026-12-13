@@ -571,7 +571,7 @@ fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
             Vec::new()
         } else {
             let mut names =
-                crate::album_globals::generator_new::postprocess::extract_series_names_from_page_lines(
+                crate::album_globals::generator::postprocess::extract_series_names_from_page_lines(
                     &page_slice,
                 );
             // Fallback for older .txt files without # HEADING_DIAG / # PAGE_FIT comments:

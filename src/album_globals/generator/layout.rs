@@ -68,8 +68,6 @@ pub fn write_stamp_page_header<W: Write>(
     writeln!(out, "### Page {} - Stamps ###", page_number)?;
     writeln!(out, "PAGE_START")?;
     // Emit the ROW_START_ES marker using the shared helper so formatting stays consistent.
-    // Use the local helper inside `generator_new` so the refactor can proceed
-    // without touching the original top-level helpers module.
     super::helpers::emit_row_start(out, RowSpacingMode::FS, Some(config))?;
     writeln!(
         out,
@@ -96,10 +94,8 @@ pub fn start_stamp_page<W: Write>(
     write_stamp_page_header(out, *page_counter, config)
 }
 
-/// Emit the ROW_START_ES marker using the shared helper from `helpers`.
-/// This wrapper centralizes where ROW_START_ES comes from so callers
-/// can use `generator_new::layout::emit_row_start_es` during refactors.
-use crate::album_globals::generator_new::helpers::RowSpacingMode;
+/// Emit the ROW_START marker using the shared helper from `helpers`.
+use super::helpers::RowSpacingMode;
 
 pub fn emit_row_start<W: Write>(
     out: &mut W,

@@ -1,7 +1,6 @@
 pub mod commemorative_generator;
 pub mod constants;
 pub mod generator;
-pub mod generator_new;
 pub mod globals;
 pub mod helpers;
 pub mod page_functions;
@@ -10,12 +9,6 @@ pub mod structs;
 
 // Re-export main types and functions for convenience
 pub use constants::MONTH_NAMES;
-// Re-export the generator API from `generator_new` so callers use the
-// refactored implementation while the original `generator` module remains
-// available for reference during the incremental refactor.
-// Note: do not re-export `generator_new` symbols directly here; we provide
-// safe-forwarding wrapper functions below that prefer the refactored
-// implementation but fall back to the original implementation when needed.
 pub use globals::{compute_usable_height, write_globals};
 pub use helpers::{build_page_text_template, emit_row_start};
 pub use page_functions::{add_stamp, new_page, new_row, new_series, new_year};
@@ -470,10 +463,6 @@ fn generated_artifacts_from_path(
     }
 }
 
-// Safe forwarding wrappers: prefer the refactored `generator_new` implementation
-// but fall back to the original `generator` implementation if the
-// refactored function produced no usable output (this keeps tests and
-// callers working while `generator_new` is incrementally completed).
 fn imported_artifacts(
     conn: &Connection,
     generate_pdf_override: Option<bool>,
@@ -529,20 +518,6 @@ where
     if let Some(artifacts) = imported_artifacts(conn, generate_pdf_override) {
         return artifacts;
     }
-    // The refactored implementation is still a stub; preserve the callback
-    // for the original implementation until the refactor can generate output.
-    let path = generator_new::generate_album_output_conn::<F>(
-        conn, album_name, None, start_year, end_year,
-    );
-
-    if path.exists()
-        && let Ok(meta) = std::fs::metadata(&path)
-        && meta.len() > 0
-    {
-        return generated_artifacts_from_path(path, generate_pdf_override);
-    }
-
-    // Fallback to original implementation
     let path = generator::generate_album_output_conn(
         conn,
         album_name,
@@ -632,16 +607,6 @@ where
         && let Some(artifacts) = imported_artifacts(&conn, None)
     {
         return artifacts.output_txt_path;
-    }
-    // The refactored implementation is still a stub; preserve the callback
-    // for the original implementation until the refactor can generate output.
-    let path =
-        generator_new::generate_album_output::<F>(db_path, album_name, None, start_year, end_year);
-    if path.exists()
-        && let Ok(meta) = std::fs::metadata(&path)
-        && meta.len() > 0
-    {
-        return generated_artifacts_from_path(path, None).output_txt_path;
     }
     let path =
         generator::generate_album_output(db_path, album_name, page_callback, start_year, end_year)

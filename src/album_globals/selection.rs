@@ -1,4 +1,4 @@
-use super::{Stamp, generator_new::helpers::fetch_and_filter_stamps_for_selection};
+use super::{Stamp, generator::helpers::fetch_and_filter_stamps_for_selection};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
