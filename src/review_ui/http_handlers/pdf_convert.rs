@@ -1,5 +1,6 @@
 use super::super::*;
 use super::ReviewHandlersStateRequests;
+use super::shared::respond_secure;
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
 use crate::review_ui::pdf_generation::review_pdf_error;
 
@@ -61,10 +62,10 @@ pub(super) fn handle_pdf_convert_request(
     if method == Method::Post && req_url == "/generate-pdf-now" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(review_pdf_error(
-                "Failed to read PDF generation request.",
-                400,
-            ));
+            let _ = respond_secure(
+                request,
+                review_pdf_error("Failed to read PDF generation request.", 400),
+            );
             return None;
         }
 
@@ -87,22 +88,22 @@ pub(super) fn handle_pdf_convert_request(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             return None;
         };
 
         let req = match serde_json::from_str::<ReviewGeneratePdfRequest>(&body) {
             Ok(req) => req,
             Err(error) => {
-                let _ = request.respond(review_pdf_error(
-                    &format!("Invalid PDF request: {error}"),
-                    400,
-                ));
+                let _ = respond_secure(
+                    request,
+                    review_pdf_error(&format!("Invalid PDF request: {error}"), 400),
+                );
                 return None;
             }
         };
         if let Err(error) = req.validate() {
-            let _ = request.respond(review_pdf_error(&error, 400));
+            let _ = respond_secure(request, review_pdf_error(&error, 400));
             return None;
         }
         let log_start = runtime_log_seq();
@@ -134,7 +135,7 @@ pub(super) fn handle_pdf_convert_request(
                     Some(stamps)
                 }
                 Err(error) => {
-                    let _ = request.respond(review_pdf_error(&error, 422));
+                    let _ = respond_secure(request, review_pdf_error(&error, 422));
                     return None;
                 }
             }
@@ -233,7 +234,7 @@ pub(super) fn handle_pdf_convert_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -416,14 +417,14 @@ pub(super) fn handle_pdf_convert_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/open-local-path" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -481,7 +482,7 @@ pub(super) fn handle_pdf_convert_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -503,7 +504,7 @@ pub(super) fn handle_pdf_convert_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 

@@ -9,6 +9,7 @@
 //! - `POST /api/text-blocks/preview`          — dry-run render via `native_pdf` + HTML preview
 //! - `GET  /api/text-blocks/preview-pdf`      — serve the last dry-run rendered PDF inline
 
+use super::http_handlers::respond_secure;
 use super::*;
 use crate::db_utils::text_blocks::{
     AlbumTextBlock, TextBlockStyleConfig, album_text_blocks_table_exists, delete_text_block,
@@ -88,7 +89,7 @@ fn respond_json(request: tiny_http::Request, status: u16, value: Value) {
     ) {
         resp = resp.with_header(h);
     }
-    let _ = request.respond(resp);
+    let _ = respond_secure(request, resp);
 }
 
 fn build_list_payload(conn: &Connection, album_name: &str) -> Result<Value, String> {
@@ -600,7 +601,7 @@ pub(super) fn handle_text_blocks_request(
                 if let Ok(h) = Header::from_bytes(&b"Cache-Control"[..], &b"no-store"[..]) {
                     resp = resp.with_header(h);
                 }
-                let _ = request.respond(resp);
+                let _ = respond_secure(request, resp);
             }
             _ => {
                 respond_json(

@@ -3,7 +3,10 @@ use super::ReviewHandlersStateRequests;
 use super::db_admin::handle_db_admin_request;
 use super::matcher::handle_matcher_request;
 use super::pdf_convert::handle_pdf_convert_request;
-use super::shared::{handle_common_pre_routes, handle_common_status_routes, handle_country_url};
+use super::shared::{
+    handle_common_pre_routes, handle_common_status_routes, handle_country_url, respond_html_secure,
+    respond_secure,
+};
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
 use crate::review_ui::ui_state::ReviewHandlersState;
 
@@ -51,7 +54,7 @@ pub(in crate::review_ui) fn serve_review_requests(
         if method == Method::Post && req_url == "/api/review-client-log" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -73,7 +76,7 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
@@ -82,7 +85,7 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
@@ -120,7 +123,7 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
@@ -195,14 +198,14 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Expires"[..], &b"0"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_html_secure(request, resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/api/default-catalog-config" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -245,14 +248,14 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/api/config-editor-save-album" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
             let parsed: Result<SaveConfigEditorRequest, _> = serde_json::from_str(&body);
@@ -296,7 +299,7 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             if reload_requested {
                 break;
             }
@@ -337,7 +340,7 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             if reload_requested {
                 break;
             }
@@ -347,7 +350,7 @@ pub(in crate::review_ui) fn serve_review_requests(
         if method == Method::Post && req_url == "/api/config-editor-save" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -387,7 +390,7 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             if reload_requested {
                 break;
             }
@@ -412,7 +415,7 @@ pub(in crate::review_ui) fn serve_review_requests(
                 if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                     resp = resp.with_header(h);
                 }
-                let _ = request.respond(resp);
+                let _ = respond_secure(request, resp);
                 continue;
             }
 
@@ -424,14 +427,14 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             break;
         }
 
         if method == Method::Post && req_url == "/shutdown" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -527,11 +530,11 @@ pub(in crate::review_ui) fn serve_review_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             break;
         }
 
-        let _ = request.respond(Response::empty(StatusCode(404)));
+        let _ = respond_secure(request, Response::empty(StatusCode(404)));
     }
 
     ReviewHandlersState {

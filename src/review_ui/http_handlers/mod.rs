@@ -9,7 +9,10 @@ mod shared;
 
 pub(super) use bootstrap::serve_bootstrap_requests;
 pub(super) use review::serve_review_requests;
+#[cfg(test)]
+use shared::REVIEW_UI_HTML_CSP;
 pub use shared::is_allowed_image_file;
+pub(in crate::review_ui) use shared::respond_secure;
 
 #[cfg(test)]
 use pdf_convert::find_latest_album_txt_for_conversion;

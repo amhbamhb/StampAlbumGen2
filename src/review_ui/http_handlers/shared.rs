@@ -1,5 +1,57 @@
 use super::super::*;
 
+/// Incremental Content-Security-Policy for Review UI HTML documents.
+/// Locks down `default-src`, `object-src`, `base-uri`, `form-action`, and `frame-ancestors`
+/// while remaining compatible with embedded scripts/styles and remote stamp thumbnails.
+pub(in crate::review_ui) const REVIEW_UI_HTML_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+/// Attaches baseline browser security headers (`X-Content-Type-Options`, `X-Frame-Options`,
+/// `Referrer-Policy`) to any Review UI HTTP response.
+pub(in crate::review_ui) fn with_security_headers<R: std::io::Read>(
+    mut response: Response<R>,
+) -> Response<R> {
+    for (name, value) in [
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Referrer-Policy", "no-referrer"),
+    ] {
+        if let Ok(header) = Header::from_bytes(name.as_bytes(), value.as_bytes()) {
+            response = response.with_header(header);
+        }
+    }
+    response
+}
+
+/// Attaches baseline security headers plus `Content-Security-Policy` to HTML responses.
+pub(in crate::review_ui) fn with_html_security_headers<R: std::io::Read>(
+    response: Response<R>,
+) -> Response<R> {
+    let mut response = with_security_headers(response);
+    if let Ok(header) = Header::from_bytes(
+        &b"Content-Security-Policy"[..],
+        REVIEW_UI_HTML_CSP.as_bytes(),
+    ) {
+        response = response.with_header(header);
+    }
+    response
+}
+
+/// Sends a Review UI HTTP response with baseline security headers attached.
+pub(in crate::review_ui) fn respond_secure<R: std::io::Read>(
+    request: tiny_http::Request,
+    response: Response<R>,
+) -> std::io::Result<()> {
+    request.respond(with_security_headers(response))
+}
+
+/// Sends an HTML Review UI HTTP response with CSP and baseline security headers attached.
+pub(in crate::review_ui) fn respond_html_secure<R: std::io::Read>(
+    request: tiny_http::Request,
+    response: Response<R>,
+) -> std::io::Result<()> {
+    request.respond(with_html_security_headers(response))
+}
+
 fn bundled_favicon_png() -> &'static [u8] {
     include_bytes!("../../../assets/icons/generated/MainIcon.ico")
 }
@@ -100,7 +152,8 @@ fn protect_local_request(
     if valid {
         Some(request)
     } else {
-        if let Err(error) = request.respond(
+        if let Err(error) = respond_secure(
+            request,
             Response::from_string("Forbidden: local same-origin requests only")
                 .with_status_code(StatusCode(403)),
         ) {
@@ -134,7 +187,7 @@ fn respond_stampworld_import_result(
     if let Ok(header) = Header::from_bytes("Cache-Control", "no-store") {
         response = response.with_header(header);
     }
-    if let Err(error) = request.respond(response) {
+    if let Err(error) = respond_secure(request, response) {
         log_runtime_event(&format!("StampWorld import response failed: {}", error));
     }
 }
@@ -295,7 +348,7 @@ fn handle_site_account_request(mut request: tiny_http::Request) -> Option<tiny_h
     if let Ok(header) = Header::from_bytes("Cache-Control", "no-store") {
         response = response.with_header(header);
     }
-    if let Err(error) = request.respond(response) {
+    if let Err(error) = respond_secure(request, response) {
         log_runtime_event(&format!(
             "Site Accounts: failed to send response: {}",
             error
@@ -320,7 +373,7 @@ fn handle_update_request(request: tiny_http::Request) -> Option<tiny_http::Reque
         if let Ok(header) = Header::from_bytes("Content-Type", "text/html; charset=utf-8") {
             response = response.with_header(header);
         }
-        if let Err(error) = request.respond(response) {
+        if let Err(error) = respond_html_secure(request, response) {
             log_runtime_event(&format!(
                 "Failed responding to release-notes request: {error}"
             ));
@@ -398,7 +451,7 @@ fn handle_update_request(request: tiny_http::Request) -> Option<tiny_http::Reque
     if let Ok(header) = Header::from_bytes("Cache-Control", "no-store") {
         response = response.with_header(header);
     }
-    if let Err(error) = request.respond(response) {
+    if let Err(error) = respond_secure(request, response) {
         log_runtime_event(&format!("Failed responding to update request: {error}"));
     }
     None
@@ -451,7 +504,7 @@ fn handle_config_staleness_request(request: tiny_http::Request) -> Option<tiny_h
     if let Ok(header) = Header::from_bytes("Cache-Control", "no-store") {
         response = response.with_header(header);
     }
-    if let Err(error) = request.respond(response) {
+    if let Err(error) = respond_secure(request, response) {
         log_runtime_event(&format!(
             "Failed responding to config staleness request: {error}"
         ));
@@ -502,7 +555,7 @@ fn handle_help_manual_request(request: tiny_http::Request) -> Option<tiny_http::
         ) {
             response = response.with_header(header);
         }
-        if let Err(error) = request.respond(response) {
+        if let Err(error) = respond_secure(request, response) {
             log_runtime_event(&format!(
                 "Failed responding to help manual request: {error}"
             ));
@@ -546,7 +599,7 @@ fn handle_help_manual_request(request: tiny_http::Request) -> Option<tiny_http::
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             response = response.with_header(h);
         }
-        if let Err(error) = request.respond(response) {
+        if let Err(error) = respond_secure(request, response) {
             log_runtime_event(&format!(
                 "Failed responding to open help manual request: {error}"
             ));
@@ -570,7 +623,7 @@ fn handle_app_icon_request(request: tiny_http::Request) -> Option<tiny_http::Req
         if let Ok(h) = Header::from_bytes(&b"Cache-Control"[..], &b"public, max-age=86400"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
     Some(request)
@@ -626,7 +679,7 @@ fn handle_country_url_request(mut request: tiny_http::Request) -> Option<tiny_ht
     if let Ok(header) = Header::from_bytes("Cache-Control", "no-store") {
         response = response.with_header(header);
     }
-    if let Err(error) = request.respond(response) {
+    if let Err(error) = respond_secure(request, response) {
         log_runtime_event(&format!("StampWorld country URL response failed: {error}"));
     }
     None
@@ -662,7 +715,7 @@ pub(super) fn handle_common_status_routes(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"image/png"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -671,7 +724,7 @@ pub(super) fn handle_common_status_routes(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -686,7 +739,7 @@ pub(super) fn handle_common_status_routes(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -701,7 +754,7 @@ pub(super) fn handle_common_status_routes(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -766,7 +819,7 @@ pub(super) fn handle_common_status_routes(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -780,7 +833,7 @@ pub(super) fn handle_common_status_routes(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -790,7 +843,7 @@ pub(super) fn handle_common_status_routes(
             log_runtime_event(
                 "StampWorld API: failed to read request body for /api/stampworld-run",
             );
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -852,7 +905,7 @@ pub(super) fn handle_common_status_routes(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 

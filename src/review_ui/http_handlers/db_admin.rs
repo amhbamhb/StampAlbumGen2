@@ -1,5 +1,6 @@
 use super::super::*;
 use super::ReviewHandlersStateRequests;
+use super::shared::respond_secure;
 
 pub(super) fn handle_db_admin_request(
     mut request: tiny_http::Request,
@@ -23,7 +24,7 @@ pub(super) fn handle_db_admin_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -40,7 +41,7 @@ pub(super) fn handle_db_admin_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -60,7 +61,7 @@ pub(super) fn handle_db_admin_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -117,7 +118,7 @@ pub(super) fn handle_db_admin_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -141,14 +142,14 @@ pub(super) fn handle_db_admin_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/api/db-restore-backup" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
         let requested_path = serde_json::from_str::<serde_json::Value>(&body)
@@ -245,7 +246,7 @@ pub(super) fn handle_db_admin_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 

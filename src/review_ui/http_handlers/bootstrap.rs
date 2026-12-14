@@ -1,5 +1,8 @@
 use super::super::*;
-use super::shared::{handle_common_pre_routes, handle_common_status_routes, handle_country_url};
+use super::shared::{
+    handle_common_pre_routes, handle_common_status_routes, handle_country_url, respond_html_secure,
+    respond_secure,
+};
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
 use crate::review_ui::ui_state::BootstrapHandlersState;
 
@@ -46,7 +49,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Expires"[..], &b"0"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_html_secure(request, resp);
             continue;
         }
 
@@ -61,7 +64,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
@@ -70,7 +73,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
         {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -101,14 +104,14 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/bootstrap-set-albums-root" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -151,7 +154,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
@@ -199,7 +202,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                 if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                     resp = resp.with_header(h);
                 }
-                let _ = request.respond(resp);
+                let _ = respond_secure(request, resp);
             });
             continue;
         }
@@ -245,14 +248,14 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/api/albumeasy-set-path" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -281,14 +284,14 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/api/albumeasy-pick-path" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -338,7 +341,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                         {
                             resp = resp.with_header(h);
                         }
-                        let _ = request.respond(resp);
+                        let _ = respond_secure(request, resp);
                     });
                 }
                 Err(error) => {
@@ -358,7 +361,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                     {
                         resp = resp.with_header(h);
                     }
-                    let _ = request.respond(resp);
+                    let _ = respond_secure(request, resp);
                 }
             }
             continue;
@@ -396,14 +399,14 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/api/config-editor-save" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -443,7 +446,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             if reload_requested {
                 break;
             }
@@ -453,7 +456,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
         if method == Method::Post && req_url == "/start-review" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -506,7 +509,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
 
             if selected.is_some() {
                 break;
@@ -523,7 +526,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             logout_requested = true;
             break;
         }
@@ -531,7 +534,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
         if method == Method::Post && req_url == "/api/generate-pdf-now" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -554,7 +557,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                 if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                     resp = resp.with_header(h);
                 }
-                let _ = request.respond(resp);
+                let _ = respond_secure(request, resp);
                 continue;
             };
 
@@ -688,14 +691,14 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
         if method == Method::Post && req_url == "/api/colnect-import" {
             let mut body = String::new();
             if request.as_reader().read_to_string(&mut body).is_err() {
-                let _ = request.respond(Response::empty(StatusCode(400)));
+                let _ = respond_secure(request, Response::empty(StatusCode(400)));
                 continue;
             }
 
@@ -778,7 +781,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
             continue;
         }
 
@@ -804,7 +807,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                         {
                             resp = resp.with_header(h);
                         }
-                        let _ = request.respond(resp);
+                        let _ = respond_secure(request, resp);
                     });
                 }
                 Err(e) => {
@@ -820,7 +823,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                     {
                         resp = resp.with_header(h);
                     }
-                    let _ = request.respond(resp);
+                    let _ = respond_secure(request, resp);
                 }
             }
             continue;
@@ -848,7 +851,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                         {
                             resp = resp.with_header(h);
                         }
-                        let _ = request.respond(resp);
+                        let _ = respond_secure(request, resp);
                     });
                 }
                 Err(e) => {
@@ -864,13 +867,13 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                     {
                         resp = resp.with_header(h);
                     }
-                    let _ = request.respond(resp);
+                    let _ = respond_secure(request, resp);
                 }
             }
             continue;
         }
 
-        let _ = request.respond(Response::empty(StatusCode(404)));
+        let _ = respond_secure(request, Response::empty(StatusCode(404)));
     }
 
     BootstrapHandlersState {

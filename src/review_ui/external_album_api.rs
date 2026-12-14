@@ -1,3 +1,4 @@
+use super::http_handlers::respond_secure;
 use super::*;
 use crate::external_album;
 use serde_json::{Value, json};
@@ -430,7 +431,7 @@ pub(super) fn handle(mut request: tiny_http::Request) -> Option<tiny_http::Reque
                     .with_header(
                         Header::from_bytes("Cache-Control", "no-store").expect("static header"),
                     );
-                if let Err(error) = request.respond(response) {
+                if let Err(error) = respond_secure(request, response) {
                     log_runtime_event(&format!("Cannot send imported PDF: {error}"));
                 }
             }
@@ -456,7 +457,7 @@ fn respond(request: tiny_http::Request, result: Result<Value, String>, error_sta
         .with_status_code(StatusCode(status))
         .with_header(Header::from_bytes("Content-Type", "application/json").expect("static header"))
         .with_header(Header::from_bytes("Cache-Control", "no-store").expect("static header"));
-    if let Err(error) = request.respond(response) {
+    if let Err(error) = respond_secure(request, response) {
         log_runtime_event(&format!("Cannot send external album response: {error}"));
     }
 }

@@ -1,5 +1,6 @@
 use super::super::*;
 use super::ReviewHandlersStateRequests;
+use super::shared::respond_secure;
 use crate::review_ui::matcher_service::{
     poll_image_upload_status, save_stamp_field_visibility, save_stamp_native_style,
     upload_left_image_async_aware, upload_right_image_async_aware,
@@ -15,22 +16,22 @@ pub(super) fn handle_matcher_request(
 
     if method == Method::Get && req_url.starts_with("/image?") {
         let Some(path) = parse_query_param(&req_url, "path") else {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         };
         let p = PathBuf::from(&path);
         if !is_allowed_image_file(&p) {
-            let _ = request.respond(Response::empty(StatusCode(403)));
+            let _ = respond_secure(request, Response::empty(StatusCode(403)));
             return None;
         }
         if !p.exists() || !p.is_file() {
-            let _ = request.respond(Response::empty(StatusCode(404)));
+            let _ = respond_secure(request, Response::empty(StatusCode(404)));
             return None;
         }
         if let Ok(canonical) = p.canonicalize()
             && !is_allowed_image_file(&canonical)
         {
-            let _ = request.respond(Response::empty(StatusCode(403)));
+            let _ = respond_secure(request, Response::empty(StatusCode(403)));
             return None;
         }
         match fs::File::open(&p) {
@@ -41,10 +42,10 @@ pub(super) fn handle_matcher_request(
                 {
                     resp = resp.with_header(h);
                 }
-                let _ = request.respond(resp);
+                let _ = respond_secure(request, resp);
             }
             Err(_) => {
-                let _ = request.respond(Response::empty(StatusCode(500)));
+                let _ = respond_secure(request, Response::empty(StatusCode(500)));
             }
         }
         return None;
@@ -52,7 +53,7 @@ pub(super) fn handle_matcher_request(
 
     if method == Method::Get && req_url.starts_with("/resolve-colnect-image?") {
         let Some(page_url) = parse_query_param(&req_url, "page_url") else {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         };
 
@@ -68,14 +69,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/apply-matches" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -110,14 +111,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/save-left-stamp" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -147,14 +148,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/add-left-stamp" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -184,14 +185,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/api/upload-left-image" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -223,14 +224,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/api/upload-right-image" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -266,7 +267,7 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -304,7 +305,7 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -339,14 +340,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/api/stamp-live-preview" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
         let parsed: Result<crate::album_globals::generator::StampDraftPreviewRequest, _> =
@@ -371,14 +372,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/save-stamp-field-visibility" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
         let parsed: Result<SaveFieldVisibilityRequest, _> = serde_json::from_str(&body);
@@ -403,14 +404,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/save-stamp-style" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -438,14 +439,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/delete-left-stamp" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -469,14 +470,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/clear-left-colnect-link" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -508,14 +509,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/add-colnect-stamp" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -546,14 +547,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/delete-colnect-candidate" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -577,14 +578,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/undo-colnect-delete" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -609,14 +610,14 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
     if method == Method::Post && req_url == "/api/colnect-import" {
         let mut body = String::new();
         if request.as_reader().read_to_string(&mut body).is_err() {
-            let _ = request.respond(Response::empty(StatusCode(400)));
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
             return None;
         }
 
@@ -650,7 +651,7 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -672,7 +673,7 @@ pub(super) fn handle_matcher_request(
                 500,
             ),
         };
-        let _ = request.respond(response);
+        let _ = respond_secure(request, response);
         return None;
     }
 
@@ -695,7 +696,7 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -723,7 +724,7 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
-        let _ = request.respond(resp);
+        let _ = respond_secure(request, resp);
         return None;
     }
 
@@ -744,7 +745,7 @@ pub(super) fn handle_matcher_request(
             if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
                 resp = resp.with_header(h);
             }
-            let _ = request.respond(resp);
+            let _ = respond_secure(request, resp);
         });
         return None;
     }

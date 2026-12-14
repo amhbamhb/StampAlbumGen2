@@ -35,12 +35,7 @@ let leftSearchMatchPos = -1;
 let leftSearchQuery = '';
 let rightSearchQuery = '';
 let opBusyDotsTimer = null;
-let runtimeLogCompareTimer = null;
-let backendHealthCompareTimer = null;
-let backendHealthCompareFailures = 0;
-let backendHealthCompareCheckInFlight = false;
-let backendCompareMarkedDisconnected = false;
-let backendCompareRecoveredReloadPending = false;
+
 const runtimeLogCompareVisibleStorageKey = 'reviewui.compare.showRuntimeLog';
 const reviewPdfAlwaysOpenStorageKey = 'reviewui.pdf.always_open';
 const backendHealthComparePollMs = 15000;
@@ -233,178 +228,37 @@ function reloadCurrentPageCompare() {
     window.location.reload();
 }
 
-function setReconnectBannerCompare(visible, title, text, recovered) {
-    const banner = document.getElementById('reconnectBannerCompare');
-    const titleEl = document.getElementById('reconnectBannerCompareTitle');
-    const textEl = document.getElementById('reconnectBannerCompareText');
-    const metaEl = document.getElementById('reconnectBannerCompareMeta');
-    if (!banner || !titleEl || !textEl || !metaEl) return;
-    titleEl.innerText = title || 'Connection lost, retrying...';
-    textEl.innerText = text || '{backend_not_responding_message}';
-    metaEl.innerText = visible ? ('Checks every ' + Math.round(backendHealthComparePollMs / 1000) + 's') : '';
-    banner.classList.toggle('show', !!visible);
-    banner.classList.toggle('recovered', !!recovered);
-}
-
-async function fetchBackendHealthCompare() {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 4000) : null;
-    try {
-        const res = await fetch('/health', { cache: 'no-store', signal: controller ? controller.signal : undefined });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const j = await res.json();
-        if (!j || j.ok !== true) throw new Error('invalid health response');
-        return j;
-    } finally {
-        if (timeoutId) clearTimeout(timeoutId);
-    }
-}
-
-async function checkBackendHealthCompare() {
-    if (window.__reviewPdfRequestInFlight === true) {
-        backendHealthCompareFailures = 0;
-        return;
-    }
-    if (backendHealthCompareCheckInFlight) return;
-    backendHealthCompareCheckInFlight = true;
-    try {
-        await fetchBackendHealthCompare();
-        backendHealthCompareFailures = 0;
-        if (backendCompareMarkedDisconnected && !backendCompareRecoveredReloadPending) {
-            backendCompareRecoveredReloadPending = true;
-            setReconnectBannerCompare(true, 'Connection restored', 'The backend is responding again. Reloading this page now.', true);
-            setTimeout(() => {
-                allowUnloadWithoutPrompt = true;
-                window.location.reload();
-            }, 900);
-        } else if (!backendCompareRecoveredReloadPending) {
-            setReconnectBannerCompare(false, '', '', false);
-        }
-        backendCompareMarkedDisconnected = false;
-    } catch (_) {
-        backendHealthCompareFailures += 1;
-        if (backendHealthCompareFailures >= backendHealthCompareFailureThreshold) {
-            backendCompareMarkedDisconnected = true;
-            backendCompareRecoveredReloadPending = false;
-            setReconnectBannerCompare(
-                true,
-                'Connection lost, retrying...',
-                   '{backend_not_responding_message}',
-                false
-            );
-        }
-    } finally {
-        backendHealthCompareCheckInFlight = false;
-    }
-}
-
-function startBackendHealthPollingCompare() {
-    if (backendHealthCompareTimer) clearInterval(backendHealthCompareTimer);
-    checkBackendHealthCompare();
-    backendHealthCompareTimer = setInterval(checkBackendHealthCompare, backendHealthComparePollMs);
-    window.addEventListener('online', checkBackendHealthCompare);
-    document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) checkBackendHealthCompare();
-    });
-}
-
-function retryBackendHealthCheckCompare() {
-    checkBackendHealthCompare();
-}
-
-function isRuntimeLogVisibleCompare() {
-    const cb = document.getElementById('showRuntimeLogCompare');
-    return cb ? !!cb.checked : true;
-}
-
-function applyRuntimeLogVisibilityCompare() {
-    const body = document.getElementById('runtimeLogCompareBody');
-    if (!body) return;
-    body.style.display = isRuntimeLogVisibleCompare() ? '' : 'none';
-}
-
-function toggleRuntimeLogVisibilityCompare() {
-    applyRuntimeLogVisibilityCompare();
-    try {
-        localStorage.setItem(runtimeLogCompareVisibleStorageKey, isRuntimeLogVisibleCompare() ? '1' : '0');
-    } catch (_) {}
-}
-
-function copyTextToClipboardCompare(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        return navigator.clipboard.writeText(text);
-    }
-    return new Promise((resolve, reject) => {
-        try {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.left = '-9999px';
-            document.body.appendChild(ta);
-            ta.focus();
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-            resolve();
-        } catch (e) {
-            reject(e);
-        }
-    });
-}
-
-function ensureCopyableAlertDialogCompare() {
-    if (document.getElementById('copyAlertDialogCompare')) return;
-    const dlg = document.createElement('dialog');
-    dlg.id = 'copyAlertDialogCompare';
-    dlg.style.maxWidth = '760px';
-    dlg.style.width = '92vw';
-    dlg.innerHTML =
-        "<div style='display:flex;flex-direction:column;gap:10px;'>" +
-        "<h3 id='copyAlertTitleCompare' style='margin:0;'>Message</h3>" +
-        "<textarea id='copyAlertTextCompare' readonly style='width:100%;min-height:180px;resize:vertical;padding:8px;border:1px solid #c8d5e2;border-radius:8px;font-family:monospace;font-size:12px;'></textarea>" +
-        "<div style='display:flex;gap:8px;justify-content:flex-end;'>" +
-        "<button id='copyAlertCopyBtnCompare' class='btn-refresh'>Copy</button>" +
-        "<button id='copyAlertCloseBtnCompare' class='btn-subtle'>Close</button>" +
-        "</div></div>";
-    document.body.appendChild(dlg);
-    dlg.querySelector('#copyAlertCloseBtnCompare').addEventListener('click', () => dlg.close());
-    dlg.querySelector('#copyAlertCopyBtnCompare').addEventListener('click', async () => {
-        const text = dlg.querySelector('#copyAlertTextCompare')?.value || '';
-        try {
-            await copyTextToClipboardCompare(text);
-        } catch (_) {}
-    });
-}
-
-function showCopyableAlertCompare(message, title) {
-    ensureCopyableAlertDialogCompare();
-    const dlg = document.getElementById('copyAlertDialogCompare');
-    const titleEl = document.getElementById('copyAlertTitleCompare');
-    const textEl = document.getElementById('copyAlertTextCompare');
-    if (!dlg || !textEl || !titleEl) return;
-    titleEl.innerText = title || 'Message';
-    textEl.value = String(message || '');
-    if (!dlg.open) dlg.showModal();
-    textEl.focus();
-    textEl.select();
-}
-
-window.alert = function(message) {
-    showCopyableAlertCompare(message, 'Message');
+const compareCopyAlertCfg = {
+    dialogId: 'copyAlertDialogCompare',
+    titleId: 'copyAlertTitleCompare',
+    textId: 'copyAlertTextCompare',
+    copyBtnId: 'copyAlertCopyBtnCompare',
+    closeBtnId: 'copyAlertCloseBtnCompare',
+    copyBtnClass: 'btn-refresh',
+    closeBtnClass: 'btn-subtle'
 };
-
-async function refreshRuntimeLogCompare() {
-    try {
-        if (!isRuntimeLogVisibleCompare()) return;
-        const r = await fetch('/runtime-log');
-        const j = await r.json();
-        const box = document.getElementById('runtimeLogCompare');
-        if (!box) return;
-        const lines = Array.isArray(j?.lines) ? j.lines : [];
-        const atBottom = (box.scrollTop + box.clientHeight + 20) >= box.scrollHeight;
-        box.value = lines.join('\n');
-        if (atBottom) box.scrollTop = box.scrollHeight;
-
+const compareHealthMonitor = createBackendHealthMonitor({
+    bannerId: 'reconnectBannerCompare',
+    titleId: 'reconnectBannerCompareTitle',
+    textId: 'reconnectBannerCompareText',
+    metaId: 'reconnectBannerCompareMeta',
+    pollMs: backendHealthComparePollMs,
+    failureThreshold: backendHealthCompareFailureThreshold,
+    defaultMessage: '{backend_not_responding_message}',
+    shouldSkip: () => window.__reviewPdfRequestInFlight === true,
+    resetFailuresOnSkip: true,
+    onRecoveredReload: () => {
+        allowUnloadWithoutPrompt = true;
+        window.location.reload();
+    }
+});
+const compareRuntimeLog = createRuntimeLogController({
+    checkboxId: 'showRuntimeLogCompare',
+    bodyId: 'runtimeLogCompareBody',
+    textareaId: 'runtimeLogCompare',
+    storageKey: runtimeLogCompareVisibleStorageKey,
+    statusId: 'status',
+    onAfterRefresh: async () => {
         if ((reviewStampWorldRunRequested || reviewStampWorldRunPollTimer) && !reviewStampWorldStatusSyncInFlight) {
             reviewStampWorldStatusSyncInFlight = true;
             try {
@@ -413,25 +267,67 @@ async function refreshRuntimeLogCompare() {
                 reviewStampWorldStatusSyncInFlight = false;
             }
         }
-    } catch (_) {}
+    }
+});
+
+function setReconnectBannerCompare(visible, title, text, recovered) {
+    compareHealthMonitor.setBanner(visible, title, text, recovered);
+}
+
+async function fetchBackendHealthCompare() {
+    return reviewFetchBackendHealth(4000);
+}
+
+async function checkBackendHealthCompare() {
+    return compareHealthMonitor.check();
+}
+
+function startBackendHealthPollingCompare() {
+    compareHealthMonitor.start();
+}
+
+function retryBackendHealthCheckCompare() {
+    compareHealthMonitor.retry();
+}
+
+function isRuntimeLogVisibleCompare() {
+    return compareRuntimeLog.isVisible();
+}
+
+function applyRuntimeLogVisibilityCompare() {
+    compareRuntimeLog.applyVisibility();
+}
+
+function toggleRuntimeLogVisibilityCompare() {
+    compareRuntimeLog.toggle();
+}
+
+function copyTextToClipboardCompare(text) {
+    return copyTextToClipboard(text);
+}
+
+function ensureCopyableAlertDialogCompare() {
+    reviewEnsureCopyableAlertDialog(compareCopyAlertCfg);
+}
+
+function showCopyableAlertCompare(message, title) {
+    reviewShowCopyableAlert(compareCopyAlertCfg, message, title);
+}
+
+window.alert = function(message) {
+    showCopyableAlertCompare(message, 'Message');
+};
+
+async function refreshRuntimeLogCompare() {
+    return compareRuntimeLog.refresh();
 }
 
 function startRuntimeLogPollingCompare() {
-    if (runtimeLogCompareTimer) clearInterval(runtimeLogCompareTimer);
-    refreshRuntimeLogCompare();
-    runtimeLogCompareTimer = setInterval(refreshRuntimeLogCompare, 1200);
+    compareRuntimeLog.start();
 }
 
 async function copyRuntimeLogCompare() {
-    const box = document.getElementById('runtimeLogCompare');
-    const statusEl = document.getElementById('status');
-    if (!box) return;
-    try {
-        await copyTextToClipboardCompare(box.value || '');
-        if (statusEl) statusEl.innerText = 'Runtime log copied to clipboard.';
-    } catch (e) {
-        if (statusEl) statusEl.innerText = 'Failed to copy runtime log: ' + e;
-    }
+    return compareRuntimeLog.copy();
 }
 
 function setOperationBusy(active, message) {
@@ -1088,54 +984,74 @@ function setLeftSearchStatus(text) {
     if (el) el.innerText = text;
 }
 
+const leftSearchTextCache = new WeakMap();
+const rightSearchTextCache = new WeakMap();
+let leftSearchDebounceTimer = null;
+let rightSearchDebounceTimer = null;
+const SEARCH_INPUT_DEBOUNCE_MS = 80;
+
+function invalidateLeftSearchCache(item) {
+    if (item && typeof item === 'object') leftSearchTextCache.delete(item);
+}
+
 function leftSearchText(item) {
+    if (!item || typeof item !== 'object') return '';
+    const cached = leftSearchTextCache.get(item);
+    if (cached !== undefined) return cached;
     const parts = [
-        item?.sg_number,
-        item?.series,
-        item?.description,
-        item?.themes,
-        item?.watermark,
-        item?.context,
-        item?.country,
-        item?.issued_on,
-        item?.stamp_type,
-        item?.denomination,
-        item?.stamp_color,
-        item?.colnect_id,
-        item?.colnect_name,
-        item?.colnect_catalog_codes,
-        item?.colnect_country,
-        item?.year,
-        item?.rowid,
+        item.sg_number,
+        item.series,
+        item.description,
+        item.themes,
+        item.watermark,
+        item.context,
+        item.country,
+        item.issued_on,
+        item.stamp_type,
+        item.denomination,
+        item.stamp_color,
+        item.colnect_id,
+        item.colnect_name,
+        item.colnect_catalog_codes,
+        item.colnect_country,
+        item.year,
+        item.rowid,
     ];
-    return parts
+    const text = parts
         .map(v => String(v || '').toLowerCase())
         .join(' | ');
+    leftSearchTextCache.set(item, text);
+    return text;
 }
 
 function rightSearchText(item) {
+    if (!item || typeof item !== 'object') return '';
+    const cached = rightSearchTextCache.get(item);
+    if (cached !== undefined) return cached;
     const parts = [
-        item?.colnect_id,
-        item?.sg_number,
-        item?.series,
-        item?.name,
-        item?.country,
-        item?.issued_on,
-        item?.catalog_codes_text,
-        item?.description,
-        item?.themes,
-        item?.watermark,
-        item?.format,
-        item?.emission,
-        item?.printing,
-        item?.paper,
-        item?.gum,
-        item?.context,
-        item?.year,
+        item.colnect_id,
+        item.sg_number,
+        item.series,
+        item.name,
+        item.country,
+        item.issued_on,
+        item.catalog_codes_text,
+        item.description,
+        item.themes,
+        item.watermark,
+        item.format,
+        item.emission,
+        item.printing,
+        item.paper,
+        item.gum,
+        item.context,
+        item.year,
     ];
-    return parts
+    const text = parts
         .map(v => String(v || '').toLowerCase())
         .join(' | ');
+    rightSearchTextCache.set(item, text);
+    return text;
 }
 
 function setRightSearchStatus(text) {
@@ -1143,13 +1059,13 @@ function setRightSearchStatus(text) {
     if (el) el.innerText = text;
 }
 
-function updateRightSearchStatus() {
+function updateRightSearchStatus(precomputedAvail) {
     const l = left[leftIdx];
     if (!l) {
         setRightSearchStatus('Matches: 0/0');
         return;
     }
-    const avail = availableCandidatesForCurrentLeft();
+    const avail = Array.isArray(precomputedAvail) ? precomputedAvail : availableCandidatesForCurrentLeft();
     if (!avail.length) {
         setRightSearchStatus('Matches: 0/0');
         return;
@@ -1159,7 +1075,11 @@ function updateRightSearchStatus() {
     setRightSearchStatus(`Matches: ${(rightIdxByLeft[key] || 0) + 1}/${avail.length}`);
 }
 
-function onRightSearchInput() {
+function applyRightSearchNow() {
+    if (rightSearchDebounceTimer) {
+        clearTimeout(rightSearchDebounceTimer);
+        rightSearchDebounceTimer = null;
+    }
     const input = document.getElementById('rightSearchInput');
     const selStart = input ? input.selectionStart : null;
     const selEnd   = input ? input.selectionEnd   : null;
@@ -1172,6 +1092,13 @@ function onRightSearchInput() {
         newInput.focus();
         if (selStart !== null) newInput.setSelectionRange(selStart, selEnd);
     }
+}
+
+function onRightSearchInput() {
+    const input = document.getElementById('rightSearchInput');
+    if (input) rightSearchQuery = String(input.value || '');
+    if (rightSearchDebounceTimer) clearTimeout(rightSearchDebounceTimer);
+    rightSearchDebounceTimer = setTimeout(applyRightSearchNow, SEARCH_INPUT_DEBOUNCE_MS);
 }
 
 function updateLeftSearchMatches(preserveCurrentSelection) {
@@ -1214,12 +1141,23 @@ function updateLeftSearchMatches(preserveCurrentSelection) {
     setLeftSearchStatus(`Matches: 1/${leftSearchMatches.length}`);
 }
 
-function onLeftSearchInput() {
+function applyLeftSearchNow() {
+    if (leftSearchDebounceTimer) {
+        clearTimeout(leftSearchDebounceTimer);
+        leftSearchDebounceTimer = null;
+    }
     const input = document.getElementById('leftSearchInput');
     if (input) leftSearchQuery = String(input.value || '');
     const before = leftIdx;
     updateLeftSearchMatches(true);
     if (leftIdx !== before) render({ preserveRightScroll: true });
+}
+
+function onLeftSearchInput() {
+    const input = document.getElementById('leftSearchInput');
+    if (input) leftSearchQuery = String(input.value || '');
+    if (leftSearchDebounceTimer) clearTimeout(leftSearchDebounceTimer);
+    leftSearchDebounceTimer = setTimeout(applyLeftSearchNow, SEARCH_INPUT_DEBOUNCE_MS);
 }
 
 function captureSearchFocusState() {
@@ -1247,6 +1185,10 @@ function restoreSearchFocusState(state) {
 }
 
 function stepLeftSearch(delta) {
+    if (leftSearchDebounceTimer) {
+        clearTimeout(leftSearchDebounceTimer);
+        leftSearchDebounceTimer = null;
+    }
     updateLeftSearchMatches(true);
     if (!leftSearchMatches.length) return;
 
@@ -1651,130 +1593,8 @@ async function runReviewStampWorldPull() {
     }
 }
 
-async function readSiteAccountResponse(res) {
-    const text = await res.text();
-    if (!text.trim()) {
-        throw new Error(`Site Accounts returned an empty response (HTTP ${res.status}). Restart the application with the updated binary and reload this page.`);
-    }
-    let data;
-    try {
-        data = JSON.parse(text);
-    } catch (_) {
-        throw new Error(`Site Accounts returned invalid JSON (HTTP ${res.status}).`);
-    }
-    if (!res.ok || !data || !data.ok) {
-        throw new Error(data?.message || `Site Accounts request failed (HTTP ${res.status}).`);
-    }
-    return data;
-}
-
-async function loadAccountAuthStatus() {
-    try {
-        const res = await fetch('/api/account-auth-status', { cache: 'no-store' });
-        const data = await readSiteAccountResponse(res);
-        if (data && data.ok) {
-            if (data.stampworld) {
-                const swInput = document.getElementById('swUsernameInput');
-                if (swInput && !swInput.value) swInput.value = data.stampworld.username || '';
-                const password = document.getElementById('swPasswordInput');
-                if (password) password.placeholder = data.stampworld.has_password
-                    ? 'Password already saved; leave blank to keep it' : 'StampWorld password';
-            }
-            if (data.colnect) {
-                const colInput = document.getElementById('colUsernameInput');
-                if (colInput && !colInput.value) colInput.value = data.colnect.username || '';
-                const password = document.getElementById('colPasswordInput');
-                if (password) password.placeholder = data.colnect.has_password
-                    ? 'Password already saved; leave blank to keep it' : 'Colnect password';
-            }
-            return data;
-        }
-    } catch (err) {
-        const statusEl = document.getElementById('siteAccountsStatus');
-        if (statusEl) {
-            statusEl.style.color = 'red';
-            statusEl.innerText = 'Unable to load site accounts: ' + err.message;
-        }
-    }
-    return null;
-}
-
-function openSiteAccountsDialog(reason = '') {
-    const dialog = document.getElementById('siteAccountsDialog');
-    if (!dialog) return;
-    const reasonEl = document.getElementById('siteAccountsReason');
-    reasonEl.textContent = reason ? reason + '\nSave your credentials, then run the StampWorld pull again.' : '';
-    reasonEl.hidden = !reason;
-    const statusEl = document.getElementById('siteAccountsStatus');
-    if (statusEl) {
-        statusEl.innerText = '';
-        statusEl.style.color = '';
-    }
-    document.getElementById('swPasswordInput').value = '';
-    document.getElementById('colPasswordInput').value = '';
-    loadAccountAuthStatus();
-    if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-    } else {
-        dialog.style.display = 'block';
-    }
-}
-
-function closeSiteAccountsDialog() {
-    const dialog = document.getElementById('siteAccountsDialog');
-    if (!dialog) return;
-    if (typeof dialog.close === 'function') {
-        dialog.close();
-    } else {
-        dialog.style.display = 'none';
-    }
-}
-
-async function submitSiteAccounts() {
-    const swUser = (document.getElementById('swUsernameInput')?.value || '').trim();
-    const swPass = document.getElementById('swPasswordInput')?.value || '';
-    const colUser = (document.getElementById('colUsernameInput')?.value || '').trim();
-    const colPass = document.getElementById('colPasswordInput')?.value || '';
-    const statusEl = document.getElementById('siteAccountsStatus');
-
-    if (statusEl) {
-        statusEl.style.color = 'var(--accent-ink,#2b4c7e)';
-        statusEl.innerText = 'Saving site account credentials...';
-    }
-
-    try {
-        const res = await fetch('/api/save-site-credentials', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                stampworld_username: swUser,
-                stampworld_password: swPass || null,
-                colnect_username: colUser,
-                colnect_password: colPass || null
-            })
-        });
-        const data = await readSiteAccountResponse(res);
-        if (data && data.ok) {
-            if (statusEl) {
-                statusEl.style.color = 'green';
-                statusEl.innerText = data.message || 'Saved successfully!';
-            }
-            setTimeout(() => {
-                closeSiteAccountsDialog();
-            }, 800);
-        } else {
-            if (statusEl) {
-                statusEl.style.color = 'red';
-                statusEl.innerText = (data && data.message) ? data.message : 'Failed to save credentials.';
-            }
-        }
-    } catch (err) {
-        if (statusEl) {
-            statusEl.style.color = 'red';
-            statusEl.innerText = 'Error: ' + err.message;
-        }
-    }
-}
+// Site Accounts dialog helpers (readSiteAccountResponse, loadAccountAuthStatus,
+// openSiteAccountsDialog, closeSiteAccountsDialog, submitSiteAccounts) live in review_common.js.
 
 function copyReviewStampWorldCommand() {
     const cmd = document.getElementById('reviewSwCmd')?.innerText || '';
@@ -1784,19 +1604,7 @@ function copyReviewStampWorldCommand() {
         return;
     }
 
-    navigator.clipboard?.writeText
-        ? navigator.clipboard.writeText(cmd)
-        : Promise.resolve().then(() => {
-            const ta = document.createElement('textarea');
-            ta.value = cmd;
-            ta.style.position = 'fixed';
-            ta.style.left = '-9999px';
-            document.body.appendChild(ta);
-            ta.focus();
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-        }).then(() => undefined);
+    copyTextToClipboard(cmd).catch(() => {});
 
     if (status) status.innerText = 'Suggested command copied to clipboard.';
 }
@@ -1955,25 +1763,44 @@ function usedColnectIds(exceptLeftRowId) {
   return used;
 }
 
-function availableCandidatesForCurrentLeft() {
-  if (!left.length) return [];
-  const currentLeft = left[leftIdx];
-  const used = usedColnectIds(currentLeft.rowid);
-  const assignedForCurrent = assignedByLeft[currentLeft.rowid];
-    const unmatchedOnly = !!document.getElementById('f_right_unmatched_only')?.checked;
-    const matchedInDb = new Set(left.map(s => String(s.colnect_id || '').trim()).filter(v => !!v));
-    const filtered = rightAll.filter(c => {
-        const keepUsed = (!used.has(c.colnect_id) || c.colnect_id === assignedForCurrent);
-        if (!keepUsed) return false;
-        if (!unmatchedOnly) return true;
-        if (c.colnect_id === assignedForCurrent) return true;
-        return !matchedInDb.has(String(c.colnect_id || '').trim());
-    });
-    filtered.sort((a, b) => compareBySortMode(a, b, sortMode));
+let sortedRightCache = { ref: null, len: -1, mode: null, items: [] };
 
+function getSortedRightAll() {
+    if (
+        sortedRightCache.ref === rightAll &&
+        sortedRightCache.len === rightAll.length &&
+        sortedRightCache.mode === sortMode
+    ) {
+        return sortedRightCache.items;
+    }
+    const items = rightAll.slice().sort((a, b) => compareBySortMode(a, b, sortMode));
+    sortedRightCache = { ref: rightAll, len: rightAll.length, mode: sortMode, items };
+    return items;
+}
+
+function availableCandidatesForCurrentLeft() {
+    if (!left.length) return [];
+    const currentLeft = left[leftIdx];
+    const used = usedColnectIds(currentLeft.rowid);
+    const assignedForCurrent = assignedByLeft[currentLeft.rowid];
+    const unmatchedOnly = !!document.getElementById('f_right_unmatched_only')?.checked;
+    const matchedInDb = unmatchedOnly
+        ? new Set(left.map(s => String(s.colnect_id || '').trim()).filter(v => !!v))
+        : null;
     const query = String(rightSearchQuery || '').trim().toLowerCase();
-    if (!query) return filtered;
-    return filtered.filter(item => rightSearchText(item).includes(query));
+    const sorted = getSortedRightAll();
+    const out = [];
+    for (let i = 0; i < sorted.length; i++) {
+        const c = sorted[i];
+        const keepUsed = (!used.has(c.colnect_id) || c.colnect_id === assignedForCurrent);
+        if (!keepUsed) continue;
+        if (unmatchedOnly && c.colnect_id !== assignedForCurrent && matchedInDb.has(String(c.colnect_id || '').trim())) {
+            continue;
+        }
+        if (query && !rightSearchText(c).includes(query)) continue;
+        out.push(c);
+    }
+    return out;
 }
 
 function normalizeIndex(cur, len) {
@@ -2234,6 +2061,10 @@ function ordinalValueForCatalog(item, catalogCode) {
     return '';
 }
 
+let lastRenderedLeftActionBannerHtml = null;
+let lastRenderedLeftPanelHtml = null;
+let lastRenderedRightPanelHtml = null;
+
 function render(options) {
     const searchFocusState = captureSearchFocusState();
     const resetScroll = options && options.resetScroll === true;
@@ -2258,11 +2089,14 @@ function render(options) {
 
     updateGuide();
   if (!left.length) {
+        lastRenderedLeftActionBannerHtml = null;
+        lastRenderedLeftPanelHtml = null;
+        lastRenderedRightPanelHtml = null;
         document.getElementById('leftPos').innerText = 'Current Stamp/Position 0/0';
         document.getElementById('rightPos').innerText = rightAll.length
             ? `Candidates: ${rightAll.length} loaded`
             : 'Candidate/Position 0/0';
-    document.getElementById('leftActionBanner').innerHTML = `
+    const nextLeftActionBannerHtml = `
         <div class='leftActionTop'>
             <strong>Manual Base Stamp Tools</strong>
             <span class='badge'>No left rows loaded</span>
@@ -2369,11 +2203,15 @@ function render(options) {
             <button class='navBtn LeftNavNextCandidateJump50MinusButton' onclick='jumpLeft(50)'>+50</button>
             <button class='navBtn LeftNavNextCandidateLastButton' onclick='lastLeft()'>Last</button>
         </div>`;
+  if (nextLeftActionBannerHtml !== lastRenderedLeftActionBannerHtml) {
+      document.getElementById('leftActionBanner').innerHTML = nextLeftActionBannerHtml;
+      lastRenderedLeftActionBannerHtml = nextLeftActionBannerHtml;
+  }
   const leftSearchElAfter = document.getElementById('leftSearchInput');
   if (leftSearchElAfter) leftSearchElAfter.value = leftSearchQuery;
   updateLeftSearchMatches(true);
   const rightCatalogQuery = String(document.getElementById('catalogCodeSearchInput')?.value || '');
-  document.getElementById('leftPanel').innerHTML = `
+  const nextLeftPanelHtml = `
         <div class='panelCard'>
             <div class='panelHead'>
                 <strong>Base Stamp</strong> ${html(leftCatalogTypeLabel)} #=${html(fmt(l.sg_number))} | Year=${html(fmt(l.year))} | Series=${html(fmt(l.series))}${b(l.series) ? ` <button type='button' id='seriesNoteShortcutBtn' class='seriesNoteShortcutBtn' onclick='openCurrentLeftSeriesNote()' title='Add or edit a Markdown note placed above or below this stamp series'>+ Series Note</button>` : ''}
@@ -2449,9 +2287,17 @@ function render(options) {
             </div>
         </div>
   `;
+  if (nextLeftPanelHtml !== lastRenderedLeftPanelHtml) {
+      document.getElementById('leftPanel').innerHTML = nextLeftPanelHtml;
+      lastRenderedLeftPanelHtml = nextLeftPanelHtml;
+  }
 
   const avail = availableCandidatesForCurrentLeft();
-  const r = currentRightCandidate();
+  const key = String(l.rowid);
+  if (avail.length && (!(key in rightIdxByLeft) || rightIdxByLeft[key] >= avail.length)) {
+      rightIdxByLeft[key] = 0;
+  }
+  const r = avail.length ? avail[rightIdxByLeft[key] || 0] : null;
   if (!r) {
     const unmatchedOnly = !!document.getElementById('f_right_unmatched_only')?.checked;
     const query = String(rightSearchQuery || '').trim();
@@ -2532,15 +2378,14 @@ function render(options) {
         card.append(head, body);
         rightPanelEl.replaceChildren(card);
     }
-        updateRightSearchStatus();
+    lastRenderedRightPanelHtml = null;
+        updateRightSearchStatus(avail);
     restorePanelScrollPositions();
     restoreSearchFocusState(searchFocusState);
     return;
   }
 
-  const key = String(l.rowid);
   document.getElementById('rightPos').innerText = `Candidate ${(rightIdxByLeft[key] || 0) + 1}/${avail.length}`;
-        updateRightSearchStatus();
     ensureRightImageUrl(r);
   const rightImg = b(r.image_abs) ? `/image?path=${encodeURIComponent(r.image_abs)}` : r.image_url;
         const effectiveCatalogOrdValue = ordinalValueForCatalog(r, effectiveCatalogCode);
@@ -2592,8 +2437,8 @@ function render(options) {
   if (catSearchElAfter) catSearchElAfter.value = rightCatalogQuery;
   const rightSearchElAfter = document.getElementById('rightSearchInput');
   if (rightSearchElAfter) rightSearchElAfter.value = rightSearchQuery;
-  updateRightSearchStatus();
-  document.getElementById('rightPanel').innerHTML = `
+  updateRightSearchStatus(avail);
+  const nextRightPanelHtml = `
         <div class='panelCard'>
             <div class='panelHead'>
                 <strong>Colnect Candidate</strong> ${html(rightCatalogTypeLabel)} #=${html(fmt(r.sg_number))} | Year=${html(fmt(r.year))} | Series=${html(fmt(r.series))}
@@ -2650,6 +2495,10 @@ function render(options) {
             </div>
         </div>
   `;
+  if (nextRightPanelHtml !== lastRenderedRightPanelHtml) {
+      document.getElementById('rightPanel').innerHTML = nextRightPanelHtml;
+      lastRenderedRightPanelHtml = nextRightPanelHtml;
+  }
 
     const sel = document.getElementById('catalogCodeSelect');
     if (sel) {
@@ -2797,6 +2646,7 @@ function applySuccessfulMatchToLocalLeft(match, candidate, fields) {
             leftRow.image_abs = candidate.image_abs;
         }
     }
+    invalidateLeftSearchCache(leftRow);
 }
 
 async function applyMatches() {
