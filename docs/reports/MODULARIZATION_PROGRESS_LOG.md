@@ -25,8 +25,10 @@
 | **Tier 2 §5.3**     | Split `stampworld/data_collector.rs` & `us1847/collector.rs`                            | [#222](https://github.com/amhbamhb/StampAlbumGen2/issues/222) | `6ea91d8f` + `b2c00fb2`                                                     | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.4**     | Split `src/native_pdf/album.rs` (1,799L → `album/` + `lexer` + `numbering_pass`)        | [#223](https://github.com/amhbamhb/StampAlbumGen2/issues/223) | `2aca0fca`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.5a**    | Finish album pipeline splits (`album_globals`, `album_utils/globals`, `external_album`) | [#224](https://github.com/amhbamhb/StampAlbumGen2/issues/224) | `728811ac` + `4b571a3f` + `760d57d9`                                        | `[x]` **Committed & Pushed**        |
-| **Tier 2 §5.5b**    | Finish infra & DB splits (`crates/stamp_album_db`, `src/setup.rs`, `src/flagdb.rs`)     | [#225](https://github.com/amhbamhb/StampAlbumGen2/issues/225) | `ca826359` + `5bc21fca` + `89d34b57`                                        | `[x]` **Committed (ready to push)** |
-| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                                                | —                                                             | —                                                                           | `[ ]` Next                          |
+| **Tier 2 §5.5b**    | Finish infra & DB splits (`crates/stamp_album_db`, `src/setup.rs`, `src/flagdb.rs`)     | [#225](https://github.com/amhbamhb/StampAlbumGen2/issues/225) | `ca826359` + `5bc21fca` + `89d34b57`                                        | `[x]` **Committed & Pushed**        |
+| **Tier 3 §6.1a**    | HTTP security headers, `review_common.js` dedup, search/polling/render speedups         | [#226](https://github.com/amhbamhb/StampAlbumGen2/issues/226) | `39bb8188`                                                                  | `[x]` **Committed (ready to push)** |
+| **Tier 3 §6.1b**    | Rust offload (catalog inference + sorting) & `compare.js` modal controller extraction   | —                                                             | —                                                                           | `[ ]` Next                          |
+| **Tier 3 §6.2**     | Inline HTML/JS extraction from Rust views, safe DOM migration & strict CSP              | —                                                             | —                                                                           | `[ ]` Planned                       |
 
 ---
 
@@ -281,7 +283,7 @@
 
 ### 15. Tier 2 §5.5b — Infrastructure & Shared Crate Cleanups ([#225](https://github.com/amhbamhb/StampAlbumGen2/issues/225)) — Tier 2 Complete (5/5)
 
-- **Commits:** `ca826359` (`crates/stamp_album_db/`) + `5bc21fca` (`src/setup/`) + `89d34b57` (`src/flagdb/`, `Fixes #225`) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Commits:** `ca826359` (`crates/stamp_album_db/`) + `5bc21fca` (`src/setup/`) + `89d34b57` (`src/flagdb/`, `Fixes #225`) + `d6a9ea44` (progress log) — pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`.
 - **Diff Summary:** `19 files changed, 2,816 insertions(+), 3,116 deletions(-)` (**net `-300` lines**: `-225L` in `stamp_album_db`, `-8L` in `setup`, `-67L` in `flagdb`). Zero `.unwrap()` calls across all touched production files.
 - **New Layout — `crates/stamp_album_db/src/`:**
   - `lib.rs` (12L, down from 1,213L) — Thin crate root re-exporting all public APIs.
@@ -304,3 +306,26 @@
   - `svg_raster.rs` (196L) — Deduplicated `write_placeholder_png` (3× → 1), `compute_svg_render_dims` (2× → 1), and `try_rasterize_svg_to_png`.
   - `nexperts.rs` (94L) — `cache_country_info`, `extract_country_name_from_nexperts_html`, and deduplicated `extract_nexperts_asset_url` (4× → 1).
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`302 passed`), `cargo test -p stamp_album_db` (`4 passed`), `tests/{e2e_collect_stampworld_db,embedded_flags,flag_pipeline,flagdb,stamp_flags_dir_lookup}.rs` (`9 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 16. Tier 3 §6.1a — HTTP Security Headers, `review_common.js` Deduplication & UI Speedups ([#226](https://github.com/amhbamhb/StampAlbumGen2/issues/226))
+
+- **Commit:** `39bb8188` — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Diff Summary:** `17 files changed, 1,202 insertions(+), 978 deletions(-)` (including 202L of new JS unit tests). Zero `.unwrap()` calls across all touched production files.
+- **Security Hardening (Rust HTTP Layer):**
+  - Added `REVIEW_UI_HTML_CSP`, `with_security_headers`, `with_html_security_headers`, `respond_secure`, and `respond_html_secure` in `src/review_ui/http_handlers/shared.rs`.
+  - Routed **100%** of Review UI `request.respond(...)` calls across all 8 handler modules (`http_handlers/{shared,bootstrap,review,matcher,db_admin,pdf_convert}.rs`, `external_album_api.rs`, `text_blocks_api.rs`) through `respond_secure` / `respond_html_secure` — guaranteeing `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer` on every response, plus incremental `Content-Security-Policy` on all HTML routes (`/`, `/release-notes`).
+  - Added `review_ui_responses_emit_security_headers_and_html_csp` live loopback HTTP test in `src/review_ui/http_handlers/tests.rs`.
+- **Shared Client Module (`src/review_ui/views/review_common.js`, 429L):**
+  - Extracted duplicated helpers from `bootstrap.js` (`1,477L → 1,239L`, `-238L`) and `compare.js` (`7,187L → 7,037L`, `-150L`):
+    - `copyTextToClipboard` (also removed a 3rd duplicate in `copyReviewStampWorldCommand`).
+    - Pure-DOM `reviewEnsureCopyableAlertDialog` / `reviewShowCopyableAlert` (eliminated 2 `innerHTML` sinks via `createElement` + `textContent`).
+    - `reviewFetchBackendHealth` + `createBackendHealthMonitor` (pauses background-tab health fetches and rechecks immediately on tab focus / `online`).
+    - `createRuntimeLogController` (visibility-aware polling: clears `setInterval` when the log drawer is collapsed or browser tab is hidden, fetches immediately when opened/focused).
+    - Deduplicated verbatim 124-line Site Accounts dialog (`readSiteAccountResponse`, `loadAccountAuthStatus`, `openSiteAccountsDialog`, `closeSiteAccountsDialog`, `submitSiteAccounts`).
+- **Review UI Performance (`src/review_ui/views/compare.js`):**
+  - Added `WeakMap` search text caches (`leftSearchTextCache`, `rightSearchTextCache`, with invalidation on in-place match mutation) and 80ms search input debouncing (`onLeftSearchInput`, `onRightSearchInput`, flushed immediately on Back/Forward step).
+  - Cached pre-sorted right candidates (`getSortedRightAll()`) keyed by `(rightAll, rightAll.length, sortMode)` and eliminated 3× redundant `availableCandidatesForCurrentLeft()` calls inside `render()`.
+  - Skipped redundant `innerHTML` rebuilds for `leftActionBanner`, `leftPanel`, and `rightPanel` when rendered markup is unchanged (prevents image/table re-parse flicker while browsing/searching candidates).
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`303 passed`), `node --check` / `vm.Script` on all 9 Review UI `.js` files, `node --test tests/*.test.cjs` (`22 passed`, including 3 new tests in `tests/review_ui_common.test.cjs`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
