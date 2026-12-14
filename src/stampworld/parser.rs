@@ -1,8 +1,9 @@
-use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
-static RE_NON: Lazy<Regex> = Lazy::new(|| Regex::new(r"[^0-9\.,]").unwrap());
+static RE_NON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[^0-9\.,]").expect("valid static non-numeric regex"));
 
 // Normalize stamps_issued values and provide small parser helpers used by
 // both runtime code and unit tests.
@@ -20,14 +21,19 @@ pub fn normalize_stamps_issued(s: &str) -> String {
     v
 }
 
-static RE_WM: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)^\s*(?:wm|watermark)\s*[:\-]?\s*(.+)$").unwrap());
-static RE_DESIGN: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)^\s*design\s*[:\-]?\s*(.+)$").unwrap());
-static RE_ENGR: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)^\s*engraving\s*[:\-]?\s*(.+)$").unwrap());
-static RE_PERF: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)^\s*(?:perforation|perf)\s*[:\-]?\s*(.+)$").unwrap());
+static RE_WM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*(?:wm|watermark)\s*[:\-]?\s*(.+)$").expect("valid static watermark regex")
+});
+static RE_DESIGN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*design\s*[:\-]?\s*(.+)$").expect("valid static design regex")
+});
+static RE_ENGR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*engraving\s*[:\-]?\s*(.+)$").expect("valid static engraving regex")
+});
+static RE_PERF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*(?:perforation|perf)\s*[:\-]?\s*(.+)$")
+        .expect("valid static perforation regex")
+});
 
 // Remove duplicate detail lines while preserving order.
 pub fn dedupe_details(details: &[String]) -> Vec<String> {
