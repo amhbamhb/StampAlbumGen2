@@ -7,7 +7,6 @@
 use super::{is_page_start_command, parse_page_border_args};
 use crate::native_pdf::{
     Result,
-    album::integer,
     albumeasy::parser::{Command, count, n, text},
     colour::NamedColour,
     commands::{
@@ -35,6 +34,7 @@ use crate::native_pdf::{
         },
     },
     document::PageSettings,
+    lexer::integer,
     text::MeasuredText,
 };
 use std::path::Path;

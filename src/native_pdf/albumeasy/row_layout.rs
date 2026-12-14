@@ -1,10 +1,6 @@
 #[allow(unused_imports)]
 use super::super::{
     Result,
-    album::{
-        Argument, integer, number, parse_command, restore_stamp_settings, save_stamp_settings,
-        strip_comment,
-    },
     colour::NamedColour,
     commands::{
         colour::colour_album_border::AlbumBorderColour,
@@ -27,6 +23,10 @@ use super::super::{
         },
     },
     document::{Bounds, PageSettings},
+    lexer::{
+        Argument, integer, number, parse_command, restore_stamp_settings, save_stamp_settings,
+        strip_comment,
+    },
     renderer::{ImportedPdfPage, write_imported_album_pdf},
     stamp_heading::{self, HeadingMode, HeadingRowItem, StampHeading, VerticalAlignment},
     stamp_image::{

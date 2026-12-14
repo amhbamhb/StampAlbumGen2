@@ -1,9 +1,12 @@
 use super::*;
+use crate::native_pdf::lexer::{
+    parse_command, restore_stamp_settings, save_stamp_settings, strip_comment,
+};
 
 #[test]
 fn native_snapshot_captures_options_and_style_per_item() -> Result<()> {
     let source = include_str!(
-        "../../tests/fixtures/albumeasy/stamp-settings-save-restore-v1/album.stampalbum"
+        "../../../tests/fixtures/albumeasy/stamp-settings-save-restore-v1/album.stampalbum"
     );
     let album = NativeAlbum::parse(source, Path::new("."))?;
     assert_eq!(album.items.len(), 12);
@@ -92,4 +95,32 @@ fn native_album_derives_rotation_fill_from_captured_frame_background() -> Result
     assert_eq!(pages.len(), 1);
     assert!(pdf_out.exists());
     Ok(())
+}
+
+#[test]
+fn lexer_strips_comments_and_parses_escapes() -> Result<()> {
+    assert_eq!(
+        strip_comment("COLOUR_ALBUM_BORDER (#112233) # trailing comment").trim(),
+        "COLOUR_ALBUM_BORDER (#112233)"
+    );
+    assert_eq!(
+        strip_comment("ALBUM_TITLE (\"Part #1\") # comment").trim(),
+        "ALBUM_TITLE (\"Part #1\")"
+    );
+    let (name, args) = parse_command("album_title (\"Line 1\\n\\\"Quoted\\\"\\\\End\")")?;
+    assert_eq!(name, "ALBUM_TITLE");
+    assert_eq!(args.len(), 1);
+    assert!(args[0].quoted);
+    assert_eq!(args[0].value, "Line 1\n\"Quoted\"\\End");
+    Ok(())
+}
+
+#[test]
+fn lexer_save_restore_rejects_double_save_and_unmatched_restore() {
+    let mut slot: Option<u32> = None;
+    assert!(restore_stamp_settings(&mut slot, "RESTORE").is_err());
+    assert!(save_stamp_settings(&mut slot, 42, "SAVE").is_ok());
+    assert!(save_stamp_settings(&mut slot, 99, "SAVE").is_err());
+    assert_eq!(restore_stamp_settings(&mut slot, "RESTORE").ok(), Some(42));
+    assert!(restore_stamp_settings(&mut slot, "RESTORE").is_err());
 }

@@ -4,12 +4,12 @@
 use super::{InterpreterState, StampSettingsSnapshot};
 use crate::native_pdf::{
     Result,
-    album::{restore_stamp_settings, save_stamp_settings},
     albumeasy::{
         parser::{Command, count, flag, n, text},
         row_layout::{Item, Row, RowMode, stamp_image_overload},
     },
     colour::NamedColour,
+    lexer::{restore_stamp_settings, save_stamp_settings},
     stamp_heading::{self, HeadingMode, StampHeading, VerticalAlignment},
     stamp_image::{
         ImageAspectRatio, ImagePaddingUnit, StampImageLabels, StampImageOptions,

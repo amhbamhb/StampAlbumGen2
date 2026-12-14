@@ -17,9 +17,9 @@ pub use convert::{
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::{
-    album::parse_command,
     colour::NamedColour,
     document::Bounds,
+    lexer::parse_command,
     renderer::ImportedPdfPage,
     stamp_image::{ImageAspectRatio, ImagePaddingUnit},
     text::MeasuredText,
