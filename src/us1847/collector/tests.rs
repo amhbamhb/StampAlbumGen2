@@ -258,3 +258,57 @@ fn parse_liberty_issue_stamp_does_not_write_tmp_debug_file() {
         .expect("query parsed liberty stamp");
     assert_eq!(year, 1954);
 }
+
+#[test]
+fn default_stamp_image_url_routes_special_prefixes() {
+    assert_eq!(
+        default_stamp_image_url("QE1a"),
+        "https://1847us.com/wp-content/uploads/2017/12/QE1a_dry-print.jpg"
+    );
+    assert_eq!(
+        default_stamp_image_url("FA1"),
+        "https://1847us.com/wp-content/uploads/2017/12/FA1_dry-print.jpg"
+    );
+    assert_eq!(
+        default_stamp_image_url("1065"),
+        "https://1847us.com/ByYear/images2/1065.jpg"
+    );
+}
+
+#[test]
+fn parse_ordinary_and_commemorative_lines_extract_expected_fields() {
+    let ord = parse_ordinary_stamp_line(
+        "Scott 1030a – 1¢ Benjamin Franklin – Wet Printing – Oct. 20, 1955",
+    )
+    .expect("parse ordinary line");
+    assert_eq!(ord.scott_number, "1030a");
+    assert_eq!(ord.denomination, "1");
+    assert_eq!(ord.name, "Benjamin Franklin");
+    assert_eq!(ord.printing_details, "Wet Printing");
+    assert_eq!(ord.issue_date, "Oct. 20, 1955");
+    assert_eq!(ord.stamp_type, "ordinary");
+
+    let comm = parse_commemorative_line(
+        "Scott 1064 – 3¢ Pennsylvania Academy – Designer: McCloskey, Jr. – Engraver: C. A. Brooks",
+    )
+    .expect("parse commemorative line");
+    assert_eq!(comm.scott_number, "1064");
+    assert_eq!(comm.denomination, "3");
+    assert_eq!(comm.name, "Pennsylvania Academy");
+    assert_eq!(comm.designer, "McCloskey, Jr.");
+    assert_eq!(comm.engraver, "C. A. Brooks");
+    assert_eq!(comm.stamp_type, "commemorative");
+}
+
+#[test]
+fn extract_design_size_parses_portrait_and_landscape_dimensions() {
+    let html = Html::parse_document(
+        r#"<html><body>
+        <p>Design size · Portrait Stamps: .75 x .82 inches (about 19 x 20.8mm)<br/>· Landscape Stamps: .82 x .75 in. (about 20.8 x 19mm)</p>
+        </body></html>"#,
+    );
+    assert_eq!(
+        extract_design_size(&html),
+        "Portrait: .75 x .82; Landscape: .82 x .75"
+    );
+}
