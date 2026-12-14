@@ -2096,7 +2096,7 @@ function render(options) {
         document.getElementById('rightPos').innerText = rightAll.length
             ? `Candidates: ${rightAll.length} loaded`
             : 'Candidate/Position 0/0';
-    const nextLeftActionBannerHtml = `
+    document.getElementById('leftActionBanner').innerHTML = `
         <div class='leftActionTop'>
             <strong>Manual Base Stamp Tools</strong>
             <span class='badge'>No left rows loaded</span>
@@ -2168,7 +2168,7 @@ function render(options) {
   const leftStylePills = summarizeStampStylePills(leftStyleObj);
   const leftVisOverrideCount = Object.keys(leftStyleObj.field_visibility || {}).length;
   document.getElementById('leftPos').innerText = `Left ${leftIdx + 1}/${left.length} (rowid=${l.rowid})`;
-  document.getElementById('leftActionBanner').innerHTML = `
+  const nextLeftActionBannerHtml = `
         <div class='leftActionTop'>
             <strong>Manual Base Stamp Tools</strong>
             <div class='leftActionNote'>
