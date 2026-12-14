@@ -24,9 +24,9 @@
 | **Tier 2 §5.2**     | Split `src/album_globals/generator/` (4,402L + 1,223L)                                  | [#221](https://github.com/amhbamhb/StampAlbumGen2/issues/221) | `83202317` + `083fdfb6`                                                     | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.3**     | Split `stampworld/data_collector.rs` & `us1847/collector.rs`                            | [#222](https://github.com/amhbamhb/StampAlbumGen2/issues/222) | `6ea91d8f` + `b2c00fb2`                                                     | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.4**     | Split `src/native_pdf/album.rs` (1,799L → `album/` + `lexer` + `numbering_pass`)        | [#223](https://github.com/amhbamhb/StampAlbumGen2/issues/223) | `2aca0fca`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 2 §5.5a**    | Finish album pipeline splits (`album_globals`, `album_utils/globals`, `external_album`) | [#224](https://github.com/amhbamhb/StampAlbumGen2/issues/224) | `728811ac` + `4b571a3f` + `760d57d9`                                        | `[x]` **Committed (ready to push)** |
-| **Tier 2 §5.5b**    | Finish infra & DB splits (`crates/stamp_album_db`, `src/setup.rs`, `src/flagdb.rs`)     | —                                                             | —                                                                           | `[ ]` Next                          |
-| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                                                | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 2 §5.5a**    | Finish album pipeline splits (`album_globals`, `album_utils/globals`, `external_album`) | [#224](https://github.com/amhbamhb/StampAlbumGen2/issues/224) | `728811ac` + `4b571a3f` + `760d57d9`                                        | `[x]` **Committed & Pushed**        |
+| **Tier 2 §5.5b**    | Finish infra & DB splits (`crates/stamp_album_db`, `src/setup.rs`, `src/flagdb.rs`)     | [#225](https://github.com/amhbamhb/StampAlbumGen2/issues/225) | `ca826359` + `5bc21fca` + `89d34b57`                                        | `[x]` **Committed (ready to push)** |
+| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                                                | —                                                             | —                                                                           | `[ ]` Next                          |
 
 ---
 
@@ -258,7 +258,7 @@
 
 ### 14. Tier 2 §5.5a — Album Pipeline Cleanups ([#224](https://github.com/amhbamhb/StampAlbumGen2/issues/224))
 
-- **Commits:** `728811ac` (`album_globals::pdf_runner`) + `4b571a3f` (`album_utils::globals/`) + `760d57d9` (`external_album/`, `Fixes #224`) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Commits:** `728811ac` (`album_globals::pdf_runner`) + `4b571a3f` (`album_utils::globals/`) + `760d57d9` (`external_album/`, `Fixes #224`) + `a9a53489` (progress log) — pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`.
 - **Diff Summary:** `15 files changed, 3,375 insertions(+), 3,450 deletions(-)` (**net `-75` lines**, including `-214` lines in `album_utils/globals/` via deduplication). Zero `.unwrap()` calls across all touched production files.
 - **New Layout — `src/album_globals/`:**
   - `mod.rs` (180L, down from 629L) — Thin module root preserving all public and `#[cfg(test)]` re-exports.
@@ -276,3 +276,31 @@
   - `workflow.rs` (493L) — `inspect`, `import_album`, `retry_album`, `approve_album`, `edit_page`, `export_layout`, and `generate_artifacts`.
 - **Integration Test Path Updates:** Updated hardcoded `src/album_utils/globals.rs` source-reading paths in `tests/album_stamp_img_integration_test.rs` and `tests/album_stamp_img_new_setting_usage.rs` to `src/album_utils/globals/mod.rs`.
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`302 passed`), `tests/album_stamp_img_integration_test.rs` (`5 passed`), `tests/album_stamp_img_new_setting_usage.rs` (`4 passed`), `tests/album_text_blocks_e2e.rs` (`2 passed`), `tests/external_album_backend.rs` (`24 passed, 3 ignored`), `tests/flag_pipeline.rs` (`1 passed`), `node --test tests/review_ui_external_album.test.cjs` (`6 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 15. Tier 2 §5.5b — Infrastructure & Shared Crate Cleanups ([#225](https://github.com/amhbamhb/StampAlbumGen2/issues/225)) — Tier 2 Complete (5/5)
+
+- **Commits:** `ca826359` (`crates/stamp_album_db/`) + `5bc21fca` (`src/setup/`) + `89d34b57` (`src/flagdb/`, `Fixes #225`) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Diff Summary:** `19 files changed, 2,816 insertions(+), 3,116 deletions(-)` (**net `-300` lines**: `-225L` in `stamp_album_db`, `-8L` in `setup`, `-67L` in `flagdb`). Zero `.unwrap()` calls across all touched production files.
+- **New Layout — `crates/stamp_album_db/src/`:**
+  - `lib.rs` (12L, down from 1,213L) — Thin crate root re-exporting all public APIs.
+  - `models.rs` (82L) — `StampInsert`, `StampStub`, `StampCountrySeriesRow`.
+  - `insert.rs` (473L) — `insert_stamp_from_struct`, legacy 26-arg `insert_stamp` now delegating cleanly to `insert_stamp_from_struct` (~330L deduplicated), `load_existing_stamp`, and URL/image predicates.
+  - `queries.rs` (98L) — `get_stamps_by_series`, `get_all_series`, `get_stamps_by_country_series`.
+  - `sorting.rs` (73L) — `leading_int_and_suffix`, `sort_stampstubs_inplace`.
+  - `migrations.rs` (250L) — `init_db`, `migrate_stamps_table`, `migrate_fix_block_metadata`.
+- **New Layout — `src/setup/`:**
+  - `mod.rs` (82L, down from 994L) — `SetupError`, `get_operating_system_type`, `validate_os`, public & `#[cfg(test)]` re-exports, and `#[cfg(test)] mod tests;`.
+  - `logging.rs` (106L) — `setup_logging`, `startup_probe_path`, `write_startup_probe`, `write_startup_probe_snapshot`.
+  - `runtime_root.rs` (92L) — Deduplicated ancestor runtime-root search, `looks_like_runtime_root`, `find_runtime_root_from`, `align_process_working_dir_to_runtime_layout`.
+  - `desktop_linux.rs` (430L) — Linux `.desktop` launcher, icon installation, GIO trust marking, cache refresh, install/uninstall flows.
+  - `desktop_windows.rs` (155L) — Windows `.lnk` shortcuts and deduplicated `query_windows_special_folder`.
+  - `first_run.rs` (121L) — `FirstRunDecision`, `first_run_decision`, `ensure_first_run_installation` (preserving Linux and `#[cfg(feature = "rfd")]` picker branches), `copy_first_run_executable`.
+  - `tests.rs` (139L) — Relocated from `src/setup_tests.rs` via `git mv`.
+- **New Layout — `src/flagdb/`:**
+  - `mod.rs` (153L, down from 910L) — ISO country map (`std::sync::LazyLock`), override loading, region fallback, flag asset wrappers, and re-exports alongside existing `assets.rs`, `countries.rs`, and `tests.rs`.
+  - `coat_of_arms.rs` (400L) — `ensure_coat_of_arms`, `ensure_coat_of_arms_with_fetcher`, `copy_coa_for_album`.
+  - `svg_raster.rs` (196L) — Deduplicated `write_placeholder_png` (3× → 1), `compute_svg_render_dims` (2× → 1), and `try_rasterize_svg_to_png`.
+  - `nexperts.rs` (94L) — `cache_country_info`, `extract_country_name_from_nexperts_html`, and deduplicated `extract_nexperts_asset_url` (4× → 1).
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`302 passed`), `cargo test -p stamp_album_db` (`4 passed`), `tests/{e2e_collect_stampworld_db,embedded_flags,flag_pipeline,flagdb,stamp_flags_dir_lookup}.rs` (`9 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
