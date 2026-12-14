@@ -9,21 +9,22 @@
 
 ## Overall Roadmap Status
 
-| Milestone           | Scope                                                       | Issue                                                         | Commit / PR                                                                 | Status                              |
-| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------- |
-| **Prerequisite**    | Consolidate `album_globals::generator` & `generator_new/`   | [#210](https://github.com/amhbamhb/StampAlbumGen2/issues/210) | [PR #211](https://github.com/amhbamhb/StampAlbumGen2/pull/211) (`a3a465f8`) | `[x]` **Merged to `main`**          |
-| **Tier 0**          | Dead & orphan code cleanup (~1,479 lines, 7 files)          | [#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212) | `31fd9b8b`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.1**     | Split `src/review_ui/http_handlers.rs` (4,124L)             | [#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213) | `9290c066`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.2**     | Split `src/native_pdf/text_block.rs` (2,917L)               | [#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214) | `e2455bc3`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.3**     | Split `src/review_ui.rs` (4,455L → 545L + 9 submodules)     | [#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215) | `b33455c7`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.4**     | Split `src/config.rs` (3,204L → `src/config/` 7 files)      | [#216](https://github.com/amhbamhb/StampAlbumGen2/issues/216) | `56f6a2e9`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.5**     | Split `src/db_utils/migrations.rs` (1,754L → 6 files)       | [#217](https://github.com/amhbamhb/StampAlbumGen2/issues/217) | `50d77542`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.6**     | Split `src/review_ui/matcher_service.rs` (2,699L → 8 files) | [#218](https://github.com/amhbamhb/StampAlbumGen2/issues/218) | `58a248a2`                                                                  | `[x]` **Committed & Pushed**        |
-| **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L → 4 files)                     | [#219](https://github.com/amhbamhb/StampAlbumGen2/issues/219) | `49c68093`                                                                  | `[x]` **Committed & Pushed** |
-| **Tier 2 §5.1**     | Split `src/native_pdf/albumeasy.rs` (4,915L → 9 files)      | [#220](https://github.com/amhbamhb/StampAlbumGen2/issues/220) | `03ec6c06` + `072d86d9`                                                     | `[x]` **Committed (ready to push)** |
-| **Tier 2 §5.2**     | Split `src/album_globals/generator/` (4,212L + 1,227L)      | —                                                             | —                                                                           | `[ ]` Next                          |
-| **Tier 2 §5.3–5.5** | Remaining stateful splits & finish existing splits          | —                                                             | —                                                                           | `[ ]` Planned                       |
-| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                    | —                                                             | —                                                                           | `[ ]` Planned                       |
+| Milestone           | Scope                                                        | Issue                                                         | Commit / PR                                                                 | Status                              |
+| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------- |
+| **Prerequisite**    | Consolidate `album_globals::generator` & `generator_new/`    | [#210](https://github.com/amhbamhb/StampAlbumGen2/issues/210) | [PR #211](https://github.com/amhbamhb/StampAlbumGen2/pull/211) (`a3a465f8`) | `[x]` **Merged to `main`**          |
+| **Tier 0**          | Dead & orphan code cleanup (~1,479 lines, 7 files)           | [#212](https://github.com/amhbamhb/StampAlbumGen2/issues/212) | `31fd9b8b`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.1**     | Split `src/review_ui/http_handlers.rs` (4,124L)              | [#213](https://github.com/amhbamhb/StampAlbumGen2/issues/213) | `9290c066`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.2**     | Split `src/native_pdf/text_block.rs` (2,917L)                | [#214](https://github.com/amhbamhb/StampAlbumGen2/issues/214) | `e2455bc3`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.3**     | Split `src/review_ui.rs` (4,455L → 545L + 9 submodules)      | [#215](https://github.com/amhbamhb/StampAlbumGen2/issues/215) | `b33455c7`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.4**     | Split `src/config.rs` (3,204L → `src/config/` 7 files)       | [#216](https://github.com/amhbamhb/StampAlbumGen2/issues/216) | `56f6a2e9`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.5**     | Split `src/db_utils/migrations.rs` (1,754L → 6 files)        | [#217](https://github.com/amhbamhb/StampAlbumGen2/issues/217) | `50d77542`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.6**     | Split `src/review_ui/matcher_service.rs` (2,699L → 8 files)  | [#218](https://github.com/amhbamhb/StampAlbumGen2/issues/218) | `58a248a2`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L → 4 files)                      | [#219](https://github.com/amhbamhb/StampAlbumGen2/issues/219) | `49c68093`                                                                  | `[x]` **Committed & Pushed**        |
+| **Tier 2 §5.1**     | Split `src/native_pdf/albumeasy.rs` (4,915L → 9 files)       | [#220](https://github.com/amhbamhb/StampAlbumGen2/issues/220) | `03ec6c06` + `072d86d9`                                                     | `[x]` **Committed & Pushed**        |
+| **Tier 2 §5.2**     | Split `src/album_globals/generator/` (4,402L + 1,223L)       | [#221](https://github.com/amhbamhb/StampAlbumGen2/issues/221) | `83202317` + `083fdfb6`                                                     | `[x]` **Committed (ready to push)** |
+| **Tier 2 §5.3**     | Split `stampworld/data_collector.rs` & `us1847/collector.rs` | —                                                             | —                                                                           | `[ ]` Next                          |
+| **Tier 2 §5.4–5.5** | `native_pdf/album.rs` & finish existing splits               | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                     | —                                                             | —                                                                           | `[ ]` Planned                       |
 
 ---
 
@@ -161,7 +162,7 @@
 
 ### 9. Tier 1 §4.7 — Modularize `src/modes.rs` ([#219](https://github.com/amhbamhb/StampAlbumGen2/issues/219)) — Tier 1 Complete (7/7)
 
-- **Commit:** `49c68093` (+ progress log, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
+- **Commit:** `49c68093` (+ progress log `ddeb6ab1`, pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`).
 - **Diff Summary:** `5 files changed, 1,269 insertions(+), 1,256 deletions(-)`.
 - **New Layout (`src/modes/`):**
   - `mod.rs` (57L) — Shared helpers (`canonical_album_dir_name`, `resolve_runtime_albums_root`, `has_downloaded_images`) and public re-exports.
@@ -174,7 +175,7 @@
 
 ### 10. Tier 2 §5.1 — Modularize `src/native_pdf/albumeasy.rs` ([#220](https://github.com/amhbamhb/StampAlbumGen2/issues/220))
 
-- **Commits:** `03ec6c06` (Step A: module split) + `072d86d9` (Step B: `InterpreterState` refactor) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Commits:** `03ec6c06` (Step A: module split) + `072d86d9` (Step B: `InterpreterState` refactor) + `2929f0fd` (progress log) — pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`.
 - **Diff Summary:** Replaced `src/native_pdf/albumeasy.rs` (4,915L) + `src/native_pdf/albumeasy_tests.rs` (1,807L) with `src/native_pdf/albumeasy/` (9 files, 7,155L total including relocated tests), eliminating the 1,800L monolithic `build_pages_with_config` function and its remaining `.unwrap()` call.
 - **New Layout (`src/native_pdf/albumeasy/`):**
   - `mod.rs` (124L) — Public entry points (`render_file`, `render_file_with_config`, `validate_file_with_config`, `validate_with_config`, `render`, `render_with_config`, `build_or_render_with_config`), `convert::*` re-exports, and `#[cfg(test)] mod tests;`.
@@ -187,3 +188,26 @@
   - `interpreter/stamp_cmds.rs` (825L) — Row alignment, save/restore stamp settings, stamp colours, border styles, inner borders, image settings/policy/rotation/labels/side-labels, row start, `STAMP_ADD*`, headings, and deduplicated `build_stamp_captions` & `build_inner_border`.
   - `tests.rs` (1,807L) — Relocated from `src/native_pdf/albumeasy_tests.rs` via `git mv`.
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), all 43 `tests/native_pdf_*.rs` integration suites (`0 failed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 11. Tier 2 §5.2 — Modularize `src/album_globals/generator/` ([#221](https://github.com/amhbamhb/StampAlbumGen2/issues/221))
+
+- **Commits:** `83202317` (Step A: pure subsystems + `helpers/` split) + `083fdfb6` (Step B: `PageGenerationContext` & unified stamp emit) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Diff Summary:** `14 files changed, 5,141 insertions(+), 4,983 deletions(-)` — reduced `src/album_globals/generator/mod.rs` from `4,402 → 116` lines and split `src/album_globals/generator/helpers.rs` (`1,223L`) into `helpers/` (4 files), eliminating the 1,383L `for_each_series` closure, deduplicating the 27-col Colnect SELECT, unifying `series_above`/`series_below` text-block emission, and unifying 3× verbatim `EmitContext` + style-marker + `emit_stamp_with_policy` blocks. Zero `.unwrap()` calls across all production files under `src/album_globals/generator/`.
+- **New Layout (`src/album_globals/generator/`):**
+  - `mod.rs` (116L) — Module declarations, public re-exports, thin entry points (`generate_album_output_conn`, `generate_album_output`, `list_series`, `for_each_series`), and `#[cfg(test)] mod layout_tests;`.
+  - `dedupe.rs` (154L) — Deduplication fingerprint builder and audit-record helpers.
+  - `stamp_text.rs` (1,106L) — Stamp text/caption formatting, field visibility resolution, and caption geometry helpers.
+  - `sorting.rs` (236L) — Stamp and series ordering helpers (`sort_stamps_by_mode`, issue-date ordering).
+  - `preview.rs` (936L) — Review UI live single-stamp preview rendering.
+  - `helpers/mod.rs` (21L) — Thin re-export root preserving all `helpers::*` paths.
+  - `helpers/templates.rs` (218L) — Row-start, diagnostic, and page-text-centre command templates.
+  - `helpers/stamp_loader.rs` (655L, `git mv` from `helpers.rs`) — SQLite stamp/series queries + deduplicated 27-col Colnect SELECT (`COLNECT_META_SELECT_COLUMNS` + `row_to_stored_colnect_meta`).
+  - `helpers/placeholders.rs` (301L) — Physical stamp size estimation and placeholder image generation.
+  - `page_gen/mod.rs` (599L) — `PageGenerationContext`, `TextBlockBuckets`, `generate_album_output_conn_prepared`, US-album detection, output path resolution, computed-values advisory writer, output finalization, and dedupe audit writer.
+  - `page_gen/series.rs` (629L) — `process_series`, pre-pass size/placeholder estimation, commemorative subset emission, row partitioning/widening, year-anchored standalone blocks, and unified `emit_series_anchored_blocks` (`series_above` + `series_below`).
+  - `page_gen/row_emit.rs` (754L) — `emit_series_rows`, `prepare_series_header`, row-meta diagnostics, `emit_single_stamp`, `emit_us1847_stamp`, unified `emit_standard_stamp`, and row placeholder fallback.
+  - Existing sibling modules preserved unchanged: `commemorative_layout.rs` (297L), `emit.rs` (565L), `layout.rs` (159L), `postprocess.rs` (230L), plus external test modules (`generator_tests.rs`, `emit_tests.rs`, `layout_tests.rs`, `postprocess_tests.rs`).
+- **Integration Test Path Updates:** Updated `tests/album_stamp_img_integration_test.rs` and `tests/album_stamp_img_new_setting_usage.rs` to scan all non-test `.rs` files recursively under `src/album_globals/generator/` via `read_generator_production_sources()`.
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`292 passed`), all 24 generator integration test suites (`35 passed, 0 failed, 2 ignored`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
