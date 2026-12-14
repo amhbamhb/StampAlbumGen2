@@ -20,8 +20,9 @@
 | **Tier 1 §4.5**     | Split `src/db_utils/migrations.rs` (1,754L → 6 files)       | [#217](https://github.com/amhbamhb/StampAlbumGen2/issues/217) | `50d77542`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 1 §4.6**     | Split `src/review_ui/matcher_service.rs` (2,699L → 8 files) | [#218](https://github.com/amhbamhb/StampAlbumGen2/issues/218) | `58a248a2`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L → 4 files)                     | [#219](https://github.com/amhbamhb/StampAlbumGen2/issues/219) | `49c68093`                                                                  | `[x]` **Committed & Pushed** |
-| **Tier 2 §5.1**     | Split `src/native_pdf/albumeasy.rs` (4,776L)                | —                                                             | —                                                                           | `[ ]` Next (Tier 2 start)           |
-| **Tier 2 §5.2–5.5** | Stateful splits & finish existing splits                    | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 2 §5.1**     | Split `src/native_pdf/albumeasy.rs` (4,915L → 9 files)      | [#220](https://github.com/amhbamhb/StampAlbumGen2/issues/220) | `03ec6c06` + `072d86d9`                                                     | `[x]` **Committed (ready to push)** |
+| **Tier 2 §5.2**     | Split `src/album_globals/generator/` (4,212L + 1,227L)      | —                                                             | —                                                                           | `[ ]` Next                          |
+| **Tier 2 §5.3–5.5** | Remaining stateful splits & finish existing splits          | —                                                             | —                                                                           | `[ ]` Planned                       |
 | **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                    | —                                                             | —                                                                           | `[ ]` Planned                       |
 
 ---
@@ -168,3 +169,21 @@
   - `database.rs` (257L) — `run_database_mode` and `run_stampworld_file_import`.
   - `scraping.rs` (478L) — `run_scraping_mode` (StampWorld / US1847 / Wikipedia orchestration).
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 10. Tier 2 §5.1 — Modularize `src/native_pdf/albumeasy.rs` ([#220](https://github.com/amhbamhb/StampAlbumGen2/issues/220))
+
+- **Commits:** `03ec6c06` (Step A: module split) + `072d86d9` (Step B: `InterpreterState` refactor) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Diff Summary:** Replaced `src/native_pdf/albumeasy.rs` (4,915L) + `src/native_pdf/albumeasy_tests.rs` (1,807L) with `src/native_pdf/albumeasy/` (9 files, 7,155L total including relocated tests), eliminating the 1,800L monolithic `build_pages_with_config` function and its remaining `.unwrap()` call.
+- **New Layout (`src/native_pdf/albumeasy/`):**
+  - `mod.rs` (124L) — Public entry points (`render_file`, `render_file_with_config`, `validate_file_with_config`, `validate_with_config`, `render`, `render_with_config`, `build_or_render_with_config`), `convert::*` re-exports, and `#[cfg(test)] mod tests;`.
+  - `convert.rs` (1,214L) — `.txt` → `.stampalbum` converter, `commented_test_source`, conversion report types, suggestions, and banner helpers.
+  - `parser.rs` (596L) — `Command` AST, supported command registry, group macro expansion, and argument helpers.
+  - `row_layout.rs` (1,265L) — `Item`, `Row`, `RowMode`, `ColumnModeState`, `StampImageOverload`, row assembly, and pagination flushing.
+  - `interpreter/mod.rs` (453L) — `InterpreterState`, `StampSettingsSnapshot`, thin `build_pages_with_config` (~25L), command dispatch, and shared row/page/border helpers (`flush_current_row`, `push_blank_page`, `refresh_active_page_border_strokes`, `parse_page_border_args`, `is_page_start_command`).
+  - `interpreter/preamble.rs` (451L) — `PreambleBuilder`, preamble command parsing, `PageSettings` assembly + native config overrides, and shared `parse_page_number_spec`.
+  - `interpreter/page_cmds.rs` (420L) — Page start, border, border colour, page size, crop marks, columns, horizontal rules, native text blocks, paragraphs, and vspace/page-text handlers.
+  - `interpreter/stamp_cmds.rs` (825L) — Row alignment, save/restore stamp settings, stamp colours, border styles, inner borders, image settings/policy/rotation/labels/side-labels, row start, `STAMP_ADD*`, headings, and deduplicated `build_stamp_captions` & `build_inner_border`.
+  - `tests.rs` (1,807L) — Relocated from `src/native_pdf/albumeasy_tests.rs` via `git mv`.
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --lib --bins` (`292 passed`), all 43 `tests/native_pdf_*.rs` integration suites (`0 failed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
