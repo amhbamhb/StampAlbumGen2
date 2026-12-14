@@ -69,9 +69,9 @@ album_stamp_img_new_setting_preserve_aspect = false
 /// Test to verify that the ALBUM_STAMP_IMG_NEW_SETTING command is correctly formatted
 #[test]
 fn test_album_stamp_img_new_setting_command_format() {
-    // Read the album_utils/globals.rs file to check command formatting
-    let album_utils_content = fs::read_to_string("src/album_utils/globals.rs")
-        .expect("Failed to read album_utils/globals.rs")
+    // Read the album_utils/globals/mod.rs file to check command formatting
+    let album_utils_content = fs::read_to_string("src/album_utils/globals/mod.rs")
+        .expect("Failed to read album_utils/globals/mod.rs")
         .replace("\r\n", "\n");
 
     // Check that the command format uses all three parameters
@@ -140,8 +140,8 @@ fn test_parameter_usage_consistency() {
 fn test_default_values_consistency() {
     let album_globals_content = fs::read_to_string("src/album_globals/globals.rs")
         .expect("Failed to read album_globals/globals.rs");
-    let album_utils_content = fs::read_to_string("src/album_utils/globals.rs")
-        .expect("Failed to read album_utils/globals.rs")
+    let album_utils_content = fs::read_to_string("src/album_utils/globals/mod.rs")
+        .expect("Failed to read album_utils/globals/mod.rs")
         .replace("\r\n", "\n");
 
     // Check that default values are used consistently

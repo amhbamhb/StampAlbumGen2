@@ -14,8 +14,8 @@ fn test_album_stamp_img_new_setting_parameter_usage() {
     let config_rs =
         fs::read_to_string("src/config/schema.rs").expect("Failed to read src/config/schema.rs");
     let album_globals_rs = read_generator_production_sources();
-    let album_utils_rs = fs::read_to_string("src/album_utils/globals.rs")
-        .expect("Failed to read album_utils/globals.rs")
+    let album_utils_rs = fs::read_to_string("src/album_utils/globals/mod.rs")
+        .expect("Failed to read album_utils/globals/mod.rs")
         .replace("\r\n", "\n");
 
     // Verify all three parameters are defined in config.rs
@@ -104,8 +104,8 @@ fn test_identify_missing_width_usage() {
 /// Test to verify the ALBUM_STAMP_IMG_NEW_SETTING command generation includes all parameters
 #[test]
 fn test_album_stamp_img_new_setting_command_generation() {
-    let album_utils_rs = fs::read_to_string("src/album_utils/globals.rs")
-        .expect("Failed to read album_utils/globals.rs")
+    let album_utils_rs = fs::read_to_string("src/album_utils/globals/mod.rs")
+        .expect("Failed to read album_utils/globals/mod.rs")
         .replace("\r\n", "\n");
 
     // Check that the command format includes width, height, and preserve_aspect
