@@ -22,9 +22,9 @@
 | **Tier 1 §4.7**     | Split `src/modes.rs` (1,256L → 4 files)                                                        | [#219](https://github.com/amhbamhb/StampAlbumGen2/issues/219) | `49c68093`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.1**     | Split `src/native_pdf/albumeasy.rs` (4,915L → 9 files)                                         | [#220](https://github.com/amhbamhb/StampAlbumGen2/issues/220) | `03ec6c06` + `072d86d9`                                                     | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.2**     | Split `src/album_globals/generator/` (4,402L + 1,223L)                                         | [#221](https://github.com/amhbamhb/StampAlbumGen2/issues/221) | `83202317` + `083fdfb6`                                                     | `[x]` **Committed & Pushed**        |
-| **Tier 2 §5.3**     | Split `stampworld/data_collector.rs` & `us1847/collector.rs`                                   | [#222](https://github.com/amhbamhb/StampAlbumGen2/issues/222) | `6ea91d8f` + `b2c00fb2`                                                     | `[x]` **Committed (ready to push)** |
-| **Tier 2 §5.4**     | Split `src/native_pdf/album.rs` (1,800L)                                                       | —                                                             | —                                                                           | `[ ]` Next                          |
-| **Tier 2 §5.5**     | Finish existing splits (`external_album`, `globals`, `db`, `setup`, `flagdb`, `album_globals`) | —                                                             | —                                                                           | `[ ]` Planned                       |
+| **Tier 2 §5.3**     | Split `stampworld/data_collector.rs` & `us1847/collector.rs`                                   | [#222](https://github.com/amhbamhb/StampAlbumGen2/issues/222) | `6ea91d8f` + `b2c00fb2`                                                     | `[x]` **Committed & Pushed**        |
+| **Tier 2 §5.4**     | Split `src/native_pdf/album.rs` (1,799L → `album/` + `lexer` + `numbering_pass`)               | [#223](https://github.com/amhbamhb/StampAlbumGen2/issues/223) | `2aca0fca`                                                                  | `[x]` **Committed (ready to push)** |
+| **Tier 2 §5.5**     | Finish existing splits (`external_album`, `globals`, `db`, `setup`, `flagdb`, `album_globals`) | —                                                             | —                                                                           | `[ ]` Next                          |
 | **Tier 3 §6.1–6.3** | Review UI JS & inline HTML/JS extraction                                                       | —                                                             | —                                                                           | `[ ]` Planned                       |
 
 ---
@@ -217,7 +217,7 @@
 
 ### 12. Tier 2 §5.3 — Modularize `src/stampworld/data_collector.rs` & `src/us1847/collector.rs` ([#222](https://github.com/amhbamhb/StampAlbumGen2/issues/222))
 
-- **Commits:** `6ea91d8f` (Step A: `src/stampworld/data_collector/` + canonical HTML fixture tests + `parser.rs` unwrap cleanup) + `b2c00fb2` (Step B: `src/us1847/collector/`) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Commits:** `6ea91d8f` (Step A: `src/stampworld/data_collector/` + canonical HTML fixture tests + `parser.rs` unwrap cleanup) + `b2c00fb2` (Step B: `src/us1847/collector/`) + `63a1c8ce` (progress log) — pushed to `origin/refactor/issue-212-tier0-dead-code-cleanup`.
 - **Diff Summary:** `15 files changed, 3,626 insertions(+), 3,348 deletions(-)` (including 413 lines of new unit tests). Zero `.unwrap()` calls across all production files in `src/stampworld/` and `src/us1847/`, and zero stray `println!`/`eprintln!` in `src/us1847/`.
 - **New Layout — StampWorld (`src/stampworld/data_collector/`):**
   - `mod.rs` (427L) — Page-loop orchestrator, `CollectStampworldParams`, public re-exports (`RANGE_RE`, `DAY_MONTH_RE`, `YEAR_RANGE_RE`, `GROUP_URL_RE`, `collect_stampworld_data_with_fetcher`, `collect_stampworld_data`), and `#[cfg(test)] mod tests;`.
@@ -235,3 +235,20 @@
   - `db_sync.rs` (326L) — `insert_stamp_if_not_exists`, `download_stamp_images`, and `sync_us1847_to_stamps`.
   - `tests.rs` (314L) — Relocated from `src/us1847/collector_tests.rs` via `git mv` with new unit tests for `default_stamp_image_url`, ordinary/commemorative line parsing, and `extract_design_size`.
 - **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`300 passed`), all 5 StampWorld integration suites (`data_collector`, `db_path_unit`, `e2e_collect_stampworld_db`, `fetcher_injection`, `test_stampworld_parsing` — `9 passed, 0 failed`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+
+---
+
+### 13. Tier 2 §5.4 — Modularize `src/native_pdf/album.rs` ([#223](https://github.com/amhbamhb/StampAlbumGen2/issues/223))
+
+- **Commit:** `2aca0fca` — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Diff Summary:** `16 files changed, 2,183 insertions(+), 1,815 deletions(-)` — replaced `src/native_pdf/album.rs` (`1,799L`) + `album_tests.rs` (`95L`) with shared `lexer.rs`, `numbering_pass.rs`, and `src/native_pdf/album/` (6 files). Repointed all 6 `src/native_pdf/albumeasy/*` cross-imports away from `album` to `lexer`, introduced `NativeAlbumBuilder` and named `NativeImageSpec` struct (replacing the 7-tuple), deduplicated `ensure_frame_style()` (4× → 1), and eliminated `unreachable!()`. Zero `.unwrap()` calls across all touched production files.
+- **New Layout:**
+  - `src/native_pdf/lexer.rs` (236L) — Shared `Argument`, `strip_comment`, `parse_command`, argument validators (`numbers`, `integer`, `number`, `boolean`, `words`, `unquoted`, `quoted`, `quoted_text`, `set_once`), and `save_stamp_settings`/`restore_stamp_settings`.
+  - `src/native_pdf/numbering_pass.rs` (87L) — Post-pagination `apply_footer_numbering` and `same_bounds`.
+  - `src/native_pdf/album/mod.rs` (79L) — Public `NativeAlbum` struct and entry points (`load`, `parse`, `write_pdf`, `write_pdf_with_config`), plus `#[cfg(test)] mod tests;`.
+  - `src/native_pdf/album/builder.rs` (320L) — `NativeAlbumBuilder`, `NativeImageSpec`, `SavedStampSettings`, `ensure_frame_style`, `parse_source`, command dispatch, and `finish`.
+  - `src/native_pdf/album/page_cmds.rs` (636L) — Document metadata, page size/margins/spacing/borders/crop-marks/decorative-border, titles, headers/footers/numbering, margin text, page background, and page/row/section break handlers.
+  - `src/native_pdf/album/stamp_cmds.rs` (625L) — Stamp frame, text policy, save/restore, background/outline/inner-border/border-style, image policy/rotate, heading/footer-text, image/side labels, and `STAMP_IMAGE` handlers.
+  - `src/native_pdf/album/render.rs` (151L) — `write_pdf_with_numbering` and `resolve_side_labels`.
+  - `src/native_pdf/album/tests.rs` (126L) — Relocated from `src/native_pdf/album_tests.rs` via `git mv` + new unit tests for `lexer` comment stripping, escape parsing, and save/restore invariants.
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`302 passed`), all 43 `tests/native_pdf_*.rs` integration suites (`0 failed`; `tests/fixtures/` restored cleanly), Windows `x86_64-pc-windows-gnu --features rfd` build check.
