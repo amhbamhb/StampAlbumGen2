@@ -26,7 +26,7 @@
 | **Tier 2 §5.4**     | Split `src/native_pdf/album.rs` (1,799L → `album/` + `lexer` + `numbering_pass`)        | [#223](https://github.com/amhbamhb/StampAlbumGen2/issues/223) | `2aca0fca`                                                                  | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.5a**    | Finish album pipeline splits (`album_globals`, `album_utils/globals`, `external_album`) | [#224](https://github.com/amhbamhb/StampAlbumGen2/issues/224) | `728811ac` + `4b571a3f` + `760d57d9`                                        | `[x]` **Committed & Pushed**        |
 | **Tier 2 §5.5b**    | Finish infra & DB splits (`crates/stamp_album_db`, `src/setup.rs`, `src/flagdb.rs`)     | [#225](https://github.com/amhbamhb/StampAlbumGen2/issues/225) | `ca826359` + `5bc21fca` + `89d34b57`                                        | `[x]` **Committed & Pushed**        |
-| **Tier 3 §6.1a**    | HTTP security headers, `review_common.js` dedup, search/polling/render speedups         | [#226](https://github.com/amhbamhb/StampAlbumGen2/issues/226) | `39bb8188`                                                                  | `[x]` **Committed (ready to push)** |
+| **Tier 3 §6.1a**    | HTTP security headers, `review_common.js` dedup, search/polling/render speedups         | [#226](https://github.com/amhbamhb/StampAlbumGen2/issues/226) | `39bb8188` + `969d9fc4`                                                                  | `[x]` **Committed (ready to push)** |
 | **Tier 3 §6.1b**    | Rust offload (catalog inference + sorting) & `compare.js` modal controller extraction   | —                                                             | —                                                                           | `[ ]` Next                          |
 | **Tier 3 §6.2**     | Inline HTML/JS extraction from Rust views, safe DOM migration & strict CSP              | —                                                             | —                                                                           | `[ ]` Planned                       |
 
@@ -311,7 +311,7 @@
 
 ### 16. Tier 3 §6.1a — HTTP Security Headers, `review_common.js` Deduplication & UI Speedups ([#226](https://github.com/amhbamhb/StampAlbumGen2/issues/226))
 
-- **Commit:** `39bb8188` — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
+- **Commits:** `39bb8188` + `969d9fc4` (`render()` variable placement fix + full VM boot/render test) — committed locally on `refactor/issue-212-tier0-dead-code-cleanup`, ready to push.
 - **Diff Summary:** `17 files changed, 1,202 insertions(+), 978 deletions(-)` (including 202L of new JS unit tests). Zero `.unwrap()` calls across all touched production files.
 - **Security Hardening (Rust HTTP Layer):**
   - Added `REVIEW_UI_HTML_CSP`, `with_security_headers`, `with_html_security_headers`, `respond_secure`, and `respond_html_secure` in `src/review_ui/http_handlers/shared.rs`.
@@ -328,4 +328,4 @@
   - Added `WeakMap` search text caches (`leftSearchTextCache`, `rightSearchTextCache`, with invalidation on in-place match mutation) and 80ms search input debouncing (`onLeftSearchInput`, `onRightSearchInput`, flushed immediately on Back/Forward step).
   - Cached pre-sorted right candidates (`getSortedRightAll()`) keyed by `(rightAll, rightAll.length, sortMode)` and eliminated 3× redundant `availableCandidatesForCurrentLeft()` calls inside `render()`.
   - Skipped redundant `innerHTML` rebuilds for `leftActionBanner`, `leftPanel`, and `rightPanel` when rendered markup is unchanged (prevents image/table re-parse flicker while browsing/searching candidates).
-- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`303 passed`), `node --check` / `vm.Script` on all 9 Review UI `.js` files, `node --test tests/*.test.cjs` (`22 passed`, including 3 new tests in `tests/review_ui_common.test.cjs`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
+- **Verification:** `./format-and-check.sh`, `cargo clippy --all-targets -- -D warnings` (`0 warnings`), `cargo test --workspace --lib --bins` (`303 passed`), `node --check` / `vm.Script` on all 9 Review UI `.js` files, `node --test tests/*.test.cjs` (`23 passed`, including full `compare.js` VM boot & `render()` test in `tests/review_ui_common.test.cjs`), Windows `x86_64-pc-windows-gnu --features rfd` build check.
