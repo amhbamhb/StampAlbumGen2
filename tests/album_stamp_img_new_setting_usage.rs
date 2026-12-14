@@ -13,8 +13,7 @@ fn test_album_stamp_img_new_setting_parameter_usage() {
     // Read the source files to check parameter usage
     let config_rs =
         fs::read_to_string("src/config/schema.rs").expect("Failed to read src/config/schema.rs");
-    let album_globals_rs = fs::read_to_string("src/album_globals/generator/mod.rs")
-        .expect("Failed to read album_globals/generator/mod.rs");
+    let album_globals_rs = read_generator_production_sources();
     let album_utils_rs = fs::read_to_string("src/album_utils/globals.rs")
         .expect("Failed to read album_utils/globals.rs")
         .replace("\r\n", "\n");
@@ -81,8 +80,7 @@ fn test_album_stamp_img_new_setting_parameter_usage() {
 /// Test to identify specific lines where width parameter is missing
 #[test]
 fn test_identify_missing_width_usage() {
-    let album_globals_rs = fs::read_to_string("src/album_globals/generator/mod.rs")
-        .expect("Failed to read album_globals/generator/mod.rs");
+    let album_globals_rs = read_generator_production_sources();
     let lines: Vec<&str> = album_globals_rs.lines().collect();
 
     let mut missing_width_lines = Vec::new();
@@ -160,4 +158,35 @@ album_stamp_img_new_setting_preserve_aspect = false
         output.status.success() || output.status.code() == Some(0),
         "Binary should be able to run (config parsing working)"
     );
+}
+
+fn read_generator_production_sources() -> String {
+    fn collect(dir: &std::path::Path, out: &mut String) {
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .expect("Failed to read generator directory")
+            .filter_map(|e| e.ok())
+            .collect();
+        entries.sort_by_key(|e| e.path());
+        for entry in entries {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().and_then(|s| s.to_str()) == Some("rs")
+                && !path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .ends_with("_tests.rs")
+            {
+                out.push_str(&fs::read_to_string(&path).expect("Failed to read generator source"));
+                out.push('\n');
+            }
+        }
+    }
+    let mut combined = String::new();
+    collect(
+        std::path::Path::new("src/album_globals/generator"),
+        &mut combined,
+    );
+    combined
 }

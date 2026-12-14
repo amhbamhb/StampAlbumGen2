@@ -101,8 +101,7 @@ fn test_album_stamp_img_new_setting_command_format() {
 /// Test to verify the parameter usage pattern is consistent across the codebase
 #[test]
 fn test_parameter_usage_consistency() {
-    let album_globals_content = fs::read_to_string("src/album_globals/generator/mod.rs")
-        .expect("Failed to read album_globals/generator/mod.rs");
+    let album_globals_content = read_generator_production_sources();
 
     // Count all usages of each parameter
     let w_mm_usage = album_globals_content.matches("extra_width_mm").count();
@@ -174,8 +173,7 @@ fn test_default_values_consistency() {
 /// Test to verify that the changes we made solve the original issue
 #[test]
 fn test_issue_resolution() {
-    let album_globals_content = fs::read_to_string("src/album_globals/generator/mod.rs")
-        .expect("Failed to read album_globals/generator/mod.rs");
+    let album_globals_content = read_generator_production_sources();
 
     // These are the specific lines that were missing width parameter usage
 
@@ -213,4 +211,35 @@ fn test_issue_resolution() {
     );
 
     println!("Issue has been resolved: width and height parameters are now used consistently");
+}
+
+fn read_generator_production_sources() -> String {
+    fn collect(dir: &std::path::Path, out: &mut String) {
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .expect("Failed to read generator directory")
+            .filter_map(|e| e.ok())
+            .collect();
+        entries.sort_by_key(|e| e.path());
+        for entry in entries {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().and_then(|s| s.to_str()) == Some("rs")
+                && !path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .ends_with("_tests.rs")
+            {
+                out.push_str(&fs::read_to_string(&path).expect("Failed to read generator source"));
+                out.push('\n');
+            }
+        }
+    }
+    let mut combined = String::new();
+    collect(
+        std::path::Path::new("src/album_globals/generator"),
+        &mut combined,
+    );
+    combined
 }
