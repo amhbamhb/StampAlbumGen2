@@ -76,6 +76,10 @@ pub(super) struct LeftStamp {
     pub(super) currency: String,
     #[serde(default)]
     pub(super) native_style_json: String,
+    #[serde(default)]
+    pub(super) sort_sg_text: String,
+    #[serde(default)]
+    pub(super) sort_issue_day: u32,
     pub(super) all_db_fields: Vec<DbField>,
 }
 
@@ -152,6 +156,10 @@ pub(super) struct RightCandidate {
     pub(super) issued_on: String,
     #[serde(default)]
     pub(super) themes: String,
+    #[serde(default)]
+    pub(super) sort_sg_text: String,
+    #[serde(default)]
+    pub(super) sort_issue_day: u32,
     pub(super) catalog_code_pairs: Vec<CatalogCodePair>,
 }
 
@@ -191,6 +199,10 @@ pub(super) struct MatcherPayload {
     pub(super) albumeasy_cli_configured: bool,
     pub(super) pdf_renderer: String,
     pub(super) catalog_family_options: Vec<String>,
+    #[serde(default)]
+    pub(super) catalog_family_registry: Vec<crate::catalog::CatalogFamilyOption>,
+    #[serde(default)]
+    pub(super) inferred_initial_catalog_code: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

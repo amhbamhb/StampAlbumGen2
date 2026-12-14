@@ -1,0 +1,503 @@
+// PDF Action Log & Convert-to-.stampalbum modal controller (extracted from compare.js).
+
+const pdfActionLogEntries = [];
+
+function formatActionTimeNow() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function updatePdfActionLogUi() {
+    const panel = document.getElementById('reviewPdfActionLogPanel');
+    const btn = document.getElementById('reviewPdfActionLogBtn');
+    const box = document.getElementById('reviewPdfActionLog');
+    const badge = document.getElementById('reviewPdfRendererBadge');
+    if (badge) {
+        badge.innerText = 'Renderer: ' + (pdfGenerationDefaults.pdfRenderer || 'native_pdf');
+    }
+    if (box) {
+        box.value = pdfActionLogEntries.join('\n');
+        box.scrollTop = box.scrollHeight;
+    }
+    const isOpen = panel && !panel.classList.contains('initiallyHidden') && panel.style.display !== 'none';
+    if (btn) {
+        const countSuffix = pdfActionLogEntries.length > 0 ? ` (${pdfActionLogEntries.length})` : '';
+        btn.innerText = (isOpen ? 'Hide Action Log' : 'Action Log') + countSuffix;
+    }
+}
+
+function togglePdfActionLogPanel(forceOpen) {
+    const panel = document.getElementById('reviewPdfActionLogPanel');
+    if (!panel) return;
+    const currentlyHidden = panel.classList.contains('initiallyHidden') || panel.style.display === 'none';
+    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : currentlyHidden;
+    if (shouldOpen) {
+        panel.classList.remove('initiallyHidden');
+        panel.style.display = 'block';
+    } else {
+        panel.classList.add('initiallyHidden');
+        panel.style.display = 'none';
+    }
+    updatePdfActionLogUi();
+}
+
+function appendPdfActionLog(line) {
+    const text = String(line || '').trim();
+    if (!text) return;
+    const stamped = text.startsWith('[') ? text : `[${formatActionTimeNow()}] ${text}`;
+    pdfActionLogEntries.push(stamped);
+    while (pdfActionLogEntries.length > 300) pdfActionLogEntries.shift();
+    updatePdfActionLogUi();
+}
+
+function appendPdfActionLogLines(lines) {
+    if (!Array.isArray(lines) || lines.length === 0) return;
+    for (const line of lines) {
+        const text = String(line || '').trim();
+        if (!text) continue;
+        pdfActionLogEntries.push(text);
+    }
+    while (pdfActionLogEntries.length > 300) pdfActionLogEntries.shift();
+    updatePdfActionLogUi();
+}
+
+function clearPdfActionLog() {
+    pdfActionLogEntries.length = 0;
+    updatePdfActionLogUi();
+}
+
+async function copyPdfActionLog() {
+    const statusEl = document.getElementById('pdfStatus');
+    try {
+        await copyTextToClipboardCompare(pdfActionLogEntries.join('\n'));
+        if (statusEl) statusEl.innerText = 'Action Log copied to clipboard.';
+    } catch (e) {
+        if (statusEl) statusEl.innerText = 'Failed to copy Action Log: ' + e;
+    }
+}
+
+async function generatePdfNowReview() {
+    const statusWrap = document.getElementById('pdfStatusWrap');
+    const spinnerEl = document.getElementById('pdfStatusSpinner');
+    const statusEl = document.getElementById('pdfStatus');
+    const btnEl = document.getElementById('reviewPdfBtn');
+    const previewBtnEl = document.getElementById('reviewPdfPreviewBtn');
+    const alwaysOpenPdfEl = document.getElementById('reviewPdfAlwaysShow');
+    const startYearInput = document.getElementById('reviewPdfStartYear');
+    const endYearInput = document.getElementById('reviewPdfEndYear');
+    if (window.__reviewPdfRestoreTimer) {
+        clearTimeout(window.__reviewPdfRestoreTimer);
+        window.__reviewPdfRestoreTimer = null;
+    }
+
+    const setPdfUiState = (active, message) => {
+        if (statusEl && typeof message === 'string') statusEl.innerText = message;
+        if (statusWrap) statusWrap.style.display = 'flex';
+        if (spinnerEl) spinnerEl.style.display = active ? 'inline-block' : 'none';
+        if (btnEl) btnEl.disabled = active;
+        if (previewBtnEl) previewBtnEl.disabled = active || !String(reviewLastGeneratedPdfPath || '').trim();
+        if (alwaysOpenPdfEl) alwaysOpenPdfEl.disabled = active;
+        if (startYearInput) startYearInput.disabled = active;
+        if (endYearInput) endYearInput.disabled = active;
+        reviewPdfFilters.setDisabled(active);
+    };
+
+    if (window.__reviewPdfRequestInFlight === true) {
+        if (statusEl) statusEl.innerText = 'PDF generation already in progress. Please wait.';
+        if (statusWrap) statusWrap.style.display = 'inline-flex';
+        return;
+    }
+
+    window.__reviewPdfRequestInFlight = true;
+    appendPdfActionLog(`--- Starting Generate PDF Now (renderer: ${pdfGenerationDefaults.pdfRenderer}) ---`);
+    appendPdfActionLog('Refreshing country PDF filters...');
+    setPdfUiState(true, 'Refreshing country PDF filters...');
+    try {
+        await reviewPdfFilters.refresh();
+        reviewPdfFilters.assertReady();
+    } catch (error) {
+        window.__reviewPdfRequestInFlight = false;
+        if (statusEl) statusEl.classList.add('pdfStatusFail');
+        setPdfUiState(false, error.message);
+        return;
+    }
+
+    const startYearVal = document.getElementById('reviewPdfStartYear')?.value.trim();
+    const endYearVal   = document.getElementById('reviewPdfEndYear')?.value.trim();
+    const startYear    = startYearVal ? parseInt(startYearVal, 10) : null;
+    const endYear      = endYearVal   ? parseInt(endYearVal, 10)   : null;
+    const yearDesc     = (startYear || endYear) ? ` (years ${startYear || 'start'}–${endYear || 'end'})` : '';
+    if (statusEl) statusEl.classList.remove('pdfStatusDone', 'pdfStatusFail');
+    const renderStepLabel = pdfGenerationDefaults.pdfRenderer === 'native_pdf'
+        ? 'Rendering PDF with Native PDF engine'
+        : 'Running AlbumEasy CLI';
+    const phases = [
+        'Preparing PDF request',
+        'Generating album text',
+        renderStepLabel,
+        'Finalizing PDF output'
+    ];
+    let phaseIdx = 0;
+    setPdfUiState(true, phases[phaseIdx] + yearDesc + '...');
+    const phaseTimer = setInterval(() => {
+        phaseIdx = (phaseIdx + 1) % phases.length;
+        setPdfUiState(true, phases[phaseIdx] + yearDesc + '...');
+    }, 1200);
+
+    window.__reviewPdfRequestInFlight = true;
+
+    try {
+        const sortSelect = document.getElementById('reviewPdfSortMode');
+        const sortMode = sortSelect ? sortSelect.value : (pdfSortMode || 'year_series_date_catalog');
+        appendPdfActionLog(`Sending /generate-pdf-now request (sort: ${sortMode}${yearDesc})...`);
+        const res = await fetch('/generate-pdf-now', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                start_year: startYear,
+                end_year: endYear,
+                sort_mode: sortMode,
+                open_pdf: !!alwaysOpenPdfEl?.checked,
+                filters: reviewPdfFilters.getSelection()
+            })
+        });
+        const j = await res.json();
+        appendPdfActionLogLines(j.action_log);
+        if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
+        if (!j.ok) {
+            appendPdfActionLog('FAILED: ' + (j.message || 'PDF generation failed.'));
+            togglePdfActionLogPanel(true);
+            if (statusEl) statusEl.classList.add('pdfStatusFail');
+            setPdfUiState(false, j.message || 'PDF generation failed.');
+            persistPdfUiState(j.message || 'PDF generation failed.', 'fail');
+            return;
+        }
+
+        reviewLastGeneratedPdfPath = String(j.generated_pdf_path || '');
+        updatePdfPreviewControls();
+
+        if (statusEl) statusEl.classList.add('pdfStatusDone');
+        if (reviewLastGeneratedPdfPath.trim()) {
+            appendPdfActionLog('Completed: ' + (j.message || 'PDF generated successfully.'));
+            const openedTxt = alwaysOpenPdfEl?.checked
+                ? 'Opened automatically. Use Preview Last PDF to open it again.'
+                : 'Use Preview Last PDF to open it.';
+            const finalMsg = (j.message || 'PDF generation completed.') + ' ' + openedTxt;
+            setPdfUiState(false, finalMsg);
+            persistPdfUiState(finalMsg, 'done');
+        } else {
+            appendPdfActionLog('WARNING: ' + (j.message || 'No PDF was produced.'));
+            togglePdfActionLogPanel(true);
+            const finalMsg = j.message || 'PDF generation completed, but no PDF was produced.';
+            setPdfUiState(false, finalMsg);
+            persistPdfUiState(finalMsg, 'fail');
+        }
+    } catch (e) {
+        if (statusEl) statusEl.classList.add('pdfStatusFail');
+        const finalMsg = 'PDF generation request failed: ' + e;
+        setPdfUiState(false, finalMsg);
+        persistPdfUiState(finalMsg, 'fail');
+    } finally {
+        window.__reviewPdfRequestInFlight = false;
+        clearInterval(phaseTimer);
+        window.__reviewPdfRestoreTimer = null;
+    }
+}
+
+async function convertToStampalbumReview() {
+    const btn = document.getElementById('reviewConvertStampalbumBtn');
+    const statusWrap = document.getElementById('pdfStatusWrap');
+    const spinnerEl = document.getElementById('pdfStatusSpinner');
+    const statusEl = document.getElementById('pdfStatus');
+    if (btn) btn.disabled = true;
+    if (statusWrap) statusWrap.style.display = 'flex';
+    if (spinnerEl) spinnerEl.style.display = 'inline-block';
+    if (statusEl) {
+        statusEl.classList.remove('pdfStatusDone', 'pdfStatusFail');
+        statusEl.innerText = 'Converting album .txt to .stampalbum...';
+    }
+    try {
+        appendPdfActionLog('--- Starting Convert to .stampalbum ---');
+        const res = await fetch('/convert-to-stampalbum', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        const j = await res.json();
+        appendPdfActionLogLines(j.action_log);
+        if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
+        if (!j.ok) togglePdfActionLogPanel(true);
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add(j.ok ? 'pdfStatusDone' : 'pdfStatusFail');
+            statusEl.innerText = j.message || (j.ok ? 'Converted to .stampalbum.' : 'Conversion failed.');
+        }
+        if (typeof persistPdfUiState === 'function') {
+            persistPdfUiState(
+                j.message || (j.ok ? 'Converted to .stampalbum.' : 'Conversion failed.'),
+                j.ok ? 'done' : 'fail'
+            );
+        }
+        if (typeof logRuntimeCompare === 'function') {
+            logRuntimeCompare('convert-to-stampalbum: ' + (j.message || 'done'));
+        }
+        openConvertStampalbumModal(j);
+    } catch (e) {
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add('pdfStatusFail');
+            statusEl.innerText = 'Convert to .stampalbum failed: ' + e;
+        }
+        openConvertStampalbumModal({
+            ok: false,
+            message: 'Convert to .stampalbum request failed: ' + e,
+            source_path: null,
+            output_path: null,
+            total_lines: 0,
+            supported_commands: 0,
+            unsupported_commands: [],
+            validated_pages: null,
+            changes: [],
+            issues: [{
+                severity: 'error',
+                line: null,
+                command: null,
+                message: 'Could not reach the Review UI conversion endpoint: ' + e,
+                suggestion: 'Make sure the Review UI server is still running and try clicking Convert to .stampalbum again.'
+            }]
+        });
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+window.__lastConvertStampalbumReport = null;
+
+function convertEscapeHtml(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function closeConvertStampalbumModal() {
+    const backdrop = document.getElementById('convertStampalbumModalBackdrop');
+    if (backdrop) backdrop.style.display = 'none';
+}
+
+function generatePdfFromConvertModal() {
+    closeConvertStampalbumModal();
+    if (typeof generatePdfNowReview === 'function') {
+        generatePdfNowReview();
+    }
+}
+
+function buildConvertSummaryPlainText(report) {
+    const r = report || {};
+    const lines = [];
+    lines.push('StampAlbumGen2 — Convert to .stampalbum Summary');
+    lines.push('Status: ' + (r.message || (r.ok ? 'Converted' : 'Failed')));
+    if (r.source_path) lines.push('Source (.txt preserved): ' + r.source_path);
+    if (r.output_path) lines.push('Output (.stampalbum): ' + r.output_path);
+    lines.push(
+        'Stats: ' +
+        (r.supported_commands || 0) + ' commands ready, ' +
+        (r.validated_pages != null ? r.validated_pages + ' validated page(s)' : 'dry-run not passed') + ', ' +
+        ((r.changes && r.changes.length) || 0) + ' change(s), ' +
+        ((r.issues && r.issues.length) || 0) + ' issue(s)'
+    );
+    const issues = Array.isArray(r.issues) ? r.issues : [];
+    if (issues.length > 0) {
+        lines.push('');
+        lines.push('Validation & Suggestions:');
+        for (const item of issues) {
+            const loc = (item.line != null ? 'Line ' + item.line : 'General') +
+                (item.command ? ' (' + item.command + ')' : '');
+            lines.push('- [' + String(item.severity || 'warning').toUpperCase() + '] ' + loc + ': ' + (item.message || ''));
+            if (item.suggestion) lines.push('  Suggestion: ' + item.suggestion);
+        }
+    }
+    const changes = Array.isArray(r.changes) ? r.changes : [];
+    if (changes.length > 0) {
+        lines.push('');
+        lines.push('Changes Made:');
+        for (const ch of changes) {
+            lines.push('- Line ' + ch.line + ' [' + ch.kind + ']: ' + (ch.note || ''));
+            if (ch.before != null) lines.push('  Before: ' + ch.before);
+            if (ch.after != null) lines.push('  After:  ' + ch.after);
+        }
+    }
+    return lines.join('\n');
+}
+
+async function copyConvertSummaryReport() {
+    const text = buildConvertSummaryPlainText(window.__lastConvertStampalbumReport);
+    const btn = document.getElementById('convertModalCopyBtn');
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+        }
+        if (btn) {
+            const prev = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = prev || 'Copy Report'; }, 1500);
+        }
+    } catch (_) {
+        // Clipboard may be unavailable in restricted contexts
+    }
+}
+
+function openConvertStampalbumModal(report) {
+    window.__lastConvertStampalbumReport = report || {};
+    const backdrop = document.getElementById('convertStampalbumModalBackdrop');
+    if (!backdrop) return;
+    const issues = Array.isArray(report && report.issues) ? report.issues : [];
+    const changes = Array.isArray(report && report.changes) ? report.changes : [];
+    const errorCount = issues.filter(i => String(i.severity || '').toLowerCase() === 'error').length;
+    const warnCount = issues.length - errorCount;
+
+    const badge = document.getElementById('convertModalStatusBadge');
+    if (badge) {
+        badge.classList.remove('ok', 'warn', 'err');
+        if (!report.ok || errorCount > 0) {
+            badge.classList.add('err');
+            badge.textContent = 'Needs Attention';
+        } else if (warnCount > 0) {
+            badge.classList.add('warn');
+            badge.textContent = 'Converted with Warnings';
+        } else {
+            badge.classList.add('ok');
+            badge.textContent = 'Ready for Native PDF';
+        }
+    }
+
+    const msgEl = document.getElementById('convertModalSummaryMsg');
+    if (msgEl) msgEl.textContent = report.message || '';
+
+    const filesEl = document.getElementById('convertModalFiles');
+    if (filesEl) {
+        if (report.source_path || report.output_path) {
+            filesEl.style.display = '';
+            filesEl.innerHTML =
+                '<div><strong>Source (.txt preserved):</strong> <code>' + convertEscapeHtml(report.source_path || '—') + '</code></div>' +
+                '<div style="margin-top:3px;"><strong>Output (.stampalbum):</strong> <code>' + convertEscapeHtml(report.output_path || '—') + '</code></div>';
+        } else {
+            filesEl.style.display = 'none';
+            filesEl.innerHTML = '';
+        }
+    }
+
+    const statsEl = document.getElementById('convertModalStats');
+    if (statsEl) {
+        const pagesLabel = report.validated_pages != null ? String(report.validated_pages) : (report.ok ? 'Check failed' : '—');
+        statsEl.innerHTML =
+            '<div class="convertStatCard"><div class="convertStatLabel">Commands Ready</div><div class="convertStatValue">' + convertEscapeHtml(report.supported_commands || 0) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Validated Pages</div><div class="convertStatValue">' + convertEscapeHtml(pagesLabel) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Changes Made</div><div class="convertStatValue">' + convertEscapeHtml(changes.length) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Warnings / Errors</div><div class="convertStatValue">' + convertEscapeHtml(issues.length) + '</div></div>';
+    }
+
+    const issuesCountEl = document.getElementById('convertModalIssuesCount');
+    if (issuesCountEl) issuesCountEl.textContent = String(issues.length);
+
+    const issuesEl = document.getElementById('convertModalIssues');
+    if (issuesEl) {
+        if (issues.length === 0 && report.ok) {
+            const pagesNote = report.validated_pages != null
+                ? ' across ' + report.validated_pages + ' page(s)'
+                : '';
+            issuesEl.innerHTML =
+                '<div class="convertIssueCard ok"><strong>All clear!</strong> Dry-run Native PDF check passed for all ' +
+                convertEscapeHtml(report.supported_commands || 0) + ' commands' + convertEscapeHtml(pagesNote) +
+                '. You can click <strong>Generate PDF Now</strong> to render this album.</div>';
+        } else {
+            issuesEl.innerHTML = issues.map(item => {
+                const isErr = String(item.severity || '').toLowerCase() === 'error';
+                const cls = isErr ? 'err' : 'warn';
+                const pill = isErr ? 'Error' : 'Warning';
+                const loc = (item.line != null ? 'Line ' + item.line : 'Album Check') +
+                    (item.command ? ' • ' + item.command : '');
+                const suggHtml = item.suggestion
+                    ? '<div class="convertSuggestion"><strong>Suggestion:</strong> ' + convertEscapeHtml(item.suggestion) + '</div>'
+                    : '';
+                return '<div class="convertIssueCard ' + cls + '">' +
+                    '<div class="convertIssueHead"><span class="convertStatusPill ' + cls + '">' + pill + '</span><span>' + convertEscapeHtml(loc) + '</span></div>' +
+                    '<div>' + convertEscapeHtml(item.message || '') + '</div>' +
+                    suggHtml +
+                    '</div>';
+            }).join('');
+        }
+    }
+
+    const changesCountEl = document.getElementById('convertModalChangesCount');
+    if (changesCountEl) changesCountEl.textContent = String(changes.length);
+
+    const changesEl = document.getElementById('convertModalChanges');
+    if (changesEl) {
+        if (changes.length === 0) {
+            changesEl.innerHTML =
+                '<div class="convertChangeCard">No line modifications were required — all ' +
+                convertEscapeHtml(report.supported_commands || 0) +
+                ' commands were already in valid <code>.stampalbum</code> format.</div>';
+        } else {
+            const maxShown = 80;
+            const visible = changes.slice(0, maxShown);
+            const cards = visible.map(ch => {
+                const label = ch.kind === 'header_added'
+                    ? 'Header Added'
+                    : (ch.kind === 'upgraded_to_native'
+                        ? 'Upgraded to Native'
+                        : (ch.kind === 'tagged_legacy_comment'
+                            ? 'Tagged Legacy Comment ([LEGACY_INFO])'
+                            : (ch.kind === 'commented_unsupported' ? 'Commented (# NATIVE-TODO)' : ch.kind)));
+                const beforeHtml = ch.before != null
+                    ? '<div class="convertChangeCode before">- ' + convertEscapeHtml(ch.before) + '</div>'
+                    : '';
+                const afterHtml = ch.after != null
+                    ? '<div class="convertChangeCode after">+ ' + convertEscapeHtml(ch.after) + '</div>'
+                    : '';
+                return '<div class="convertChangeCard">' +
+                    '<div class="convertChangeHead">Line ' + convertEscapeHtml(ch.line) + ' &bull; ' + convertEscapeHtml(label) + '</div>' +
+                    '<div>' + convertEscapeHtml(ch.note || '') + '</div>' +
+                    beforeHtml + afterHtml +
+                    '</div>';
+            });
+            if (changes.length > maxShown) {
+                cards.push(
+                    '<div class="convertChangeCard"><em>Showing first ' + maxShown + ' of ' + changes.length +
+                    ' changes. Click Copy Report for the complete list.</em></div>'
+                );
+            }
+            if (changes.length === 1 && changes[0].kind === 'header_added' && (report.supported_commands || 0) > 0) {
+                cards.push(
+                    '<div class="convertChangeCard" style="background:#f8fafc;color:#475569;">All ' +
+                    convertEscapeHtml(report.supported_commands) +
+                    ' album commands were preserved verbatim without changes.</div>'
+                );
+            }
+            changesEl.innerHTML = cards.join('');
+        }
+    }
+
+    const genBtn = document.getElementById('convertModalGeneratePdfBtn');
+    if (genBtn) {
+        genBtn.disabled = !report.ok || errorCount > 0;
+        genBtn.title = genBtn.disabled
+            ? 'Resolve the validation error(s) above before generating the Native PDF.'
+            : 'Close this dialog and generate the PDF now.';
+    }
+
+    backdrop.style.display = 'flex';
+}
+
+document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') {
+        const backdrop = document.getElementById('convertStampalbumModalBackdrop');
+        if (backdrop && backdrop.style.display === 'flex') {
+            closeConvertStampalbumModal();
+        }
+    }
+});

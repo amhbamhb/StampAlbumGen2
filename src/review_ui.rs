@@ -209,6 +209,13 @@ fn build_matcher_payload(
         catalog_family_options,
     } = *opts;
 
+    let catalog_family_registry =
+        crate::catalog::build_catalog_family_registry(catalog_family_options);
+    let inferred_initial_catalog_code = crate::catalog::infer_initial_catalog_code(
+        left.iter()
+            .map(|s| (s.catalog_code.as_str(), s.stampworld_image_url.as_str())),
+    );
+
     Ok(MatcherPayload {
         left,
         right,
@@ -243,6 +250,8 @@ fn build_matcher_payload(
         albumeasy_cli_configured,
         pdf_renderer: pdf_renderer.to_string(),
         catalog_family_options: catalog_family_options.to_vec(),
+        catalog_family_registry,
+        inferred_initial_catalog_code,
     })
 }
 

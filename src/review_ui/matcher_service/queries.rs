@@ -144,9 +144,12 @@ fn row_to_left_stamp(
     album_name: &str,
 ) -> rusqlite::Result<LeftStamp> {
     let rowid: i64 = row.get(0)?;
+    let sg_number: String = row.get(1)?;
     let year: i32 = row.get(3)?;
     let month_num: i32 = row.get(4)?;
     let day: String = row.get(5)?;
+    let sort_sg_text = crate::catalog::sort_sg_text(&sg_number);
+    let sort_issue_day = crate::catalog::parse_issue_day_value(&day);
     let rel_image: String = row.get(7)?;
     let image_abs = resolve_image_abs(db_path, album_name, &rel_image);
     let context: String = row.get(14)?;
@@ -167,7 +170,7 @@ fn row_to_left_stamp(
 
     Ok(LeftStamp {
         rowid,
-        sg_number: row.get(1)?,
+        sg_number,
         catalog_code: row.get(2)?,
         year,
         month_num,
@@ -223,6 +226,8 @@ fn row_to_left_stamp(
         stamps_issued: row.get(53)?,
         currency: row.get(54)?,
         native_style_json: row.get(47)?,
+        sort_sg_text,
+        sort_issue_day,
         all_db_fields: Vec::new(),
     })
 }
@@ -365,6 +370,8 @@ fn row_to_right_candidate(
     catalog_code_pairs: Vec<CatalogCodePair>,
 ) -> rusqlite::Result<RightCandidate> {
     let colnect_id: String = row.get(0)?;
+    let sg_number: String = row.get(1)?;
+    let sort_sg_text = crate::catalog::sort_sg_text(&sg_number);
     let page_url: String = row.get(4)?;
     let image_url = if resolve_remote_image_url && !page_url.trim().is_empty() {
         crate::colnect::image_fetcher::resolve_colnect_image_url(&page_url).unwrap_or_default()
@@ -387,7 +394,7 @@ fn row_to_right_candidate(
 
     Ok(RightCandidate {
         colnect_id,
-        sg_number: row.get(1)?,
+        sg_number,
         year: row.get(2)?,
         series: row.get(3)?,
         page_url,
@@ -432,6 +439,8 @@ fn row_to_right_candidate(
         private_note: row.get(39)?,
         issued_on: row.get(41)?,
         themes,
+        sort_sg_text,
+        sort_issue_day: 0,
         catalog_code_pairs,
     })
 }

@@ -26,6 +26,30 @@ const textBlocksJs = fs.readFileSync(
   "utf8",
 );
 const compareJs = fs.readFileSync(path.join(viewsDir, "compare.js"), "utf8");
+const compareStampworldJs = fs.readFileSync(
+  path.join(viewsDir, "compare_stampworld.js"),
+  "utf8",
+);
+const compareLeftEditorJs = fs.readFileSync(
+  path.join(viewsDir, "compare_left_editor.js"),
+  "utf8",
+);
+const compareConvertJs = fs.readFileSync(
+  path.join(viewsDir, "compare_convert.js"),
+  "utf8",
+);
+const compareColnectImportJs = fs.readFileSync(
+  path.join(viewsDir, "compare_colnect_import.js"),
+  "utf8",
+);
+const compareStampStyleJs = fs.readFileSync(
+  path.join(viewsDir, "compare_stamp_style.js"),
+  "utf8",
+);
+const compareDbAdminJs = fs.readFileSync(
+  path.join(viewsDir, "compare_db_admin.js"),
+  "utf8",
+);
 
 function makeDom() {
   const byId = new Map();
@@ -430,7 +454,14 @@ test("compare.js full boot and render() populates left/right stamp panels and sk
         image_url: "https://example.com/10002.jpg",
       },
     ],
-    catalog_family_options: ["sg", "sw", "sn", "mi"],
+    catalog_family_options: ["sg|Stanley Gibbons|706535"],
+    catalog_family_registry: [
+      { code: "mi", label: "Michel", count: 1127690 },
+      { code: "sn", label: "Scott Number", count: 814800 },
+      { code: "sg", label: "Stanley Gibbons", count: 706535 },
+      { code: "sw", label: "StampWorld", count: 0 },
+    ],
+    inferred_initial_catalog_code: "sn",
   };
 
   const fullScript = [
@@ -441,8 +472,14 @@ test("compare.js full boot and render() populates left/right stamp panels and sk
     textBlocksJs,
     compareJs
       .replace("{json}", JSON.stringify(payload))
-      .replaceAll("{backend_not_responding_message}", "Backend offline")
-      .replace("{footer_year_update_js}", ""),
+      .replaceAll("{backend_not_responding_message}", "Backend offline"),
+    compareStampworldJs,
+    compareLeftEditorJs,
+    compareConvertJs,
+    compareColnectImportJs,
+    compareStampStyleJs,
+    compareDbAdminJs,
+    "initCompareScreen();",
   ].join("\n");
 
   const storage = new Map();
@@ -531,8 +568,14 @@ test("compare.js full boot and render() populates left/right stamp panels and sk
     "rightPanel shows second candidate",
   );
 
-  // Empty-left branch must also render cleanly with no ReferenceError
+  // Verify Rust-offloaded catalog registry and initial inference while payload.left is active
+  assert.equal(ctx.catalogDisplayName("mi"), "Michel");
+  assert.equal(ctx.catalogDisplayName("sn"), "Scott Number");
+  assert.equal(ctx.inferInitialCatalogCodeFromLeftRows(), "sn");
+
+  // Empty-left branch must also render cleanly with no ReferenceError and drop back to live inference
   vm.runInContext("left = []; leftIdx = 0; render();", ctx);
+  assert.equal(ctx.inferInitialCatalogCodeFromLeftRows(), "");
   assert.ok(
     byId.get("leftActionBanner").innerHTML.includes("No left rows loaded"),
     "empty leftActionBanner rendered",
@@ -545,4 +588,32 @@ test("compare.js full boot and render() populates left/right stamp panels and sk
     byId.get("rightPanel").innerHTML.includes("Colnect Candidates (2)"),
     "empty-left rightPanel rendered",
   );
+  // Verify Rust-precomputed sort keys and all 6 split controllers
+  assert.equal(
+    ctx.sgSortText({ sg_number: "Sn: CA 454AI", sort_sg_text: "454ai" }),
+    "454ai",
+  );
+  assert.equal(
+    ctx.compareIssueDateParts(
+      { year: 1950, month_num: 5, day: "bad", sort_issue_day: 3 },
+      { year: 1950, month_num: 5, day: "bad", sort_issue_day: 12 },
+    ) < 0,
+    true,
+    "compareIssueDateParts uses Rust-precomputed sort_issue_day",
+  );
+  for (const fnName of [
+    "runReviewStampWorldPull",
+    "openAddDialog",
+    "openLeftEditor",
+    "openConvertStampalbumModal",
+    "importColnectFilesReview",
+    "openStampStyleModal",
+    "checkDbUpgradeStatus",
+  ]) {
+    assert.equal(
+      typeof ctx[fnName],
+      "function",
+      `extracted controller function ${fnName} must be defined after boot`,
+    );
+  }
 });

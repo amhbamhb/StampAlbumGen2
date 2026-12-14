@@ -212,6 +212,8 @@ fn apply_matches_and_save_left_stamp_use_uuid_uniq_key_without_collision() {
         private_note: String::new(),
         issued_on: "1967-02".to_string(),
         themes: "Queens,Women,Royalty".to_string(),
+        sort_sg_text: crate::catalog::sort_sg_text("468i"),
+        sort_issue_day: 0,
         catalog_code_pairs: Vec::new(),
     };
     let mut right_map = HashMap::new();

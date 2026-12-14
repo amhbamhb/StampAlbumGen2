@@ -31,6 +31,8 @@ fn minimal_payload() -> MatcherPayload {
         albumeasy_cli_configured: false,
         pdf_renderer: "native_pdf".to_string(),
         catalog_family_options: vec![],
+        catalog_family_registry: crate::catalog::build_catalog_family_registry(&[]),
+        inferred_initial_catalog_code: String::new(),
     }
 }
 
