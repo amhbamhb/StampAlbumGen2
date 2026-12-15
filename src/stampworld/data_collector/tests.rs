@@ -357,3 +357,56 @@ fn resolve_collector_db_path_uses_parent_album_basename() {
         path
     );
 }
+
+#[test]
+fn image_download_overwrites_existing_target_and_avoids_double_sg_prefix() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let images_dir = tmp.path().to_str().expect("utf8 path");
+
+    // Pre-existing canonical target that should be replaced when overwrite_images = true
+    let canonical = tmp.path().join("123-photo.jpg");
+    std::fs::write(&canonical, b"old-bytes").expect("write old target");
+
+    let resolved = super::image_download::download_and_canonicalize_image(
+        "https://www.stampworld.com/img/photo.jpg",
+        "123",
+        images_dir,
+        true,
+        &|_url, _sg, _overwrite| {
+            let fresh = tmp.path().join("photo.jpg");
+            std::fs::write(&fresh, b"new-bytes").expect("write fresh download");
+            crate::types::ImageStatus::new(
+                "https://www.stampworld.com/img/photo.jpg",
+                true,
+                0,
+                0,
+                "photo.jpg",
+            )
+        },
+    );
+    assert_eq!(resolved.local_image_path, "images/123-photo.jpg");
+    assert_eq!(
+        std::fs::read(&canonical).expect("read canonical"),
+        b"new-bytes",
+        "overwrite_images=true must replace existing canonical target"
+    );
+
+    // Already SG-prefixed filename returned by downloader must NOT be double-prefixed
+    let already_prefixed = super::image_download::download_and_canonicalize_image(
+        "https://www.stampworld.com/img/photo.jpg",
+        "123",
+        images_dir,
+        false,
+        &|_url, _sg, _overwrite| {
+            crate::types::ImageStatus::new(
+                "https://www.stampworld.com/img/photo.jpg",
+                true,
+                0,
+                0,
+                "123-photo.jpg",
+            )
+        },
+    );
+    assert_eq!(already_prefixed.local_image_path, "images/123-photo.jpg");
+    assert!(canonical.exists());
+}

@@ -312,3 +312,29 @@ fn extract_design_size_parses_portrait_and_landscape_dimensions() {
         "Portrait: .75 x .82; Landscape: .82 x .75"
     );
 }
+
+#[test]
+fn parse_liberty_issue_stamp_handles_colspan_8_headings_without_middot() {
+    let conn = Connection::open_in_memory().expect("in-memory db");
+    conn.execute_batch(
+        "CREATE TABLE series (id INTEGER PRIMARY KEY, title TEXT, year INTEGER, source_url TEXT);
+         CREATE TABLE stamps (
+             id INTEGER PRIMARY KEY, series_id INTEGER, scott_number TEXT, denomination TEXT,
+             color TEXT, issue_date TEXT, printing_details TEXT, perforation TEXT,
+             tagging TEXT, collectible_varieties TEXT, usage TEXT, designer TEXT,
+             vignette TEXT, frame TEXT, lettering TEXT, engraver TEXT, image_url TEXT,
+             stamp_type TEXT, design_size TEXT, name TEXT, description TEXT
+         );",
+    )
+    .expect("create schema");
+    let html = Html::parse_document(
+        r#"<html><body><table>
+        <tr><td>Cat. #</td><td>Date</td></tr>
+        <tr><td colspan="8">Spacer Heading Without Separator</td></tr>
+        <tr><td colspan="8"></td></tr>
+        </table></body></html>"#,
+    );
+    let count = parse_liberty_issue_stamp(&html, 1, "Liberty Issue", &conn, "https://1847us.com")
+        .expect("must not panic on colspan=8 rows without middot");
+    assert_eq!(count, 0);
+}

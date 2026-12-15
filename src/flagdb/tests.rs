@@ -29,3 +29,16 @@ fn test_try_rasterize_svg_to_png_roundtrip() {
     let (w, h) = img.dimensions();
     assert!(w > 0 && h > 0, "output image has non-zero dimensions");
 }
+
+#[test]
+fn nexperts_asset_extraction_handles_multibyte_utf8_near_window_boundaries() {
+    // Place multi-byte UTF-8 characters across the 64-byte lookbehind and 8-byte lookahead boundaries.
+    let prefix = "é".repeat(40); // 80 bytes, no double-quote before /coa/fr.png
+    let suffix = "ü".repeat(20);
+    let html = format!("{prefix}https://countries.nexperts.nl/coa/fr.png{suffix}");
+    let coa = nexperts::extract_coa_from_nexperts_html(&html, "fr");
+    assert_eq!(
+        coa.as_deref(),
+        Some("https://countries.nexperts.nl/coa/fr.png")
+    );
+}

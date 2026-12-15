@@ -103,7 +103,7 @@ pub(super) fn parse_liberty_issue_stamp(
                     color = color_part.to_string();
                 }
 
-                for part in &parts[2..] {
+                for part in parts.iter().skip(2) {
                     let trimmed = part.trim();
                     if let Some(colon) = trimmed.find(':') {
                         let key = trimmed[..colon].trim();

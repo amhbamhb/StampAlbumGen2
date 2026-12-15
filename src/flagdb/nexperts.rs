@@ -34,6 +34,22 @@ pub(super) fn cache_country_info(
     Ok(())
 }
 
+fn floor_utf8_boundary(s: &str, mut idx: usize) -> usize {
+    idx = idx.min(s.len());
+    while idx > 0 && !s.is_char_boundary(idx) {
+        idx -= 1;
+    }
+    idx
+}
+
+fn ceil_utf8_boundary(s: &str, mut idx: usize) -> usize {
+    idx = idx.min(s.len());
+    while idx < s.len() && !s.is_char_boundary(idx) {
+        idx += 1;
+    }
+    idx
+}
+
 fn extract_nexperts_asset_url(
     html: &str,
     kind: &str,
@@ -45,12 +61,16 @@ fn extract_nexperts_asset_url(
         let needle = format!("/{kind}/{alpha}.{ext}");
         if let Some(pos) = html.find(&needle) {
             let start = if fallback_start_window {
-                Some(html[..pos].rfind('"').unwrap_or(pos.saturating_sub(64)))
+                Some(
+                    html[..pos]
+                        .rfind('"')
+                        .unwrap_or_else(|| floor_utf8_boundary(html, pos.saturating_sub(64))),
+                )
             } else {
                 html[..pos].rfind('"')
             };
             if let Some(start) = start {
-                let end = (pos + needle.len() + lookahead).min(html.len());
+                let end = ceil_utf8_boundary(html, pos + needle.len() + lookahead);
                 let snippet = &html[start..end];
                 if let Some(url_start) = snippet.find("http") {
                     let url = &snippet[url_start..];

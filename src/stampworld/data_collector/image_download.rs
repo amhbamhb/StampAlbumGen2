@@ -45,7 +45,13 @@ pub(super) fn download_and_canonicalize_image(
         .unwrap_or("image.jpg")
         .to_string();
 
-    let target_name = format!("{}-{}", sanitized_sg, image_res.filename);
+    let expected_prefix = format!("{}-", sanitized_sg);
+    let target_name =
+        if !sanitized_sg.is_empty() && image_res.filename.starts_with(&expected_prefix) {
+            image_res.filename.clone()
+        } else {
+            format!("{}{}", expected_prefix, image_res.filename)
+        };
     let images_dir = Path::new(images_directory);
     let downloaded_path = images_dir.join(&image_res.filename);
     let target_path = images_dir.join(&target_name);
@@ -53,22 +59,28 @@ pub(super) fn download_and_canonicalize_image(
     let downloaded_exists = downloaded_path.exists();
     let target_exists = target_path.exists();
     if downloaded_exists && downloaded_path != target_path {
-        if target_exists {
-            // Canonical target already exists; drop duplicate source file.
+        if target_exists && !overwrite_images {
+            // Canonical target already exists and overwrite is disabled; drop duplicate source file.
             let _ = std::fs::remove_file(&downloaded_path);
-        } else if let Err(rename_err) = std::fs::rename(&downloaded_path, &target_path) {
-            match std::fs::copy(&downloaded_path, &target_path) {
-                Ok(_) => {
-                    let _ = std::fs::remove_file(&downloaded_path);
-                }
-                Err(copy_err) => {
-                    debug!(
-                        "Failed to move {} to {} (rename={}, copy={})",
-                        downloaded_path.display(),
-                        target_path.display(),
-                        rename_err,
-                        copy_err
-                    );
+        } else {
+            if target_exists {
+                // On Windows `rename` fails if destination exists; remove old target before replacing.
+                let _ = std::fs::remove_file(&target_path);
+            }
+            if let Err(rename_err) = std::fs::rename(&downloaded_path, &target_path) {
+                match std::fs::copy(&downloaded_path, &target_path) {
+                    Ok(_) => {
+                        let _ = std::fs::remove_file(&downloaded_path);
+                    }
+                    Err(copy_err) => {
+                        debug!(
+                            "Failed to move {} to {} (rename={}, copy={})",
+                            downloaded_path.display(),
+                            target_path.display(),
+                            rename_err,
+                            copy_err
+                        );
+                    }
                 }
             }
         }
