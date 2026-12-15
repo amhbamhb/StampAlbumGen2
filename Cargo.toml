@@ -25,7 +25,6 @@ opt-level = 3
 [features]
 # ISO country data and established flag aliases are always embedded.
 default = ["rfd"]
-# full-flag-db = []
 # Optional GUI folder picker (enables optional `rfd` dependency)
 rfd = ["dep:rfd"]
 

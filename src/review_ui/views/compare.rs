@@ -327,12 +327,19 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
     </div>
 </div>";
     let compare_script_html = format!(
-        "{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\ninitCompareScreen();\n{{footer_year_update_js}}",
+        include_str!("review_common.js"),
         include_str!("country_url.js"),
         include_str!("pdf_filters.js"),
         include_str!("stampworld_start_error.js"),
         include_str!("text_blocks_modal.js"),
-        include_str!("compare.js")
+        include_str!("compare.js"),
+        include_str!("compare_stampworld.js"),
+        include_str!("compare_left_editor.js"),
+        include_str!("compare_convert.js"),
+        include_str!("compare_colnect_import.js"),
+        include_str!("compare_stamp_style.js"),
+        include_str!("compare_db_admin.js"),
     )
     .replace("{json}", &json)
     .replace(

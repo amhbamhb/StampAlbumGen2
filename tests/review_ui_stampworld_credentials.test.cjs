@@ -63,11 +63,11 @@ function harness() {
 
 for (const [file, run, next] of [
     ['bootstrap.js', 'runStampWorldPull', 'function openReviewAfterStampWorld('],
-    ['compare.js', 'runReviewStampWorldPull', 'async function readSiteAccountResponse(']
+    ['compare_stampworld.js', 'runReviewStampWorldPull', 'function copyReviewStampWorldCommand(']
 ]) {
     test(`${file}: rejected credential pull opens explanation, then existing accounts, on every attempt`, async () => {
         const { context, elements } = harness();
-        vm.runInContext(functionSource(file, 'openSiteAccountsDialog', 'function closeSiteAccountsDialog('), context);
+        vm.runInContext(functionSource('review_common.js', 'openSiteAccountsDialog', 'function closeSiteAccountsDialog('), context);
         vm.runInContext('async ' + functionSource(file, run, next), context);
         for (let attempt = 0; attempt < 2; attempt++) {
             await context[run]();
@@ -120,7 +120,7 @@ test('An already-running review pull reattaches without prompting for credential
     });
     context.setInterval = () => 1;
     context.pollReviewStampWorldStatus = async () => { polls++; };
-    vm.runInContext('async ' + functionSource('compare.js', 'runReviewStampWorldPull', 'async function readSiteAccountResponse('), context);
+    vm.runInContext('async ' + functionSource('compare_stampworld.js', 'runReviewStampWorldPull', 'function copyReviewStampWorldCommand('), context);
     await context.runReviewStampWorldPull();
     assert.equal(context.reviewStampWorldRunRequested, true);
     assert.equal(polls, 1);
@@ -130,7 +130,7 @@ test('An already-running review pull reattaches without prompting for credential
 test('Accepted pulls on both screens still start polling without a failure dialog', async () => {
     for (const [file, run, next] of [
         ['bootstrap.js', 'runStampWorldPull', 'function openReviewAfterStampWorld('],
-        ['compare.js', 'runReviewStampWorldPull', 'async function readSiteAccountResponse(']
+        ['compare_stampworld.js', 'runReviewStampWorldPull', 'function copyReviewStampWorldCommand(']
     ]) {
         const { context, elements } = harness();
         let polls = 0;

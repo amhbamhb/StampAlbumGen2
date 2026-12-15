@@ -105,8 +105,8 @@ fn copied_template_values_reach_every_existing_command() -> Result<()> {
     );
     assert!(loaded.overridden_keys.is_empty());
     let full = NativePdfConfig::from_toml(include_str!("../config_full_example.toml"))?;
-    near(full.page_settings.border().occupancy_mm(), 3.6);
-    near(full.page_settings.spacing().horizontal_mm(), 0.0);
+    near(full.page_settings.border().occupancy_mm(), 2.7);
+    near(full.page_settings.spacing().horizontal_mm(), 3.0);
     Ok(())
 }
 

@@ -6,12 +6,7 @@ let loadingPhaseTimer = null;
 let bootstrapPdfRequestInFlight = false;
 let countrySearchMatches = [];
 let countrySearchIndex = -1;
-let runtimeLogTimer = null;
-let backendHealthTimer = null;
-let backendHealthFailures = 0;
-let backendHealthCheckInFlight = false;
-let backendMarkedDisconnected = false;
-let backendRecoveredReloadPending = false;
+
 let stampworldRunPollTimer = null;
 let stampworldPollTick = 0;
 let stampworldRunRequested = false;
@@ -40,91 +35,59 @@ function initCollapsiblePanel(panelId, storageKey) {
 initCollapsiblePanel('introPanel', introPanelStorageKey);
 initCollapsiblePanel('albumsRootPanel', albumsRootPanelStorageKey);
 const backendHealthFailureThreshold = 2;
+const bootstrapCopyAlertCfg = {
+    dialogId: 'copyAlertDialog',
+    titleId: 'copyAlertTitle',
+    textId: 'copyAlertText',
+    copyBtnId: 'copyAlertCopyBtn',
+    closeBtnId: 'copyAlertCloseBtn'
+};
+const bootstrapHealthMonitor = createBackendHealthMonitor({
+    bannerId: 'reconnectBanner',
+    titleId: 'reconnectBannerTitle',
+    textId: 'reconnectBannerText',
+    metaId: 'reconnectBannerMeta',
+    pollMs: backendHealthPollMs,
+    failureThreshold: backendHealthFailureThreshold,
+    defaultMessage: '{backend_not_responding_message}',
+    shouldSkip: () => nativeDialogInFlight
+});
+const bootstrapRuntimeLog = createRuntimeLogController({
+    checkboxId: 'showRuntimeLog',
+    bodyId: 'runtimeLogBody',
+    textareaId: 'runtimeLog',
+    storageKey: runtimeLogVisibleStorageKey,
+    statusId: 'status',
+    shouldSkip: () => nativeDialogInFlight
+});
 
 function reloadCurrentPage() {
     window.location.reload();
 }
 
 function setReconnectBanner(visible, title, text, recovered) {
-    const banner = document.getElementById('reconnectBanner');
-    const titleEl = document.getElementById('reconnectBannerTitle');
-    const textEl = document.getElementById('reconnectBannerText');
-    const metaEl = document.getElementById('reconnectBannerMeta');
-    if (!banner || !titleEl || !textEl || !metaEl) return;
-    titleEl.innerText = title || 'Connection lost, retrying...';
-    textEl.innerText = text || '{backend_not_responding_message}';
-    metaEl.innerText = visible ? ('Checks every ' + Math.round(backendHealthPollMs / 1000) + 's') : '';
-    banner.classList.toggle('show', !!visible);
-    banner.classList.toggle('recovered', !!recovered);
+    bootstrapHealthMonitor.setBanner(visible, title, text, recovered);
 }
 
 async function fetchBackendHealth() {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 4000) : null;
-    try {
-        const res = await fetch('/health', { cache: 'no-store', signal: controller ? controller.signal : undefined });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const j = await res.json();
-        if (!j || j.ok !== true) throw new Error('invalid health response');
-        return j;
-    } finally {
-        if (timeoutId) clearTimeout(timeoutId);
-    }
+    return reviewFetchBackendHealth(4000);
 }
 
 async function checkBackendHealth() {
-    if (nativeDialogInFlight) return;
-    if (backendHealthCheckInFlight) return;
-    backendHealthCheckInFlight = true;
-    try {
-        await fetchBackendHealth();
-        backendHealthFailures = 0;
-        if (backendMarkedDisconnected && !backendRecoveredReloadPending) {
-            backendRecoveredReloadPending = true;
-            setReconnectBanner(true, 'Connection restored', 'The backend is responding again. Reloading this page now.', true);
-            setTimeout(() => window.location.reload(), 900);
-        } else if (!backendRecoveredReloadPending) {
-            setReconnectBanner(false, '', '', false);
-        }
-        backendMarkedDisconnected = false;
-    } catch (_) {
-        backendHealthFailures += 1;
-        if (backendHealthFailures >= backendHealthFailureThreshold) {
-            backendMarkedDisconnected = true;
-            backendRecoveredReloadPending = false;
-            setReconnectBanner(
-                true,
-                'Connection lost, retrying...',
-                '{backend_not_responding_message}',
-                false
-            );
-        }
-    } finally {
-        backendHealthCheckInFlight = false;
-    }
+    return bootstrapHealthMonitor.check();
 }
 
 function startBackendHealthPolling() {
-    if (backendHealthTimer) clearInterval(backendHealthTimer);
-    checkBackendHealth();
-    backendHealthTimer = setInterval(checkBackendHealth, backendHealthPollMs);
-    window.addEventListener('online', checkBackendHealth);
-    document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) checkBackendHealth();
-    });
+    bootstrapHealthMonitor.start();
 }
 
 function retryBackendHealthCheck() {
-    if (nativeDialogInFlight) return;
-    checkBackendHealth();
+    bootstrapHealthMonitor.retry();
 }
 
 function beginNativeDialog(message) {
     nativeDialogInFlight = true;
-    backendHealthFailures = 0;
-    backendMarkedDisconnected = false;
-    backendRecoveredReloadPending = false;
-    setReconnectBanner(false, '', '', false);
+    bootstrapHealthMonitor.reset(true);
     setAlbumsRootStatus(message || 'Waiting for native folder picker...');
     const status = document.getElementById('status');
     if (status) status.innerText = message || 'Waiting for native folder picker...';
@@ -132,85 +95,27 @@ function beginNativeDialog(message) {
 
 function endNativeDialog() {
     nativeDialogInFlight = false;
-    backendHealthFailures = 0;
-    setReconnectBanner(false, '', '', false);
+    bootstrapHealthMonitor.reset(true);
 }
 
 function isRuntimeLogVisible() {
-    const cb = document.getElementById('showRuntimeLog');
-    return cb ? !!cb.checked : true;
+    return bootstrapRuntimeLog.isVisible();
 }
 
 function applyRuntimeLogVisibility() {
-    const body = document.getElementById('runtimeLogBody');
-    if (!body) return;
-    body.style.display = isRuntimeLogVisible() ? '' : 'none';
+    bootstrapRuntimeLog.applyVisibility();
 }
 
 function toggleRuntimeLogVisibility() {
-    applyRuntimeLogVisibility();
-    try {
-        localStorage.setItem(runtimeLogVisibleStorageKey, isRuntimeLogVisible() ? '1' : '0');
-    } catch (_) {}
-}
-
-function copyTextToClipboard(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        return navigator.clipboard.writeText(text);
-    }
-    return new Promise((resolve, reject) => {
-        try {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.left = '-9999px';
-            document.body.appendChild(ta);
-            ta.focus();
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-            resolve();
-        } catch (e) {
-            reject(e);
-        }
-    });
+    bootstrapRuntimeLog.toggle();
 }
 
 function ensureCopyableAlertDialog() {
-    if (document.getElementById('copyAlertDialog')) return;
-    const dlg = document.createElement('dialog');
-    dlg.id = 'copyAlertDialog';
-    dlg.style.maxWidth = '760px';
-    dlg.style.width = '92vw';
-    dlg.innerHTML =
-        "<div style='display:flex;flex-direction:column;gap:10px;'>" +
-        "<h3 id='copyAlertTitle' style='margin:0;'>Message</h3>" +
-        "<textarea id='copyAlertText' readonly style='width:100%;min-height:180px;resize:vertical;padding:8px;border:1px solid #c8d5e2;border-radius:8px;font-family:monospace;font-size:12px;'></textarea>" +
-        "<div style='display:flex;gap:8px;justify-content:flex-end;'>" +
-        "<button id='copyAlertCopyBtn'>Copy</button>" +
-        "<button id='copyAlertCloseBtn'>Close</button>" +
-        "</div></div>";
-    document.body.appendChild(dlg);
-    dlg.querySelector('#copyAlertCloseBtn').addEventListener('click', () => dlg.close());
-    dlg.querySelector('#copyAlertCopyBtn').addEventListener('click', async () => {
-        const text = dlg.querySelector('#copyAlertText')?.value || '';
-        try {
-            await copyTextToClipboard(text);
-        } catch (_) {}
-    });
+    reviewEnsureCopyableAlertDialog(bootstrapCopyAlertCfg);
 }
 
 function showCopyableAlert(message, title) {
-    ensureCopyableAlertDialog();
-    const dlg = document.getElementById('copyAlertDialog');
-    const titleEl = document.getElementById('copyAlertTitle');
-    const textEl = document.getElementById('copyAlertText');
-    if (!dlg || !textEl || !titleEl) return;
-    titleEl.innerText = title || 'Message';
-    textEl.value = String(message || '');
-    if (!dlg.open) dlg.showModal();
-    textEl.focus();
-    textEl.select();
+    reviewShowCopyableAlert(bootstrapCopyAlertCfg, message, title);
 }
 
 window.alert = function(message) {
@@ -218,36 +123,15 @@ window.alert = function(message) {
 };
 
 async function refreshRuntimeLog() {
-    try {
-        if (nativeDialogInFlight) return;
-        if (!isRuntimeLogVisible()) return;
-        const r = await fetch('/runtime-log');
-        const j = await r.json();
-        const box = document.getElementById('runtimeLog');
-        if (!box) return;
-        const lines = Array.isArray(j?.lines) ? j.lines : [];
-        const atBottom = (box.scrollTop + box.clientHeight + 20) >= box.scrollHeight;
-        box.value = lines.join('\n');
-        if (atBottom) box.scrollTop = box.scrollHeight;
-    } catch (_) {}
+    return bootstrapRuntimeLog.refresh();
 }
 
 function startRuntimeLogPolling() {
-    if (runtimeLogTimer) clearInterval(runtimeLogTimer);
-    refreshRuntimeLog();
-    runtimeLogTimer = setInterval(refreshRuntimeLog, 1200);
+    bootstrapRuntimeLog.start();
 }
 
 async function copyRuntimeLog() {
-    const box = document.getElementById('runtimeLog');
-    const status = document.getElementById('status');
-    if (!box) return;
-    try {
-        await copyTextToClipboard(box.value || '');
-        if (status) status.innerText = 'Runtime log copied to clipboard.';
-    } catch (e) {
-        if (status) status.innerText = 'Failed to copy runtime log: ' + e;
-    }
+    return bootstrapRuntimeLog.copy();
 }
 
 function setCountrySearchStatus(text) {
@@ -1109,130 +993,8 @@ async function submitCreateCountryOrTheme() {
     }
 }
 
-async function readSiteAccountResponse(res) {
-    const text = await res.text();
-    if (!text.trim()) {
-        throw new Error(`Site Accounts returned an empty response (HTTP ${res.status}). Restart the application with the updated binary and reload this page.`);
-    }
-    let data;
-    try {
-        data = JSON.parse(text);
-    } catch (_) {
-        throw new Error(`Site Accounts returned invalid JSON (HTTP ${res.status}).`);
-    }
-    if (!res.ok || !data || !data.ok) {
-        throw new Error(data?.message || `Site Accounts request failed (HTTP ${res.status}).`);
-    }
-    return data;
-}
-
-async function loadAccountAuthStatus() {
-    try {
-        const res = await fetch('/api/account-auth-status', { cache: 'no-store' });
-        const data = await readSiteAccountResponse(res);
-        if (data && data.ok) {
-            if (data.stampworld) {
-                const swInput = document.getElementById('swUsernameInput');
-                if (swInput && !swInput.value) swInput.value = data.stampworld.username || '';
-                const password = document.getElementById('swPasswordInput');
-                if (password) password.placeholder = data.stampworld.has_password
-                    ? 'Password already saved; leave blank to keep it' : 'StampWorld password';
-            }
-            if (data.colnect) {
-                const colInput = document.getElementById('colUsernameInput');
-                if (colInput && !colInput.value) colInput.value = data.colnect.username || '';
-                const password = document.getElementById('colPasswordInput');
-                if (password) password.placeholder = data.colnect.has_password
-                    ? 'Password already saved; leave blank to keep it' : 'Colnect password';
-            }
-            return data;
-        }
-    } catch (err) {
-        const statusEl = document.getElementById('siteAccountsStatus');
-        if (statusEl) {
-            statusEl.style.color = 'red';
-            statusEl.innerText = 'Unable to load site accounts: ' + err.message;
-        }
-    }
-    return null;
-}
-
-function openSiteAccountsDialog(reason = '') {
-    const dialog = document.getElementById('siteAccountsDialog');
-    if (!dialog) return;
-    const reasonEl = document.getElementById('siteAccountsReason');
-    reasonEl.textContent = reason ? reason + '\nSave your credentials, then run the StampWorld pull again.' : '';
-    reasonEl.hidden = !reason;
-    const statusEl = document.getElementById('siteAccountsStatus');
-    if (statusEl) {
-        statusEl.innerText = '';
-        statusEl.style.color = '';
-    }
-    document.getElementById('swPasswordInput').value = '';
-    document.getElementById('colPasswordInput').value = '';
-    loadAccountAuthStatus();
-    if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-    } else {
-        dialog.style.display = 'block';
-    }
-}
-
-function closeSiteAccountsDialog() {
-    const dialog = document.getElementById('siteAccountsDialog');
-    if (!dialog) return;
-    if (typeof dialog.close === 'function') {
-        dialog.close();
-    } else {
-        dialog.style.display = 'none';
-    }
-}
-
-async function submitSiteAccounts() {
-    const swUser = (document.getElementById('swUsernameInput')?.value || '').trim();
-    const swPass = document.getElementById('swPasswordInput')?.value || '';
-    const colUser = (document.getElementById('colUsernameInput')?.value || '').trim();
-    const colPass = document.getElementById('colPasswordInput')?.value || '';
-    const statusEl = document.getElementById('siteAccountsStatus');
-
-    if (statusEl) {
-        statusEl.style.color = 'var(--accent-ink,#2b4c7e)';
-        statusEl.innerText = 'Saving site account credentials...';
-    }
-
-    try {
-        const res = await fetch('/api/save-site-credentials', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                stampworld_username: swUser,
-                stampworld_password: swPass || null,
-                colnect_username: colUser,
-                colnect_password: colPass || null
-            })
-        });
-        const data = await readSiteAccountResponse(res);
-        if (data && data.ok) {
-            if (statusEl) {
-                statusEl.style.color = 'green';
-                statusEl.innerText = data.message || 'Saved successfully!';
-            }
-            setTimeout(() => {
-                closeSiteAccountsDialog();
-            }, 800);
-        } else {
-            if (statusEl) {
-                statusEl.style.color = 'red';
-                statusEl.innerText = (data && data.message) ? data.message : 'Failed to save credentials.';
-            }
-        }
-    } catch (err) {
-        if (statusEl) {
-            statusEl.style.color = 'red';
-            statusEl.innerText = 'Error: ' + err.message;
-        }
-    }
-}
+// Site Accounts dialog helpers (readSiteAccountResponse, loadAccountAuthStatus,
+// openSiteAccountsDialog, closeSiteAccountsDialog, submitSiteAccounts) live in review_common.js.
 
 async function startReview() {
     const sel = document.getElementById('countrySel');

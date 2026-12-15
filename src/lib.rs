@@ -24,17 +24,14 @@ pub use crate::config::{Config, HeaderFormatting, load_slug_overrides};
 
 // Add more modules as needed
 
-pub mod image_utils;
-pub mod time_utils;
-// pub mod html_utils;
-pub mod commands_file_generator;
-pub mod stampworld;
-// pub mod stamp_dimensions;
-pub mod file_utils;
-// pub mod text_utils;
 pub mod album_globals;
 pub mod album_utils;
+pub mod commands_file_generator;
+pub mod file_utils;
+pub mod image_utils;
 pub mod placeholder_image;
+pub mod stampworld;
+pub mod time_utils;
 pub mod types;
 pub mod us1847;
 
@@ -50,12 +47,9 @@ pub mod sample_images;
 // Re-export commonly used functions and types
 // Re-export album generation wrapper
 pub use album_globals::generate_album_output;
-// pub use stamp_dimensions::*;
-pub use file_utils::*;
-// pub use text_utils::*;
 pub use album_utils::*;
-pub use types::{ImageStatus, OSType, SeriesInfo};
-// pub use crate::config::{load_slug_overrides, Config, HeaderFormatting};
 pub use config::load_effective_config;
+pub use file_utils::*;
+pub use types::{ImageStatus, OSType, SeriesInfo};
 
 // Re-export selected DB helpers for convenience tests and external callers
