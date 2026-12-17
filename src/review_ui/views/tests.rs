@@ -33,6 +33,7 @@ fn minimal_payload() -> MatcherPayload {
         catalog_family_options: vec![],
         catalog_family_registry: crate::catalog::build_catalog_family_registry(&[]),
         inferred_initial_catalog_code: String::new(),
+        album_format_status: Default::default(),
     }
 }
 
@@ -164,6 +165,13 @@ fn compare_html_exposes_convert_to_stampalbum_button_and_pdf_renderer() {
     assert!(html.contains("id='reviewConvertStampalbumBtn'"));
     assert!(html.contains("convertToStampalbumReview()"));
     assert!(html.contains("Convert to .stampalbum"));
+    assert!(html.contains("id='reviewStampalbumStatusBadge'"));
+    assert!(html.contains("id='reviewExportTxtBtn'"));
+    assert!(html.contains("openExportTxtModal()"));
+    assert!(html.contains("id='exportTxtModalBackdrop'"));
+    assert!(html.contains("id='exportTxtAckCheckbox'"));
+    assert!(html.contains("id='exportTxtConfirmBtn'"));
+    assert!(html.contains("runExportStampalbumToTxt()"));
     assert!(html.contains("id='reviewPdfActionLogBtn'"));
     assert!(html.contains("id='reviewPdfActionLogPanel'"));
     assert!(html.contains("togglePdfActionLogPanel()"));

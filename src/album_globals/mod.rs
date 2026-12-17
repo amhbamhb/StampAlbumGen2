@@ -77,15 +77,46 @@ pub async fn generate_album_output_conn_with_pdf_override<F>(
 where
     F: FnMut(usize),
 {
-    if let Some(artifacts) = imported_artifacts(conn, generate_pdf_override) {
-        return artifacts;
-    }
-    let path = generator::generate_album_output_conn(
+    generate_album_output_conn_with_pdf_override_and_format(
         conn,
         album_name,
         page_callback,
         start_year,
         end_year,
+        generate_pdf_override,
+        false,
+    )
+    .await
+}
+
+pub async fn generate_album_output_conn_with_pdf_override_and_format<F>(
+    conn: &Connection,
+    album_name: &str,
+    page_callback: Option<F>,
+    start_year: Option<i32>,
+    end_year: Option<i32>,
+    generate_pdf_override: Option<bool>,
+    stampalbum_only: bool,
+) -> GeneratedAlbumArtifacts
+where
+    F: FnMut(usize),
+{
+    if let Some(artifacts) = imported_artifacts(conn, generate_pdf_override) {
+        return artifacts;
+    }
+    let output_format = if stampalbum_only {
+        generator::AlbumOutputFormat::StampAlbumOnly
+    } else {
+        generator::AlbumOutputFormat::LegacyTxt
+    };
+    let path = generator::generate_album_output_conn_prepared_with_format(
+        conn,
+        album_name,
+        page_callback,
+        start_year,
+        end_year,
+        None,
+        output_format,
     )
     .await;
     pdf_runner::generated_artifacts_from_path(path, generate_pdf_override)
@@ -139,16 +170,43 @@ pub(crate) async fn generate_album_output_conn_with_prepared_pdf(
     generate_pdf_override: Option<bool>,
     prepared: selection::PreparedPdfStamps,
 ) -> GeneratedAlbumArtifacts {
+    generate_album_output_conn_with_prepared_pdf_and_format(
+        conn,
+        album_name,
+        start_year,
+        end_year,
+        generate_pdf_override,
+        prepared,
+        false,
+    )
+    .await
+}
+
+pub(crate) async fn generate_album_output_conn_with_prepared_pdf_and_format(
+    conn: &Connection,
+    album_name: &str,
+    start_year: Option<i32>,
+    end_year: Option<i32>,
+    generate_pdf_override: Option<bool>,
+    prepared: selection::PreparedPdfStamps,
+    stampalbum_only: bool,
+) -> GeneratedAlbumArtifacts {
     if let Some(artifacts) = imported_artifacts(conn, generate_pdf_override) {
         return artifacts;
     }
-    let path = generator::generate_album_output_conn_prepared(
+    let output_format = if stampalbum_only {
+        generator::AlbumOutputFormat::StampAlbumOnly
+    } else {
+        generator::AlbumOutputFormat::LegacyTxt
+    };
+    let path = generator::generate_album_output_conn_prepared_with_format(
         conn,
         album_name,
         None::<fn(usize)>,
         start_year,
         end_year,
         Some(prepared),
+        output_format,
     )
     .await;
     pdf_runner::generated_artifacts_from_path(path, generate_pdf_override)

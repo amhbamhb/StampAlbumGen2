@@ -2463,6 +2463,73 @@ button.leftEditorTabBtn.is-active {
   gap: 8px;
   flex-wrap: wrap;
 }
+.stampalbumStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+  white-space: nowrap;
+}
+.stampalbumStatusBadge.using-stampalbum {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+.stampalbumStatusBadge.legacy-txt {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+#reviewConvertStampalbumBtn:disabled,
+#reviewExportTxtBtn:disabled {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #64748b;
+  opacity: 0.72;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.exportTxtWarningBox {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  color: #78350f;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.exportTxtWarningBox ul {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+.exportTxtWarningBox li {
+  margin-bottom: 4px;
+}
+.exportTxtAckLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #0f172a;
+  cursor: pointer;
+}
+.exportTxtAckLabel input[type='checkbox'] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
 
 /* === Collapsible Sections (Session Setup, Album & PDF, Review Options) === */
 .collapsibleBar {

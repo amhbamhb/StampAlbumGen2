@@ -161,11 +161,18 @@ fn detect_us_album_flags(conn: &Connection, album_name: &str) -> (bool, bool) {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AlbumOutputFormat {
+    LegacyTxt,
+    StampAlbumOnly,
+}
+
 fn resolve_output_paths(
     conn: &Connection,
     album_name: &str,
     passed_start_year: Option<i32>,
     passed_end_year: Option<i32>,
+    output_format: AlbumOutputFormat,
 ) -> (PathBuf, PathBuf, PathBuf) {
     let album_dir = crate::file_utils::resolve_album_dir(album_name);
     if let Err(e) = fs::create_dir_all(&album_dir) {
@@ -207,14 +214,18 @@ fn resolve_output_paths(
         (None, None) => None,
     };
 
+    let ext = match output_format {
+        AlbumOutputFormat::LegacyTxt => "txt",
+        AlbumOutputFormat::StampAlbumOnly => "stampalbum",
+    };
     let filename = if let Some((s, e)) = final_start {
         if s > 0 && e < 9999 && s <= e {
-            format!("{}-{}-{}.txt", album_name.replace(' ', "-"), s, e)
+            format!("{}-{}-{}.{}", album_name.replace(' ', "-"), s, e, ext)
         } else {
-            format!("{}.txt", album_name.replace(' ', "-"))
+            format!("{}.{}", album_name.replace(' ', "-"), ext)
         }
     } else {
-        format!("{}.txt", album_name.replace(' ', "-"))
+        format!("{}.{}", album_name.replace(' ', "-"), ext)
     };
     let output_path = album_dir.join(filename);
     let tmp_name = format!(
@@ -301,6 +312,7 @@ fn finalize_output_file(
     album_name: &str,
     config: &Config,
     effective_usable: f64,
+    output_format: AlbumOutputFormat,
 ) {
     let _ = output.flush();
     if let Err(e) = super::postprocess::center_tmp_pages(tmp_path, config, effective_usable) {
@@ -328,6 +340,26 @@ fn finalize_output_file(
                     album_name,
                     output_path.display()
                 );
+                let _ = fs::remove_file(tmp_path);
+            } else if output_format == AlbumOutputFormat::StampAlbumOnly {
+                match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(tmp_path, output_path)
+                {
+                    Ok(report) => {
+                        info!(
+                            "Successfully wrote native .stampalbum output to {} ({} stamps, {} commands)",
+                            output_path.display(),
+                            stamp_count,
+                            report.supported_commands
+                        );
+                    }
+                    Err(e) => {
+                        error!(
+                            "Failed to finalize native .stampalbum output at {}: {}",
+                            output_path.display(),
+                            e
+                        );
+                    }
+                }
                 let _ = fs::remove_file(tmp_path);
             } else {
                 match crate::file_utils::backup_existing_file_timestamped(output_path) {
@@ -389,10 +421,34 @@ fn write_dedupe_audit(
 pub(crate) async fn generate_album_output_conn_prepared<F>(
     conn: &Connection,
     album_name: &str,
+    page_callback: Option<F>,
+    start_year: Option<i32>,
+    end_year: Option<i32>,
+    prepared: Option<PreparedPdfStamps>,
+) -> PathBuf
+where
+    F: FnMut(usize),
+{
+    generate_album_output_conn_prepared_with_format(
+        conn,
+        album_name,
+        page_callback,
+        start_year,
+        end_year,
+        prepared,
+        AlbumOutputFormat::LegacyTxt,
+    )
+    .await
+}
+
+pub(crate) async fn generate_album_output_conn_prepared_with_format<F>(
+    conn: &Connection,
+    album_name: &str,
     mut page_callback: Option<F>,
     start_year: Option<i32>,
     end_year: Option<i32>,
     prepared: Option<PreparedPdfStamps>,
+    output_format: AlbumOutputFormat,
 ) -> PathBuf
 where
     F: FnMut(usize),
@@ -444,8 +500,13 @@ where
     };
     let fit_box = config.sizing_mode.as_deref().unwrap_or("real_world") != "real_world";
 
-    let (album_dir, output_path, tmp_path) =
-        resolve_output_paths(conn, album_name, passed_start_year, passed_end_year);
+    let (album_dir, output_path, tmp_path) = resolve_output_paths(
+        conn,
+        album_name,
+        passed_start_year,
+        passed_end_year,
+        output_format,
+    );
     let mut output = BufWriter::new(
         File::create(&tmp_path)
             .unwrap_or_else(|e| panic!("Failed to create temp output file: {}", e)),
@@ -586,6 +647,7 @@ where
         album_name,
         &ctx.config,
         ctx.effective_usable,
+        output_format,
     );
     write_dedupe_audit(
         &album_dir,

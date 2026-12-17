@@ -1,4 +1,9 @@
-use super::{REVIEW_UI_HTML_CSP, find_latest_album_txt_for_conversion, serve_bootstrap_requests};
+use super::{
+    REVIEW_UI_HTML_CSP, ReviewHandlersStateRequests, find_latest_album_stampalbum,
+    find_latest_album_txt_for_conversion, inspect_album_format_status, serve_bootstrap_requests,
+    serve_review_requests,
+};
+use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
 use std::thread;
@@ -122,6 +127,223 @@ fn review_ui_responses_emit_security_headers_and_html_csp() {
             Some("no-referrer")
         );
     }
+
+    server.unblock();
+    worker.join().expect("server thread finished");
+}
+
+#[test]
+fn album_format_status_new_country_starts_stampalbum_only() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let status = inspect_album_format_status(dir.path(), "NewTheme");
+    assert!(status.using_stampalbum);
+    assert!(!status.can_convert_to_stampalbum);
+    assert!(!status.can_export_txt);
+    assert!(status.is_new_stampalbum_only);
+    assert_eq!(status.status_label, "Using .stampalbum");
+}
+
+#[test]
+fn album_format_status_legacy_txt_transitions_one_way_to_stampalbum() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let txt_path = dir.path().join("France.txt");
+    fs::write(
+        &txt_path,
+        "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (5.0 5.0)\nPAGE_START\nPAGE_TEXT_CENTRE (HB 14 \"France\")\n",
+    )
+    .expect("write legacy txt");
+
+    let before = inspect_album_format_status(dir.path(), "France");
+    assert!(!before.using_stampalbum);
+    assert!(before.can_convert_to_stampalbum);
+    assert!(!before.can_export_txt);
+    assert!(!before.is_new_stampalbum_only);
+    assert_eq!(before.status_label, "Legacy .txt");
+    assert_eq!(before.legacy_txt_file.as_deref(), Some("France.txt"));
+
+    let sa_path = dir.path().join("France.stampalbum");
+    crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&txt_path, &sa_path)
+        .expect("convert txt to stampalbum");
+
+    let after = inspect_album_format_status(dir.path(), "France");
+    assert!(after.using_stampalbum);
+    assert!(!after.can_convert_to_stampalbum);
+    assert!(after.can_export_txt);
+    assert!(!after.is_new_stampalbum_only);
+    assert_eq!(after.status_label, "Using .stampalbum");
+    assert_eq!(after.stampalbum_file.as_deref(), Some("France.stampalbum"));
+
+    // Even if legacy .txt is touched later, country stays on .stampalbum (no re-enabling).
+    thread::sleep(Duration::from_millis(25));
+    fs::write(&txt_path, "PAGE_START\n# touched\n").expect("touch txt");
+    let after_touch = inspect_album_format_status(dir.path(), "France");
+    assert!(after_touch.using_stampalbum);
+    assert!(!after_touch.can_convert_to_stampalbum);
+    assert!(after_touch.can_export_txt);
+}
+
+#[test]
+fn album_format_status_ignores_backups_and_exported_txt_copies() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let backup_txt = dir.path().join("Canada.created-20261216-120000.txt");
+    let backup_sa = dir.path().join("Canada.created-20261216-120000.stampalbum");
+    let exported_txt = dir.path().join("Canada.txt");
+    fs::write(&backup_txt, "PAGE_START\n").expect("write backup txt");
+    fs::write(&backup_sa, "STAMPALBUM 1\nNATIVE_PAGE_START\n").expect("write backup sa");
+    fs::write(
+        &exported_txt,
+        format!(
+            "{}\nPAGE_START\n",
+            crate::native_pdf::albumeasy::EXPORTED_TXT_MARKER
+        ),
+    )
+    .expect("write exported txt");
+
+    assert!(find_latest_album_txt_for_conversion(dir.path(), "Canada").is_none());
+    assert!(find_latest_album_stampalbum(dir.path(), "Canada").is_none());
+
+    let status = inspect_album_format_status(dir.path(), "Canada");
+    assert!(status.using_stampalbum);
+    assert!(!status.can_convert_to_stampalbum);
+    assert!(!status.can_export_txt);
+}
+
+#[test]
+fn review_ui_http_convert_and_export_txt_lifecycle() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("Testland.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let conn = crate::db_utils::init_db(&db_str).expect("init test db");
+
+    let legacy_txt = dir.path().join("Testland.txt");
+    fs::write(
+        &legacy_txt,
+        "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (5.0 5.0)\nPAGE_START\nPAGE_TEXT_CENTRE (HB 14 \"Testland\")\n",
+    )
+    .expect("write legacy txt");
+
+    let server = Arc::new(Server::http("127.0.0.1:0").expect("bind test server"));
+    let addr = server.server_addr().to_ip().expect("server addr");
+    let worker_server = Arc::clone(&server);
+
+    let input = ReviewHandlersStateRequests {
+        conn,
+        db_path: db_str,
+        album_name: "Testland".to_string(),
+        html: "<!doctype html><html><body>ok</body></html>".to_string(),
+        right_map: HashMap::new(),
+        default_catalog_code: "sg".to_string(),
+        default_sort_mode: "year_series_date_catalog".to_string(),
+        odd_row_color: "#ffffff".to_string(),
+        even_row_color: "#f2f2f2".to_string(),
+        first_column_color: "#f2f6fb".to_string(),
+        second_column_color: "#ffffff".to_string(),
+        series_default_checked: true,
+        description_default_checked: true,
+        watermark_default_checked: true,
+        design_default_checked: true,
+        engraving_default_checked: true,
+        perforation_default_checked: true,
+        context_default_checked: true,
+        colnect_links_default_checked: true,
+        colnect_image_url_default_checked: true,
+        colnect_metadata_default_checked: true,
+        replace_sg_number_default_checked: false,
+        right_unmatched_only_default_checked: false,
+        show_imageless_left_rows_default: false,
+        albumeasy_auto_generate_pdf_default: false,
+        albumeasy_cli_configured: false,
+        pdf_renderer: "albumeasy".to_string(),
+        catalog_family_options: vec!["sg".to_string()],
+    };
+
+    let worker = thread::spawn(move || {
+        serve_review_requests(&worker_server, input);
+    });
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .expect("http client");
+
+    // 1. Initial status: legacy .txt, convert enabled, export disabled.
+    let s1: serde_json::Value = client
+        .get(format!("http://{addr}/api/album-format-status"))
+        .send()
+        .expect("GET status 1")
+        .json()
+        .expect("status 1 json");
+    assert_eq!(s1["using_stampalbum"], false);
+    assert_eq!(s1["can_convert_to_stampalbum"], true);
+    assert_eq!(s1["can_export_txt"], false);
+
+    // 2. Convert to .stampalbum succeeds and switches country to Using .stampalbum.
+    let conv1 = client
+        .post(format!("http://{addr}/convert-to-stampalbum"))
+        .header("Content-Type", "application/json")
+        .body("{}")
+        .send()
+        .expect("POST convert 1");
+    assert_eq!(conv1.status().as_u16(), 200);
+    let conv1_json: serde_json::Value = conv1.json().expect("convert 1 json");
+    assert_eq!(conv1_json["ok"], true);
+    assert_eq!(conv1_json["album_format_status"]["using_stampalbum"], true);
+    assert_eq!(
+        conv1_json["album_format_status"]["can_convert_to_stampalbum"],
+        false
+    );
+    assert_eq!(conv1_json["album_format_status"]["can_export_txt"], true);
+    assert!(dir.path().join("Testland.stampalbum").exists());
+
+    // 3. Re-converting once already on .stampalbum is rejected (409).
+    let conv2 = client
+        .post(format!("http://{addr}/convert-to-stampalbum"))
+        .header("Content-Type", "application/json")
+        .body("{}")
+        .send()
+        .expect("POST convert 2");
+    assert_eq!(conv2.status().as_u16(), 409);
+
+    // 4. Export .txt without acknowledgment checkbox is rejected (400).
+    let exp_unacked = client
+        .post(format!("http://{addr}/export-stampalbum-to-txt"))
+        .header("Content-Type", "application/json")
+        .body("{\"acknowledged\":false}")
+        .send()
+        .expect("POST export unacked");
+    assert_eq!(exp_unacked.status().as_u16(), 400);
+
+    // 5. Export .txt with acknowledgment succeeds, backs up prior .txt, and stays on .stampalbum.
+    let exp_ok = client
+        .post(format!("http://{addr}/export-stampalbum-to-txt"))
+        .header("Content-Type", "application/json")
+        .body("{\"acknowledged\":true}")
+        .send()
+        .expect("POST export ok");
+    assert_eq!(exp_ok.status().as_u16(), 200);
+    let exp_json: serde_json::Value = exp_ok.json().expect("export ok json");
+    assert_eq!(exp_json["ok"], true);
+    assert!(exp_json["backup_path"].as_str().is_some());
+    assert_eq!(exp_json["album_format_status"]["using_stampalbum"], true);
+    assert_eq!(
+        exp_json["album_format_status"]["can_convert_to_stampalbum"],
+        false
+    );
+    assert_eq!(exp_json["album_format_status"]["can_export_txt"], true);
+    assert!(crate::native_pdf::albumeasy::is_exported_legacy_txt_file(
+        &legacy_txt
+    ));
+
+    // 6. Status endpoint still reports Using .stampalbum after export.
+    let s2: serde_json::Value = client
+        .get(format!("http://{addr}/api/album-format-status"))
+        .send()
+        .expect("GET status 2")
+        .json()
+        .expect("status 2 json");
+    assert_eq!(s2["using_stampalbum"], true);
+    assert_eq!(s2["can_convert_to_stampalbum"], false);
+    assert_eq!(s2["can_export_txt"], true);
 
     server.unblock();
     worker.join().expect("server thread finished");

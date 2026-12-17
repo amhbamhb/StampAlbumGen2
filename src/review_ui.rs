@@ -40,8 +40,9 @@ mod windows_picker;
 use bootstrap::*;
 use colnect_import::*;
 use config_editor::{
-    build_config_editor_data, build_config_editor_data_for_album, render_config_editor_assets,
-    save_album_config_diff, save_full_config_values, update_default_catalog_code_for_album,
+    build_config_editor_data, build_config_editor_data_for_album, pin_album_pdf_renderer_native,
+    render_config_editor_assets, save_album_config_diff, save_full_config_values,
+    update_default_catalog_code_for_album,
 };
 pub(crate) use credentials::lock_config_file;
 #[allow(unused_imports)]
@@ -216,17 +217,15 @@ fn build_matcher_payload(
             .map(|s| (s.catalog_code.as_str(), s.stampworld_image_url.as_str())),
     );
 
+    let album_dir = album_dir_for_ui(db_path, album_name);
+    let album_format_status = http_handlers::inspect_album_format_status(&album_dir, album_name);
+
     Ok(MatcherPayload {
         left,
         right,
         album_name: album_name.to_string(),
-        colnect_dir: album_dir_for_ui(db_path, album_name)
-            .join("colnect")
-            .to_string_lossy()
-            .to_string(),
-        colnect_file_count: count_colnect_csv_files_rec(
-            &album_dir_for_ui(db_path, album_name).join("colnect"),
-        ),
+        colnect_dir: album_dir.join("colnect").to_string_lossy().to_string(),
+        colnect_file_count: count_colnect_csv_files_rec(&album_dir.join("colnect")),
         show_imageless_left_rows,
         default_catalog_code: default_catalog_code.to_string(),
         default_sort_mode: default_sort_mode.to_string(),
@@ -252,6 +251,7 @@ fn build_matcher_payload(
         catalog_family_options: catalog_family_options.to_vec(),
         catalog_family_registry,
         inferred_initial_catalog_code,
+        album_format_status,
     })
 }
 

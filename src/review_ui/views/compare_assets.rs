@@ -220,6 +220,54 @@ pub(super) fn render_convert_stampalbum_modal_html() -> String {
 </div>"#.to_string()
 }
 
+pub(super) fn render_export_txt_modal_html() -> String {
+    r#"<div id='exportTxtModalBackdrop' class='modal-backdrop' onclick='if (event.target === this) closeExportTxtModal()'>
+    <div id='exportTxtModal' class='modal convertModal' role='dialog' aria-modal='true' aria-labelledby='exportTxtModalTitle'>
+        <div class='convertModalHeader'>
+            <div class='convertModalTitleWrap'>
+                <h3 id='exportTxtModalTitle' class='convertModalTitle'>Export Legacy AlbumEasy .txt</h3>
+                <span id='exportTxtStatusBadge' class='convertStatusPill ok'>Stays on .stampalbum</span>
+            </div>
+            <button type='button' class='btn-subtle convertModalCloseBtn' onclick='closeExportTxtModal()' aria-label='Close'>&times;</button>
+        </div>
+        <div class='exportTxtWarningBox'>
+            <strong>One-way legacy compatibility export:</strong>
+            <ul>
+                <li>Exports the <strong>current <code>.stampalbum</code> file</strong> to a legacy AlbumEasy <code>.txt</code> copy.</li>
+                <li><strong>Native <code>.stampalbum</code> values and styling will be omitted</strong> (per-stamp styles, image rotations, native text blocks, custom border styles, hex colors, and in-frame/side labels) — the exported <code>.txt</code> album <strong>will not look the same</strong>.</li>
+                <li><strong>This country will continue using <code>.stampalbum</code> going forward</strong> (it cannot be converted back to legacy <code>.txt</code> mode). Any existing <code>.txt</code> file is backed up automatically before writing.</li>
+            </ul>
+        </div>
+        <label for='exportTxtAckCheckbox' class='exportTxtAckLabel'>
+            <input id='exportTxtAckCheckbox' type='checkbox' onchange='onExportTxtAckChange()' />
+            <span>I understand that native <code>.stampalbum</code> values will be omitted, the exported <code>.txt</code> will not look the same, and this country will continue using <code>.stampalbum</code>.</span>
+        </label>
+        <div id='exportTxtResultWrap' class='initiallyHidden'>
+            <div id='exportTxtSummaryMsg' class='convertModalSummaryMsg'></div>
+            <div id='exportTxtFiles' class='convertModalFiles'></div>
+            <div id='exportTxtStats' class='convertModalStats'></div>
+            <div class='convertModalSection'>
+                <div class='convertModalSectionHead'>
+                    <h4>Omitted Native Features &amp; Changes</h4>
+                    <span id='exportTxtChangesCount' class='convertSectionCount'>0</span>
+                </div>
+                <div id='exportTxtChanges' class='convertModalList'></div>
+            </div>
+        </div>
+        <div class='convertModalFooter'>
+            <div class='convertModalFooterLeft'>
+                <button type='button' id='exportTxtCopyBtn' class='btn-refresh initiallyHidden' onclick='copyExportTxtSummaryReport()'>Copy Report</button>
+                <button type='button' class='btn-refresh' onclick='closeExportTxtModal(); togglePdfActionLogPanel(true);'>Show Action Log</button>
+            </div>
+            <div class='convertModalFooterRight'>
+                <button type='button' id='exportTxtConfirmBtn' class='btn-create-theme' disabled onclick='runExportStampalbumToTxt()'>Export .txt</button>
+                <button type='button' class='btn-subtle' onclick='closeExportTxtModal()'>Close</button>
+            </div>
+        </div>
+    </div>
+</div>"#.to_string()
+}
+
 pub(super) fn render_stamp_style_modal_html() -> String {
     r#"<div id='stampStyleBackdrop' class='modal-backdrop' onclick='if (event.target === this) closeStampStyleModal()'>
     <div id='stampStyleDialog' class='modal stampStyleDialog' role='dialog' aria-modal='true' aria-labelledby='stampStyleTitle'>

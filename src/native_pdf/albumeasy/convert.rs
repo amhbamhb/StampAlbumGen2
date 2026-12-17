@@ -682,7 +682,11 @@ pub fn convert_txt_to_stampalbum(
             note: "Added required STAMPALBUM 1 version header".to_string(),
         });
         lines.push(version_line);
-        lines.push(format!("# Converted from {src_name} for native_pdf"));
+        if src_name.ends_with(".tmp") {
+            lines.push("# Format: .stampalbum (Native PDF)".to_string());
+        } else {
+            lines.push(format!("# Converted from {src_name} for native_pdf"));
+        }
         if !emitted_auto_metadata {
             lines.extend(crate::album_utils::globals::build_album_metadata_header(
                 album_title,

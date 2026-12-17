@@ -340,12 +340,22 @@ pub(super) fn generated_artifacts_from_path(
     generate_pdf_override: Option<bool>,
 ) -> GeneratedAlbumArtifacts {
     let cfg = crate::config::load_effective_config("config.toml");
-    let pdf_renderer = cfg.effective_pdf_renderer();
+    let is_direct_stampalbum = output_txt_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("stampalbum"));
+    let pdf_renderer = if is_direct_stampalbum {
+        crate::config::PdfRenderer::NativePdf
+    } else {
+        cfg.effective_pdf_renderer()
+    };
     let cli_path = cfg.effective_albumeasy_cli_path().map(str::to_owned);
     let generate_pdf = generate_pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
     let pdf_timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
     let stampalbum_path = output_txt_path.with_extension("stampalbum");
-    let (conversion_report, use_stampalbum) =
+    let (conversion_report, use_stampalbum) = if is_direct_stampalbum {
+        (None, true)
+    } else if pdf_renderer == crate::config::PdfRenderer::NativePdf {
         match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(
             &output_txt_path,
             &stampalbum_path,
@@ -369,14 +379,22 @@ pub(super) fn generated_artifacts_from_path(
                 }
                 (None, false)
             }
-        };
+        }
+    } else {
+        (None, false)
+    };
     if generate_pdf {
         crate::review_ui::log_runtime_event(&format!(
             "[PDF] Active renderer: {} (source: {})",
             pdf_renderer.as_str(),
             output_txt_path.display()
         ));
-        if let Some(ref rep) = conversion_report {
+        if is_direct_stampalbum {
+            crate::review_ui::log_runtime_event(&format!(
+                "[PDF] Using native .stampalbum directly: {}",
+                output_txt_path.display()
+            ));
+        } else if let Some(ref rep) = conversion_report {
             let upgraded = rep
                 .changes
                 .iter()

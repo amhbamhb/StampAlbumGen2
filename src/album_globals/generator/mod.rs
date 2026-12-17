@@ -10,7 +10,10 @@ mod sorting;
 mod stamp_text;
 
 pub use dedupe::is_real_image_path;
-pub(crate) use page_gen::generate_album_output_conn_prepared;
+pub(crate) use page_gen::{
+    AlbumOutputFormat, generate_album_output_conn_prepared,
+    generate_album_output_conn_prepared_with_format,
+};
 pub use preview::{
     StampDraftPreviewRequest, StampLivePreviewResponse, StampPreviewText,
     preview_stamp_draft_for_edit, preview_stamp_draft_with_config, preview_stamp_draft_with_policy,

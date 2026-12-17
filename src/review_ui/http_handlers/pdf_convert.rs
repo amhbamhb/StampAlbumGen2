@@ -4,6 +4,12 @@ use super::shared::respond_secure;
 use crate::review_ui::db_query::best_effort_prepare_images_for_pdf;
 use crate::review_ui::pdf_generation::review_pdf_error;
 
+fn is_backup_filename(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.contains(".created-"))
+}
+
 pub(super) fn find_latest_album_txt_for_conversion(
     album_dir: &Path,
     album_name: &str,
@@ -11,6 +17,7 @@ pub(super) fn find_latest_album_txt_for_conversion(
     let primary_names = [
         format!("{album_name}.txt").to_ascii_lowercase(),
         format!("{}.txt", album_name.replace(' ', "_")).to_ascii_lowercase(),
+        format!("{}.txt", album_name.replace(' ', "-")).to_ascii_lowercase(),
     ];
     if let Ok(entries) = std::fs::read_dir(album_dir) {
         let mut txt_files: Vec<(std::time::SystemTime, bool, PathBuf)> = entries
@@ -18,9 +25,11 @@ pub(super) fn find_latest_album_txt_for_conversion(
             .map(|e| e.path())
             .filter(|p| {
                 p.is_file()
+                    && !is_backup_filename(p)
                     && p.extension()
                         .and_then(|ext| ext.to_str())
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+                    && !crate::native_pdf::albumeasy::is_exported_legacy_txt_file(p)
             })
             .map(|p| {
                 let mtime = std::fs::metadata(&p)
@@ -47,17 +56,165 @@ pub(super) fn find_latest_album_txt_for_conversion(
     [
         album_dir.join(format!("{album_name}.txt")),
         album_dir.join(format!("{}.txt", album_name.replace(' ', "_"))),
+        album_dir.join(format!("{}.txt", album_name.replace(' ', "-"))),
+    ]
+    .into_iter()
+    .find(|p| p.is_file() && !crate::native_pdf::albumeasy::is_exported_legacy_txt_file(p))
+}
+
+pub(super) fn find_latest_album_stampalbum(album_dir: &Path, album_name: &str) -> Option<PathBuf> {
+    let primary_names = [
+        format!("{album_name}.stampalbum").to_ascii_lowercase(),
+        format!("{}.stampalbum", album_name.replace(' ', "_")).to_ascii_lowercase(),
+        format!("{}.stampalbum", album_name.replace(' ', "-")).to_ascii_lowercase(),
+    ];
+    if let Ok(entries) = std::fs::read_dir(album_dir) {
+        let mut files: Vec<(std::time::SystemTime, bool, PathBuf)> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && !is_backup_filename(p)
+                    && p.extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("stampalbum"))
+            })
+            .map(|p| {
+                let mtime = std::fs::metadata(&p)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                let is_primary = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| primary_names.contains(&n.to_ascii_lowercase()));
+                (mtime, is_primary, p)
+            })
+            .collect();
+        files.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        if let Some((_, _, newest)) = files.into_iter().next() {
+            return Some(newest);
+        }
+    }
+    [
+        album_dir.join(format!("{album_name}.stampalbum")),
+        album_dir.join(format!("{}.stampalbum", album_name.replace(' ', "_"))),
+        album_dir.join(format!("{}.stampalbum", album_name.replace(' ', "-"))),
     ]
     .into_iter()
     .find(|p| p.is_file())
 }
 
+fn count_native_todo_markers(path: &Path) -> usize {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return 0;
+    };
+    contents
+        .lines()
+        .filter(|line| {
+            line.trim_start()
+                .trim_start_matches('#')
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with("NATIVE-TODO:")
+        })
+        .count()
+}
+
+pub(in crate::review_ui) fn inspect_album_format_status(
+    album_dir: &Path,
+    album_name: &str,
+) -> AlbumFormatStatus {
+    let latest_stampalbum = find_latest_album_stampalbum(album_dir, album_name);
+    let latest_legacy_txt = find_latest_album_txt_for_conversion(album_dir, album_name);
+
+    let stampalbum_file = latest_stampalbum
+        .as_ref()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let legacy_txt_file = latest_legacy_txt
+        .as_ref()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+
+    if let Some(ref sa_path) = latest_stampalbum {
+        let native_todo_count = count_native_todo_markers(sa_path);
+        let sa_name = stampalbum_file.as_deref().unwrap_or("album.stampalbum");
+        let status_detail = if native_todo_count == 0 {
+            format!(
+                "Using {sa_name} going forward. You can export a legacy .txt copy anytime, while continuing with .stampalbum."
+            )
+        } else {
+            format!(
+                "Using {sa_name} going forward ({native_todo_count} # NATIVE-TODO note(s) commented). You can export a legacy .txt copy anytime."
+            )
+        };
+        AlbumFormatStatus {
+            using_stampalbum: true,
+            can_convert_to_stampalbum: false,
+            can_export_txt: true,
+            is_new_stampalbum_only: false,
+            stampalbum_file,
+            legacy_txt_file,
+            native_todo_count,
+            status_label: "Using .stampalbum".to_string(),
+            status_detail,
+        }
+    } else if let Some(ref txt_name) = legacy_txt_file {
+        AlbumFormatStatus {
+            using_stampalbum: false,
+            can_convert_to_stampalbum: true,
+            can_export_txt: false,
+            is_new_stampalbum_only: false,
+            stampalbum_file: None,
+            legacy_txt_file: Some(txt_name.clone()),
+            native_todo_count: 0,
+            status_label: "Legacy .txt".to_string(),
+            status_detail: format!(
+                "Legacy AlbumEasy source ({txt_name}) detected. Click Convert to .stampalbum to upgrade this country to .stampalbum going forward."
+            ),
+        }
+    } else {
+        AlbumFormatStatus {
+            using_stampalbum: true,
+            can_convert_to_stampalbum: false,
+            can_export_txt: false,
+            is_new_stampalbum_only: true,
+            stampalbum_file: None,
+            legacy_txt_file: None,
+            native_todo_count: 0,
+            status_label: "Using .stampalbum".to_string(),
+            status_detail: "New country/theme starts in .stampalbum-only format. Click Generate PDF Now to create the .stampalbum file; you can export a legacy .txt copy anytime after generation."
+                .to_string(),
+        }
+    }
+}
+
 pub(super) fn handle_pdf_convert_request(
     mut request: tiny_http::Request,
-    input: &ReviewHandlersStateRequests,
+    input: &mut ReviewHandlersStateRequests,
 ) -> Option<tiny_http::Request> {
     let method = request.method().clone();
     let req_url = request.url().to_string();
+
+    if method == Method::Get
+        && (req_url == "/api/album-format-status"
+            || req_url.starts_with("/api/album-format-status?"))
+    {
+        let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+        let status = inspect_album_format_status(&album_dir, &input.album_name);
+        let resp_json = serde_json::to_string(&status).unwrap_or_else(|_| {
+            "{\"using_stampalbum\":true,\"can_convert_to_stampalbum\":false,\"can_export_txt\":false,\"is_new_stampalbum_only\":true,\"stampalbum_file\":null,\"legacy_txt_file\":null,\"native_todo_count\":0,\"status_label\":\"Using .stampalbum\",\"status_detail\":\"\"}"
+                .to_string()
+        });
+        let mut resp = Response::from_string(resp_json);
+        if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+            resp = resp.with_header(h);
+        }
+        let _ = respond_secure(request, resp);
+        return None;
+    }
 
     if method == Method::Post && req_url == "/generate-pdf-now" {
         let mut body = String::new();
@@ -78,6 +235,7 @@ pub(super) fn handle_pdf_convert_request(
                 generated_output_path: None,
                 generated_pdf_path: None,
                 action_log: Vec::new(),
+                album_format_status: None,
             })
             .unwrap_or_else(|_| {
                 "{\"ok\":false,\"message\":\"PDF generation already in progress\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -153,32 +311,36 @@ pub(super) fn handle_pdf_convert_request(
             local_real_files, real_image_rows
         ));
         log_runtime_event("[PDF] Generating album layout (.txt / .stampalbum)...");
+        let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+        let stampalbum_only =
+            inspect_album_format_status(&album_dir, &input.album_name).using_stampalbum;
         let mut generated_output_path = None;
         let mut generated_pdf_path = None;
         let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
             tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(
                     crate::config::with_sort_order_override_async(req.sort_mode.clone(), || {
                         crate::config::with_album_config_override_async(&album_dir, || async {
                             if let Some(stamps) = prepared {
-                                crate::album_globals::generate_album_output_conn_with_prepared_pdf(
+                                crate::album_globals::generate_album_output_conn_with_prepared_pdf_and_format(
                                     &input.conn,
                                     &input.album_name,
                                     req_start_year,
                                     req_end_year,
                                     Some(true),
                                     stamps,
+                                    stampalbum_only,
                                 )
                                 .await
                             } else {
-                                crate::album_globals::generate_album_output_conn_with_pdf_override(
+                                crate::album_globals::generate_album_output_conn_with_pdf_override_and_format(
                                     &input.conn,
                                     &input.album_name,
                                     None::<fn(usize)>,
                                     req_start_year,
                                     req_end_year,
                                     Some(true),
+                                    stampalbum_only,
                                 )
                                 .await
                             }
@@ -218,12 +380,14 @@ pub(super) fn handle_pdf_convert_request(
             Err(_) => "Album/PDF generation failed unexpectedly (panic).".to_string(),
         };
 
+        let format_status = inspect_album_format_status(&album_dir, &input.album_name);
         let resp_json = serde_json::to_string(&BootstrapGeneratePdfResponse {
             ok: generated_output_path.is_some(),
             message,
             generated_output_path,
             generated_pdf_path,
             action_log: get_runtime_log_since(log_start),
+            album_format_status: Some(format_status),
         })
         .unwrap_or_else(|_| {
             "{\"ok\":false,\"message\":\"serialization failed\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -241,6 +405,47 @@ pub(super) fn handle_pdf_convert_request(
     if method == Method::Post && req_url == "/convert-to-stampalbum" {
         let log_start = runtime_log_seq();
         let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+        let current_status = inspect_album_format_status(&album_dir, &input.album_name);
+        if current_status.using_stampalbum {
+            let msg = if current_status.is_new_stampalbum_only {
+                "This country/theme already starts in .stampalbum-only format. Click Generate PDF Now to create its .stampalbum file.".to_string()
+            } else {
+                format!(
+                    "This country is already using {} going forward. Use Export .txt if you need a legacy AlbumEasy compatibility copy.",
+                    current_status
+                        .stampalbum_file
+                        .as_deref()
+                        .unwrap_or(".stampalbum")
+                )
+            };
+            log_runtime_event(&format!("[Convert] {msg}"));
+            let response = ReviewConvertStampalbumResponse {
+                ok: false,
+                message: msg,
+                source_path: None,
+                output_path: current_status
+                    .stampalbum_file
+                    .as_ref()
+                    .map(|f| album_dir.join(f).display().to_string()),
+                total_lines: 0,
+                supported_commands: 0,
+                unsupported_commands: Vec::new(),
+                validated_pages: None,
+                changes: Vec::new(),
+                issues: Vec::new(),
+                action_log: get_runtime_log_since(log_start),
+                album_format_status: Some(current_status),
+            };
+            let resp_json = serde_json::to_string(&response).unwrap_or_else(|_| {
+                "{\"ok\":false,\"message\":\"already using .stampalbum\"}".to_string()
+            });
+            let mut resp = Response::from_string(resp_json).with_status_code(StatusCode(409));
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = respond_secure(request, resp);
+            return None;
+        }
         log_runtime_event(&format!(
             "[Convert] Looking for album .txt file in '{}'",
             album_dir.display()
@@ -250,6 +455,7 @@ pub(super) fn handle_pdf_convert_request(
         let response = match source_path {
             Some(src) => {
                 let output_path = src.with_extension("stampalbum");
+                let existed_before = output_path.exists();
                 match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&src, &output_path) {
                     Ok(report) => {
                         let mut issues = report.issues;
@@ -310,20 +516,39 @@ pub(super) fn handle_pdf_convert_request(
                             .iter()
                             .filter(|i| i.severity.eq_ignore_ascii_case("error"))
                             .count();
-                        let msg = if error_count > 0 {
+                        let converted_cleanly = error_count == 0;
+                        if converted_cleanly {
+                            // Pin this country to native_pdf / .stampalbum going forward.
+                            if let Err(pin_err) = pin_album_pdf_renderer_native(
+                                &album_dir,
+                                &input.album_name,
+                                "config.toml",
+                                "StampAlbumGenerator2HelpManual.pdf",
+                                "config_template.toml",
+                            ) {
+                                log_runtime_event(&format!(
+                                    "[Convert] Note: could not update local config.toml renderer preference: {pin_err}"
+                                ));
+                            }
+                            input.pdf_renderer = "native_pdf".to_string();
+                        } else if !existed_before {
+                            // Do not leave a broken newly-created .stampalbum activating .stampalbum mode.
+                            let _ = std::fs::remove_file(&output_path);
+                        }
+                        let msg = if !converted_cleanly {
                             format!(
-                                "Converted {src_name} -> {out_name} ({} commands; {} validation issue(s) found — see suggestions). Original .txt preserved.",
-                                report.supported_commands, error_count
+                                "Conversion check for {src_name} found {} validation issue(s) — see suggestions. Original .txt preserved.",
+                                error_count
                             )
                         } else if let Some(pages) = validated_pages {
                             if report.unsupported_commands.is_empty() {
                                 format!(
-                                    "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; 0 issues). Original .txt preserved.",
+                                    "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; 0 issues). Now using .stampalbum going forward; original .txt preserved.",
                                     report.supported_commands, pages
                                 )
                             } else {
                                 format!(
-                                    "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; {} unsupported commented with # NATIVE-TODO). Original .txt preserved.",
+                                    "Converted {src_name} -> {out_name} ({} commands ready; {} page(s) validated; {} unsupported commented with # NATIVE-TODO). Now using .stampalbum going forward; original .txt preserved.",
                                     report.supported_commands,
                                     pages,
                                     report.unsupported_commands.len()
@@ -331,17 +556,23 @@ pub(super) fn handle_pdf_convert_request(
                             }
                         } else {
                             format!(
-                                "Converted {src_name} -> {out_name} ({} commands ready; {} unsupported). Original .txt preserved.",
+                                "Converted {src_name} -> {out_name} ({} commands ready; {} unsupported). Now using .stampalbum going forward; original .txt preserved.",
                                 report.supported_commands,
                                 report.unsupported_commands.len()
                             )
                         };
                         log_runtime_event(&format!("Review UI: {}", msg));
+                        let updated_status =
+                            inspect_album_format_status(&album_dir, &input.album_name);
                         ReviewConvertStampalbumResponse {
-                            ok: true,
+                            ok: converted_cleanly,
                             message: msg,
                             source_path: Some(src.display().to_string()),
-                            output_path: Some(output_path.display().to_string()),
+                            output_path: if converted_cleanly {
+                                Some(output_path.display().to_string())
+                            } else {
+                                None
+                            },
                             total_lines: report.total_lines,
                             supported_commands: report.supported_commands,
                             unsupported_commands: report.unsupported_commands,
@@ -349,6 +580,7 @@ pub(super) fn handle_pdf_convert_request(
                             changes: report.changes,
                             issues,
                             action_log: get_runtime_log_since(log_start),
+                            album_format_status: Some(updated_status),
                         }
                     }
                     Err(err) => {
@@ -357,6 +589,8 @@ pub(super) fn handle_pdf_convert_request(
                             src.display(),
                             err
                         ));
+                        let updated_status =
+                            inspect_album_format_status(&album_dir, &input.album_name);
                         ReviewConvertStampalbumResponse {
                             ok: false,
                             message: format!("Conversion to .stampalbum failed: {err}"),
@@ -371,6 +605,7 @@ pub(super) fn handle_pdf_convert_request(
                                 crate::native_pdf::albumeasy::suggest_for_validation_error(&err),
                             ],
                             action_log: get_runtime_log_since(log_start),
+                            album_format_status: Some(updated_status),
                         }
                     }
                 }
@@ -380,6 +615,7 @@ pub(super) fn handle_pdf_convert_request(
                     "[Convert] No .txt file found in '{}'",
                     album_dir.display()
                 ));
+                let updated_status = inspect_album_format_status(&album_dir, &input.album_name);
                 ReviewConvertStampalbumResponse {
                     ok: false,
                     message: format!(
@@ -405,6 +641,7 @@ pub(super) fn handle_pdf_convert_request(
                             .to_string(),
                     }],
                     action_log: get_runtime_log_since(log_start),
+                    album_format_status: Some(updated_status),
                 }
             }
         };
@@ -414,6 +651,187 @@ pub(super) fn handle_pdf_convert_request(
                 .to_string()
         });
         let mut resp = Response::from_string(resp_json);
+        if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+            resp = resp.with_header(h);
+        }
+        let _ = respond_secure(request, resp);
+        return None;
+    }
+
+    if method == Method::Post && req_url == "/export-stampalbum-to-txt" {
+        let log_start = runtime_log_seq();
+        let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+        let mut body = String::new();
+        if request.as_reader().read_to_string(&mut body).is_err() {
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
+            return None;
+        }
+        let parsed: Result<ReviewExportTxtRequest, _> = if body.trim().is_empty() {
+            Ok(ReviewExportTxtRequest {
+                acknowledged: false,
+            })
+        } else {
+            serde_json::from_str(&body)
+        };
+        let acknowledged = match parsed {
+            Ok(req) => req.acknowledged,
+            Err(err) => {
+                let status = inspect_album_format_status(&album_dir, &input.album_name);
+                let resp_json = serde_json::to_string(&ReviewExportTxtResponse {
+                    ok: false,
+                    message: format!("Invalid export request: {err}"),
+                    source_path: None,
+                    output_path: None,
+                    backup_path: None,
+                    total_lines: 0,
+                    preserved_commands: 0,
+                    mapped_commands: 0,
+                    omitted_native_commands: 0,
+                    omitted_command_names: Vec::new(),
+                    changes: Vec::new(),
+                    action_log: get_runtime_log_since(log_start),
+                    album_format_status: Some(status),
+                })
+                .unwrap_or_else(|_| "{\"ok\":false,\"message\":\"invalid request\"}".to_string());
+                let mut resp = Response::from_string(resp_json).with_status_code(StatusCode(400));
+                if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                    resp = resp.with_header(h);
+                }
+                let _ = respond_secure(request, resp);
+                return None;
+            }
+        };
+
+        if !acknowledged {
+            let status = inspect_album_format_status(&album_dir, &input.album_name);
+            let resp_json = serde_json::to_string(&ReviewExportTxtResponse {
+                ok: false,
+                message: "Please check the confirmation box acknowledging that native .stampalbum values will be omitted and the exported .txt will not look the same.".to_string(),
+                source_path: None,
+                output_path: None,
+                backup_path: None,
+                total_lines: 0,
+                preserved_commands: 0,
+                mapped_commands: 0,
+                omitted_native_commands: 0,
+                omitted_command_names: Vec::new(),
+                changes: Vec::new(),
+                action_log: get_runtime_log_since(log_start),
+                album_format_status: Some(status),
+            })
+            .unwrap_or_else(|_| "{\"ok\":false,\"message\":\"confirmation required\"}".to_string());
+            let mut resp = Response::from_string(resp_json).with_status_code(StatusCode(400));
+            if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+                resp = resp.with_header(h);
+            }
+            let _ = respond_secure(request, resp);
+            return None;
+        }
+
+        log_runtime_event(&format!(
+            "[Export TXT] Looking for active .stampalbum file in '{}'",
+            album_dir.display()
+        ));
+        let source_path = find_latest_album_stampalbum(&album_dir, &input.album_name);
+        let (status_code, response) = match source_path {
+            Some(src) => {
+                let output_path = src.with_extension("txt");
+                match crate::native_pdf::albumeasy::export_stampalbum_to_txt(&src, &output_path) {
+                    Ok(report) => {
+                        let src_name = src
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| src.display().to_string());
+                        let out_name = output_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| output_path.display().to_string());
+                        let msg = format!(
+                            "Exported legacy AlbumEasy copy {src_name} -> {out_name} ({} commands preserved, {} mapped, {} native-only omitted). This country continues using .stampalbum.",
+                            report.preserved_commands,
+                            report.mapped_commands,
+                            report.omitted_native_commands
+                        );
+                        log_runtime_event(&format!("[Export TXT] {msg}"));
+                        let status = inspect_album_format_status(&album_dir, &input.album_name);
+                        (
+                            StatusCode(200),
+                            ReviewExportTxtResponse {
+                                ok: true,
+                                message: msg,
+                                source_path: Some(report.source_path),
+                                output_path: Some(report.output_path),
+                                backup_path: report.backup_path,
+                                total_lines: report.total_lines,
+                                preserved_commands: report.preserved_commands,
+                                mapped_commands: report.mapped_commands,
+                                omitted_native_commands: report.omitted_native_commands,
+                                omitted_command_names: report.omitted_command_names,
+                                changes: report.changes,
+                                action_log: get_runtime_log_since(log_start),
+                                album_format_status: Some(status),
+                            },
+                        )
+                    }
+                    Err(err) => {
+                        log_runtime_event(&format!(
+                            "[Export TXT] Failed to export '{}': {}",
+                            src.display(),
+                            err
+                        ));
+                        let status = inspect_album_format_status(&album_dir, &input.album_name);
+                        (
+                            StatusCode(500),
+                            ReviewExportTxtResponse {
+                                ok: false,
+                                message: format!("Export to legacy .txt failed: {err}"),
+                                source_path: Some(src.display().to_string()),
+                                output_path: Some(output_path.display().to_string()),
+                                backup_path: None,
+                                total_lines: 0,
+                                preserved_commands: 0,
+                                mapped_commands: 0,
+                                omitted_native_commands: 0,
+                                omitted_command_names: Vec::new(),
+                                changes: Vec::new(),
+                                action_log: get_runtime_log_since(log_start),
+                                album_format_status: Some(status),
+                            },
+                        )
+                    }
+                }
+            }
+            None => {
+                let msg = format!(
+                    "No .stampalbum file found in '{}'. Click Generate PDF Now first to create a .stampalbum file before exporting a legacy .txt copy.",
+                    album_dir.display()
+                );
+                log_runtime_event(&format!("[Export TXT] {msg}"));
+                let status = inspect_album_format_status(&album_dir, &input.album_name);
+                (
+                    StatusCode(404),
+                    ReviewExportTxtResponse {
+                        ok: false,
+                        message: msg,
+                        source_path: None,
+                        output_path: None,
+                        backup_path: None,
+                        total_lines: 0,
+                        preserved_commands: 0,
+                        mapped_commands: 0,
+                        omitted_native_commands: 0,
+                        omitted_command_names: Vec::new(),
+                        changes: Vec::new(),
+                        action_log: get_runtime_log_since(log_start),
+                        album_format_status: Some(status),
+                    },
+                )
+            }
+        };
+
+        let resp_json = serde_json::to_string(&response)
+            .unwrap_or_else(|_| "{\"ok\":false,\"message\":\"serialization failed\"}".to_string());
+        let mut resp = Response::from_string(resp_json).with_status_code(status_code);
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }

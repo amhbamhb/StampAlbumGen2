@@ -169,6 +169,19 @@ pub(super) struct CatalogCodePair {
     pub(super) code: String,
 }
 
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub(super) struct AlbumFormatStatus {
+    pub(super) using_stampalbum: bool,
+    pub(super) can_convert_to_stampalbum: bool,
+    pub(super) can_export_txt: bool,
+    pub(super) is_new_stampalbum_only: bool,
+    pub(super) stampalbum_file: Option<String>,
+    pub(super) legacy_txt_file: Option<String>,
+    pub(super) native_todo_count: usize,
+    pub(super) status_label: String,
+    pub(super) status_detail: String,
+}
+
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct MatcherPayload {
     pub(super) left: Vec<LeftStamp>,
@@ -203,6 +216,8 @@ pub(super) struct MatcherPayload {
     pub(super) catalog_family_registry: Vec<crate::catalog::CatalogFamilyOption>,
     #[serde(default)]
     pub(super) inferred_initial_catalog_code: String,
+    #[serde(default)]
+    pub(super) album_format_status: AlbumFormatStatus,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -298,6 +313,8 @@ pub(super) struct BootstrapGeneratePdfResponse {
     pub(super) generated_output_path: Option<String>,
     pub(super) generated_pdf_path: Option<String>,
     pub(super) action_log: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) album_format_status: Option<AlbumFormatStatus>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -353,6 +370,32 @@ pub(super) struct ReviewConvertStampalbumResponse {
     pub(super) changes: Vec<crate::native_pdf::albumeasy::ConversionChange>,
     pub(super) issues: Vec<crate::native_pdf::albumeasy::ConversionIssue>,
     pub(super) action_log: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) album_format_status: Option<AlbumFormatStatus>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ReviewExportTxtRequest {
+    #[serde(default)]
+    pub(super) acknowledged: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ReviewExportTxtResponse {
+    pub(super) ok: bool,
+    pub(super) message: String,
+    pub(super) source_path: Option<String>,
+    pub(super) output_path: Option<String>,
+    pub(super) backup_path: Option<String>,
+    pub(super) total_lines: usize,
+    pub(super) preserved_commands: usize,
+    pub(super) mapped_commands: usize,
+    pub(super) omitted_native_commands: usize,
+    pub(super) omitted_command_names: Vec<String>,
+    pub(super) changes: Vec<crate::native_pdf::albumeasy::ConversionChange>,
+    pub(super) action_log: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) album_format_status: Option<AlbumFormatStatus>,
 }
 
 #[derive(Debug, Serialize)]

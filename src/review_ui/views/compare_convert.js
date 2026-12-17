@@ -1,6 +1,56 @@
 // PDF Action Log & Convert-to-.stampalbum modal controller (extracted from compare.js).
 
 const pdfActionLogEntries = [];
+let currentAlbumFormatStatus = (typeof payload !== 'undefined' && payload && payload.album_format_status)
+    ? payload.album_format_status
+    : null;
+window.__lastExportTxtReport = null;
+
+function applyAlbumFormatStatus(status) {
+    if (!status || typeof status !== 'object') return;
+    currentAlbumFormatStatus = status;
+    const badge = document.getElementById('reviewStampalbumStatusBadge');
+    const convertBtn = document.getElementById('reviewConvertStampalbumBtn');
+    const exportBtn = document.getElementById('reviewExportTxtBtn');
+    const usingStampalbum = status.using_stampalbum === true;
+    const canConvert = status.can_convert_to_stampalbum === true;
+    const canExport = status.can_export_txt === true;
+    const detail = String(status.status_detail || '');
+
+    if (badge) {
+        badge.textContent = String(status.status_label || (usingStampalbum ? 'Using .stampalbum' : 'Legacy .txt'));
+        badge.classList.toggle('using-stampalbum', usingStampalbum);
+        badge.classList.toggle('legacy-txt', !usingStampalbum);
+        badge.title = detail;
+    }
+    if (convertBtn) {
+        convertBtn.disabled = !canConvert;
+        convertBtn.title = canConvert
+            ? 'Convert this album\'s legacy .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'
+            : (detail || 'This country is already using .stampalbum going forward.');
+    }
+    if (exportBtn) {
+        exportBtn.disabled = !canExport;
+        exportBtn.title = canExport
+            ? 'Export a legacy AlbumEasy .txt copy from the current .stampalbum (native .stampalbum values will be omitted; this country continues using .stampalbum).'
+            : 'Click Generate PDF Now first to create the .stampalbum file before exporting a legacy .txt copy.';
+    }
+    if (usingStampalbum && typeof pdfGenerationDefaults === 'object' && pdfGenerationDefaults) {
+        pdfGenerationDefaults.pdfRenderer = 'native_pdf';
+        updatePdfActionLogUi();
+    }
+}
+
+async function refreshAlbumFormatStatus() {
+    try {
+        const res = await fetch('/api/album-format-status?_ts=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const status = await res.json();
+        applyAlbumFormatStatus(status);
+    } catch (_) {
+        // Non-fatal: keep server-rendered initial status if offline.
+    }
+}
 
 function formatActionTimeNow() {
     const d = new Date();
@@ -164,6 +214,7 @@ async function generatePdfNowReview() {
         });
         const j = await res.json();
         appendPdfActionLogLines(j.action_log);
+        if (j.album_format_status) applyAlbumFormatStatus(j.album_format_status);
         if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
         if (!j.ok) {
             appendPdfActionLog('FAILED: ' + (j.message || 'PDF generation failed.'));
@@ -226,6 +277,7 @@ async function convertToStampalbumReview() {
         });
         const j = await res.json();
         appendPdfActionLogLines(j.action_log);
+        if (j.album_format_status) applyAlbumFormatStatus(j.album_format_status);
         if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
         if (!j.ok) togglePdfActionLogPanel(true);
         if (spinnerEl) spinnerEl.style.display = 'none';
@@ -268,7 +320,11 @@ async function convertToStampalbumReview() {
             }]
         });
     } finally {
-        if (btn) btn.disabled = false;
+        if (currentAlbumFormatStatus) {
+            applyAlbumFormatStatus(currentAlbumFormatStatus);
+        } else if (btn) {
+            btn.disabled = false;
+        }
     }
 }
 
@@ -493,11 +549,247 @@ function openConvertStampalbumModal(report) {
     backdrop.style.display = 'flex';
 }
 
+function openExportTxtModal() {
+    const backdrop = document.getElementById('exportTxtModalBackdrop');
+    if (!backdrop) return;
+    const cb = document.getElementById('exportTxtAckCheckbox');
+    const confirmBtn = document.getElementById('exportTxtConfirmBtn');
+    const resultWrap = document.getElementById('exportTxtResultWrap');
+    const copyBtn = document.getElementById('exportTxtCopyBtn');
+    const badge = document.getElementById('exportTxtStatusBadge');
+    if (cb) cb.checked = false;
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Export .txt';
+    }
+    if (resultWrap) resultWrap.classList.add('initiallyHidden');
+    if (copyBtn) copyBtn.classList.add('initiallyHidden');
+    if (badge) {
+        badge.classList.remove('ok', 'warn', 'err');
+        badge.classList.add('ok');
+        badge.textContent = 'Stays on .stampalbum';
+    }
+    backdrop.style.display = 'flex';
+}
+
+function closeExportTxtModal() {
+    const backdrop = document.getElementById('exportTxtModalBackdrop');
+    if (backdrop) backdrop.style.display = 'none';
+}
+
+function onExportTxtAckChange() {
+    const cb = document.getElementById('exportTxtAckCheckbox');
+    const confirmBtn = document.getElementById('exportTxtConfirmBtn');
+    if (confirmBtn) {
+        confirmBtn.disabled = !(cb && cb.checked);
+    }
+}
+
+function buildExportTxtSummaryPlainText(report) {
+    const r = report || {};
+    const lines = [];
+    lines.push('StampAlbumGen2 — Export Legacy AlbumEasy .txt Summary');
+    lines.push('Status: ' + (r.message || (r.ok ? 'Exported' : 'Failed')));
+    if (r.source_path) lines.push('Source (.stampalbum active): ' + r.source_path);
+    if (r.output_path) lines.push('Exported (.txt legacy copy): ' + r.output_path);
+    if (r.backup_path) lines.push('Previous .txt backed up to: ' + r.backup_path);
+    lines.push(
+        'Stats: ' +
+        (r.preserved_commands || 0) + ' preserved, ' +
+        (r.mapped_commands || 0) + ' mapped to AlbumEasy, ' +
+        (r.omitted_native_commands || 0) + ' native-only omitted'
+    );
+    const changes = Array.isArray(r.changes) ? r.changes : [];
+    if (changes.length > 0) {
+        lines.push('');
+        lines.push('Omitted Native Features & Changes:');
+        for (const ch of changes) {
+            lines.push('- Line ' + ch.line + ' [' + ch.kind + ']: ' + (ch.note || ''));
+            if (ch.before != null) lines.push('  Before: ' + ch.before);
+            if (ch.after != null) lines.push('  After:  ' + ch.after);
+        }
+    }
+    return lines.join('\n');
+}
+
+async function copyExportTxtSummaryReport() {
+    const text = buildExportTxtSummaryPlainText(window.__lastExportTxtReport);
+    const btn = document.getElementById('exportTxtCopyBtn');
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+        }
+        if (btn) {
+            const prev = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = prev || 'Copy Report'; }, 1500);
+        }
+    } catch (_) {
+        // Clipboard may be unavailable in restricted contexts
+    }
+}
+
+function renderExportTxtResult(report) {
+    window.__lastExportTxtReport = report || {};
+    const resultWrap = document.getElementById('exportTxtResultWrap');
+    const copyBtn = document.getElementById('exportTxtCopyBtn');
+    const badge = document.getElementById('exportTxtStatusBadge');
+    const msgEl = document.getElementById('exportTxtSummaryMsg');
+    const filesEl = document.getElementById('exportTxtFiles');
+    const statsEl = document.getElementById('exportTxtStats');
+    const countEl = document.getElementById('exportTxtChangesCount');
+    const changesEl = document.getElementById('exportTxtChanges');
+
+    if (resultWrap) resultWrap.classList.remove('initiallyHidden');
+    if (copyBtn) copyBtn.classList.remove('initiallyHidden');
+    if (badge) {
+        badge.classList.remove('ok', 'warn', 'err');
+        if (!report.ok) {
+            badge.classList.add('err');
+            badge.textContent = 'Export Failed';
+        } else if ((report.omitted_native_commands || 0) > 0) {
+            badge.classList.add('warn');
+            badge.textContent = 'Exported (Native Omitted)';
+        } else {
+            badge.classList.add('ok');
+            badge.textContent = 'Exported .txt';
+        }
+    }
+    if (msgEl) msgEl.textContent = report.message || '';
+    if (filesEl) {
+        if (report.source_path || report.output_path) {
+            filesEl.style.display = '';
+            const backupHtml = report.backup_path
+                ? '<div style="margin-top:3px;"><strong>Previous .txt Backup:</strong> <code>' + convertEscapeHtml(report.backup_path) + '</code></div>'
+                : '';
+            filesEl.innerHTML =
+                '<div><strong>Active Source (.stampalbum):</strong> <code>' + convertEscapeHtml(report.source_path || '—') + '</code></div>' +
+                '<div style="margin-top:3px;"><strong>Exported Legacy Copy (.txt):</strong> <code>' + convertEscapeHtml(report.output_path || '—') + '</code></div>' +
+                backupHtml;
+        } else {
+            filesEl.style.display = 'none';
+            filesEl.innerHTML = '';
+        }
+    }
+    if (statsEl) {
+        statsEl.innerHTML =
+            '<div class="convertStatCard"><div class="convertStatLabel">Commands Preserved</div><div class="convertStatValue">' + convertEscapeHtml(report.preserved_commands || 0) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Mapped to AlbumEasy</div><div class="convertStatValue">' + convertEscapeHtml(report.mapped_commands || 0) + '</div></div>' +
+            '<div class="convertStatCard"><div class="convertStatLabel">Native Features Omitted</div><div class="convertStatValue">' + convertEscapeHtml(report.omitted_native_commands || 0) + '</div></div>';
+    }
+    const changes = Array.isArray(report.changes) ? report.changes : [];
+    if (countEl) countEl.textContent = String(changes.length);
+    if (changesEl) {
+        if (changes.length === 0) {
+            changesEl.innerHTML = '<div class="convertChangeCard">No changes were required.</div>';
+        } else {
+            const maxShown = 80;
+            const visible = changes.slice(0, maxShown);
+            const cards = visible.map(ch => {
+                const label = ch.kind === 'omitted_native'
+                    ? 'Omitted Native Feature'
+                    : (ch.kind === 'mapped_to_albumeasy' ? 'Mapped to AlbumEasy' : ch.kind);
+                const beforeHtml = ch.before != null
+                    ? '<div class="convertChangeCode before">- ' + convertEscapeHtml(ch.before) + '</div>'
+                    : '';
+                const afterHtml = ch.after != null
+                    ? '<div class="convertChangeCode after">+ ' + convertEscapeHtml(ch.after) + '</div>'
+                    : '';
+                return '<div class="convertChangeCard">' +
+                    '<div class="convertChangeHead">Line ' + convertEscapeHtml(ch.line) + ' &bull; ' + convertEscapeHtml(label) + '</div>' +
+                    '<div>' + convertEscapeHtml(ch.note || '') + '</div>' +
+                    beforeHtml + afterHtml +
+                    '</div>';
+            });
+            if (changes.length > maxShown) {
+                cards.push(
+                    '<div class="convertChangeCard"><em>Showing first ' + maxShown + ' of ' + changes.length +
+                    ' changes. Click Copy Report for the complete list.</em></div>'
+                );
+            }
+            changesEl.innerHTML = cards.join('');
+        }
+    }
+}
+
+async function runExportStampalbumToTxt() {
+    const cb = document.getElementById('exportTxtAckCheckbox');
+    const confirmBtn = document.getElementById('exportTxtConfirmBtn');
+    const statusWrap = document.getElementById('pdfStatusWrap');
+    const spinnerEl = document.getElementById('pdfStatusSpinner');
+    const statusEl = document.getElementById('pdfStatus');
+    if (!cb || !cb.checked) {
+        onExportTxtAckChange();
+        return;
+    }
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Exporting...';
+    }
+    if (statusWrap) statusWrap.style.display = 'flex';
+    if (spinnerEl) spinnerEl.style.display = 'inline-block';
+    if (statusEl) {
+        statusEl.classList.remove('pdfStatusDone', 'pdfStatusFail');
+        statusEl.innerText = 'Exporting legacy AlbumEasy .txt copy from .stampalbum...';
+    }
+    try {
+        appendPdfActionLog('--- Starting Export .stampalbum to Legacy .txt ---');
+        const res = await fetch('/export-stampalbum-to-txt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ acknowledged: true })
+        });
+        const j = await res.json();
+        appendPdfActionLogLines(j.action_log);
+        if (j.album_format_status) applyAlbumFormatStatus(j.album_format_status);
+        if (typeof refreshRuntimeLogCompare === 'function') refreshRuntimeLogCompare();
+        if (!j.ok) togglePdfActionLogPanel(true);
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add(j.ok ? 'pdfStatusDone' : 'pdfStatusFail');
+            statusEl.innerText = j.message || (j.ok ? 'Exported legacy .txt copy.' : 'Export failed.');
+        }
+        if (typeof persistPdfUiState === 'function') {
+            persistPdfUiState(
+                j.message || (j.ok ? 'Exported legacy .txt copy.' : 'Export failed.'),
+                j.ok ? 'done' : 'fail'
+            );
+        }
+        renderExportTxtResult(j);
+    } catch (e) {
+        if (spinnerEl) spinnerEl.style.display = 'none';
+        if (statusEl) {
+            statusEl.classList.add('pdfStatusFail');
+            statusEl.innerText = 'Export to .txt failed: ' + e;
+        }
+        renderExportTxtResult({
+            ok: false,
+            message: 'Export to legacy .txt request failed: ' + e,
+            source_path: null,
+            output_path: null,
+            backup_path: null,
+            preserved_commands: 0,
+            mapped_commands: 0,
+            omitted_native_commands: 0,
+            changes: []
+        });
+    } finally {
+        if (confirmBtn) {
+            confirmBtn.textContent = 'Export .txt';
+            confirmBtn.disabled = !(cb && cb.checked);
+        }
+    }
+}
+
 document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape') {
         const backdrop = document.getElementById('convertStampalbumModalBackdrop');
         if (backdrop && backdrop.style.display === 'flex') {
             closeConvertStampalbumModal();
+        }
+        const exportBackdrop = document.getElementById('exportTxtModalBackdrop');
+        if (exportBackdrop && exportBackdrop.style.display === 'flex') {
+            closeExportTxtModal();
         }
     }
 });

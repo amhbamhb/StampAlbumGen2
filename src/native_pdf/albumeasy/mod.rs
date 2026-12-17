@@ -4,6 +4,7 @@ use super::{Result, renderer::write_imported_album_pdf};
 use std::{fs, path::Path};
 
 mod convert;
+mod export_txt;
 mod interpreter;
 mod parser;
 mod row_layout;
@@ -12,6 +13,9 @@ pub use convert::{
     ConversionChange, ConversionIssue, StampAlbumConversionReport, UnsupportedCommand,
     commented_test_source, convert_txt_to_stampalbum, suggest_for_unsupported_command,
     suggest_for_validation_error,
+};
+pub use export_txt::{
+    EXPORTED_TXT_MARKER, TxtExportReport, export_stampalbum_to_txt, is_exported_legacy_txt_file,
 };
 
 #[cfg(test)]
