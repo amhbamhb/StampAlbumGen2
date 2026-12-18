@@ -277,6 +277,66 @@ fn upgrade_command_to_native(
     Some((native_name, upgraded))
 }
 
+/// Returns a collector-friendly description of a `NATIVE_*` upgrade explaining
+/// both that the existing layout settings are preserved and what additional
+/// Native PDF features (such as custom `#RRGGBB` hex colors, vector frame styles,
+/// per-stamp overrides, or Markdown text blocks) the native command unlocks.
+fn describe_native_upgrade_note(cmd_name: &str, native_name: &str) -> String {
+    match native_name {
+        "NATIVE_PAGE_SIZE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact page size). Native PDF adds direct built-in vector PDF rendering (no external AlbumEasy needed) and custom paper size overrides in Edit Config."
+        ),
+        "NATIVE_PAGE_MARGINS" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact margins). Native PDF pairs margins with alternating duplex binding margins, margin text, and automatic page-fit balancing."
+        ),
+        "NATIVE_PAGE_MARGINSE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your alternating even/odd binding margins). Native PDF integrates duplex margins cleanly with headers, footers, and decorative borders."
+        ),
+        "NATIVE_PAGE_SPACING" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your row and stamp spacing). Native PDF coordinates spacing with auto-expanded showcase rows, rotated stamps, and multi-column text blocks."
+        ),
+        "NATIVE_PAGE_BORDER" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact border line weights). Native PDF also unlocks custom #RRGGBB hex border colors, corner trims, and built-in decorative frame presets in Edit Config."
+        ),
+        "NATIVE_PAGE_CROP_MARKS" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your crop marks). Native PDF renders crisp vector trim marks directly into the output PDF for print-shop cutting."
+        ),
+        "NATIVE_PAGE_DECORATIVE_BORDER" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your decorative border). Native PDF adds full #RRGGBB hex color tinting, scalable vector corner ornaments, and per-country border presets."
+        ),
+        "NATIVE_BORDER_COLOR" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing border color). Native PDF adds full #RRGGBB hex color support (e.g. #1e3a5f) in addition to named colors, plus independent outer/inner/decorative border coloring."
+        ),
+        "NATIVE_DECORATIVE_BORDER_COLOR" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing border color). Native PDF adds full #RRGGBB hex color support (e.g. #6b4c35) alongside named colors for custom decorative frames."
+        ),
+        "NATIVE_STAMP_BACKGROUND" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing stamp fill color). Native PDF adds full #RRGGBB hex fill colors (e.g. #f8f4e8 ivory) and per-stamp background overrides in the Stamp Style dialog."
+        ),
+        "NATIVE_STAMP_BORDER_STYLE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing frame style). Native PDF unlocks additional vector stamp frame styles (solid, dashed, dotted, double, rounded corners, or no frame) globally or per stamp."
+        ),
+        "NATIVE_STAMP_INNER_BORDER_STYLE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your inner frame style). Native PDF supports independent inner-border line styles and per-stamp styling without affecting neighboring stamps."
+        ),
+        "NATIVE_STAMP_SETTINGS_SAVE" | "NATIVE_STAMP_SETTINGS_RESTORE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your settings scope). In Native PDF, save/restore scopes also isolate per-stamp hex colors, border styles, image rotations, and in-frame/side labels."
+        ),
+        "NATIVE_STAMP_HEADING_PADDING" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your heading spacing). Native PDF pairs this with smart multi-line heading alignment, custom heading colors, and per-stamp overrides."
+        ),
+        "NATIVE_STAMP_FOOTER_TEXT_ALIGN" | "NATIVE_STAMP_FOOTER_TEXT_PAD" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your caption placement). Native PDF adds fine-grained caption alignment, padding, and per-stamp typography controls in the Stamp Style dialog."
+        ),
+        "NATIVE_PAGE_START" | "NATIVE_PAGE_START_VAR" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact page break). Native PDF adds automatic page banners, rich Markdown Text Blocks, multi-column layouts, and built-in vector pagination."
+        ),
+        _ => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact layout settings while enabling Native PDF styling features; no action needed)."
+        ),
+    }
+}
+
 /// Normalizes legacy 4-argument `ROW_START_ES` / `ROW_START_JS` lines produced by
 /// older versions of StampAlbumGen2 (e.g. `ROW_START_ES (HN 6 0.1 6.0)` where the
 /// 4th spacing value was silently ignored by AlbumEasy). Returns the rewritten line
@@ -797,7 +857,7 @@ pub fn convert_txt_to_stampalbum(
             kind: "header_added".to_string(),
             before: None,
             after: version_line.clone(),
-            note: "Added the required STAMPALBUM 1 header at the top so the built-in Native PDF engine recognizes this file. No action needed.".to_string(),
+            note: "Added the STAMPALBUM 1 native format header. Unlocks built-in Native PDF rendering with custom #RRGGBB hex colors, per-stamp styling & image rotation, in-frame/side labels, decorative borders, and rich Markdown text blocks — no action needed.".to_string(),
         });
         lines.push(version_line);
         if src_name.ends_with(".tmp") {
@@ -1218,9 +1278,7 @@ pub fn convert_txt_to_stampalbum(
                     kind: "upgraded_to_native".to_string(),
                     before: Some(raw.trim_end().to_string()),
                     after: final_upgraded.clone(),
-                    note: format!(
-                        "Updated legacy AlbumEasy command {cmd_name} to Native PDF command {native_name} (keeps the exact same layout settings; no action needed)."
-                    ),
+                    note: describe_native_upgrade_note(&cmd_name, native_name),
                 });
                 lines.push(final_upgraded);
             } else if let Some((normalized_line, extra_arg)) =

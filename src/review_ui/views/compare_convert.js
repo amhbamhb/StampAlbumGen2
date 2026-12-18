@@ -566,7 +566,7 @@ function describeConvertChange(ch) {
         return { label: 'Format Header Added', tagText: 'No Action Needed', tagClass: 'safe' };
     }
     if (kind === 'upgraded_to_native') {
-        return { label: 'Updated Command for Native PDF', tagText: 'Same Layout — No Action Needed', tagClass: 'safe' };
+        return { label: 'Upgraded to Native PDF Feature', tagText: 'Enhanced in Native PDF — No Action Needed', tagClass: 'safe' };
     }
     if (kind === 'normalized_legacy_args') {
         return { label: 'Auto-Fixed Legacy Syntax', tagText: 'Auto-Fixed — No Action Needed', tagClass: 'safe' };

@@ -126,6 +126,7 @@ fn convert_txt_to_stampalbum_autofixes_legacy_four_arg_row_start_es_and_explains
 ALBUM_PAGES_SIZE (216.0 279.4)
 ALBUM_PAGES_MARGINS (10.0 10.0 10.0 10.0)
 ALBUM_PAGES_SPACING (3.0 3.0)
+COLOR_ALBUM_BORDER (black)
 #ALBUM_PAGES_BORDER3 (0.1 0.0 0.0 3.0) #single line border
 PAGE_START
 ROW_START_ES (HN 6 0.1 6.0) # legacy 4th spacing arg
@@ -147,6 +148,14 @@ STAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")
             .any(|c| c.kind == "normalized_legacy_args"
                 && c.note.contains("Auto-fixed legacy ROW_START_ES")),
         "expected normalized_legacy_args change entry"
+    );
+    assert!(
+        report.changes.iter().any(|c| {
+            c.kind == "upgraded_to_native"
+                && c.after.contains("NATIVE_BORDER_COLOR")
+                && c.note.contains("#RRGGBB")
+        }),
+        "expected NATIVE_BORDER_COLOR upgrade note to highlight #RRGGBB hex color capability"
     );
     assert!(
         report.changes.iter().any(|c| {
@@ -173,5 +182,5 @@ STAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")
         stamp_conv_line,
         Some("STAMP_ADD"),
     );
-    assert_eq!(mapped, Some(7));
+    assert_eq!(mapped, Some(8));
 }
