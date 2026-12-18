@@ -335,7 +335,7 @@ pub(super) fn maybe_generate_album_pdf_with_settings(
     }
 }
 
-pub(super) fn generated_artifacts_from_path(
+pub(crate) fn generated_artifacts_from_path(
     output_txt_path: PathBuf,
     generate_pdf_override: Option<bool>,
 ) -> GeneratedAlbumArtifacts {

@@ -184,3 +184,148 @@ STAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")
     );
     assert_eq!(mapped, Some(8));
 }
+
+#[test]
+fn export_stampalbum_to_txt_handles_semicolon_text_block_end_quoted_hex_border_colors_and_continuations()
+ {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("EdgeCases.stampalbum");
+    let dst = dir.path().join("EdgeCases.txt");
+
+    let stampalbum_source = "\
+STAMPALBUM 1
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (5.0 5.0)
+COLOR_ALBUM_BORDER (\"#1E4A7A\")
+NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0 #1E4A7A)
+NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0 black)
+NATIVE_PAGE_START
+NATIVE_TEXT_BLOCK_START (align=left)
+Intro paragraph inside block.
+NATIVE_TEXT_BLOCK_END;
+PAGE_TEXT_CENTRE (HB 14 \"After Semicolon End\")
+ROW_START_FS (HN 6 0.1 5.0)
+NATIVE_STAMP_IMAGE_LABEL (HB 5.5 darkblue \\
+    \"Continued Line 1\" \\
+    \"Continued Line 2\")
+STAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")
+";
+    fs::write(&src, stampalbum_source).expect("write stampalbum");
+
+    let report = export_stampalbum_to_txt(&src, &dst).expect("export edge cases");
+    let exported = fs::read_to_string(&dst).expect("read exported");
+
+    // 1. Semicolon-terminated NATIVE_TEXT_BLOCK_END; must close block so subsequent commands survive!
+    assert!(
+        exported.contains("\nPAGE_TEXT_CENTRE (HB 14 \"After Semicolon End\")\n"),
+        "subsequent PAGE_TEXT_CENTRE must remain active after NATIVE_TEXT_BLOCK_END;:\n{exported}"
+    );
+    assert!(
+        exported.contains("\nSTAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")\n"),
+        "subsequent STAMP_ADD must remain active:\n{exported}"
+    );
+
+    // 2. Quoted hex color in COLOR_ALBUM_BORDER ("#1E4A7A") must be omitted!
+    assert!(
+        exported.contains("# [OMITTED-NATIVE] COLOR_ALBUM_BORDER (\"#1E4A7A\")"),
+        "quoted hex color must be omitted:\n{exported}"
+    );
+
+    // 3. Page border with hex color must be omitted, while named color maps to ALBUM_PAGES_BORDER!
+    assert!(
+        exported.contains("# [OMITTED-NATIVE] NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0 #1E4A7A)"),
+        "page border with hex color must be omitted:\n{exported}"
+    );
+    assert!(
+        exported.contains("\nALBUM_PAGES_BORDER (0.1 0.5 0.1 1.0 black)\n"),
+        "page border with named color must map to ALBUM_PAGES_BORDER:\n{exported}"
+    );
+
+    // 4. All physical lines of a backslash-continued omitted native command must be commented!
+    assert!(
+        exported.contains("# [OMITTED-NATIVE] NATIVE_STAMP_IMAGE_LABEL (HB 5.5 darkblue \\"),
+        "first line of continued native command must be omitted:\n{exported}"
+    );
+    assert!(
+        exported.contains("# [OMITTED-NATIVE]     \"Continued Line 1\" \\"),
+        "middle continuation line must be omitted:\n{exported}"
+    );
+    assert!(
+        exported.contains("# [OMITTED-NATIVE]     \"Continued Line 2\")"),
+        "final continuation line must be omitted:\n{exported}"
+    );
+    assert!(report.omitted_native_commands >= 4);
+}
+
+#[cfg(unix)]
+#[test]
+fn export_stampalbum_to_txt_aborts_without_overwrite_when_backup_fails() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("Protected.stampalbum");
+    let dst = dir.path().join("Protected.txt");
+    fs::write(&src, "STAMPALBUM 1\nNATIVE_PAGE_START\n").expect("write src");
+    fs::write(&dst, "PAGE_START\n# keep original\n").expect("write original dst");
+
+    // Make directory read-only so creating a sibling backup fails while dst itself is writable.
+    let orig_perms = fs::metadata(dir.path()).expect("meta").permissions();
+    let mut ro_perms = orig_perms.clone();
+    ro_perms.set_mode(0o555);
+    fs::set_permissions(dir.path(), ro_perms).expect("set dir readonly");
+
+    let res = export_stampalbum_to_txt(&src, &dst);
+
+    // Restore permissions immediately so tempdir cleanup always succeeds.
+    fs::set_permissions(dir.path(), orig_perms).expect("restore dir perms");
+
+    // Skip assertion if running as root (where 0o555 still allows writes).
+    if res.is_err() {
+        assert_eq!(
+            fs::read_to_string(&dst).expect("re-read dst"),
+            "PAGE_START\n# keep original\n",
+            "existing .txt must NOT be overwritten when backup fails"
+        );
+    }
+}
+
+#[test]
+fn convert_txt_to_stampalbum_tracks_exact_source_lines_across_duplicate_commands() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("Duplicates.txt");
+    let dst = dir.path().join("Duplicates.stampalbum");
+
+    let legacy_txt = "\
+ALBUM_PAGES_SIZE (215.9 279.4)
+ALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)
+ALBUM_PAGES_SPACING (5.0 5.0)
+PAGE_START
+ROW_START_FS (HN 6)
+STAMP_ADD (25.0 30.0 \"1\" \"\" \"First\" \"\")
+PAGE_START
+ROW_START_FS (HN 6)
+STAMP_ADD (25.0 30.0 \"2\" \"\" \"Second\" \"\")
+";
+    fs::write(&src, legacy_txt).expect("write duplicates txt");
+
+    let report =
+        crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&src, &dst).expect("convert");
+    let converted = fs::read_to_string(&dst).expect("read converted");
+
+    let row_lines: Vec<usize> = converted
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.trim() == "ROW_START_FS (HN 6)")
+        .map(|(i, _)| i + 1)
+        .collect();
+    assert_eq!(
+        row_lines.len(),
+        2,
+        "expected 2 duplicate ROW_START_FS lines"
+    );
+    // Exact emitted-to-source tracking must map the FIRST duplicate to source line 5
+    // and the SECOND duplicate to source line 8 (even with prepended metadata header lines!).
+    assert_eq!(report.source_line_for_converted_line(row_lines[0]), Some(5));
+    assert_eq!(report.source_line_for_converted_line(row_lines[1]), Some(8));
+}

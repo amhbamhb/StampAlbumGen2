@@ -127,7 +127,7 @@ async function copyPdfActionLog() {
     }
 }
 
-async function generatePdfNowReview() {
+async function generatePdfNowReview(opts) {
     const statusWrap = document.getElementById('pdfStatusWrap');
     const spinnerEl = document.getElementById('pdfStatusSpinner');
     const statusEl = document.getElementById('pdfStatus');
@@ -209,7 +209,8 @@ async function generatePdfNowReview() {
                 end_year: endYear,
                 sort_mode: sortMode,
                 open_pdf: !!alwaysOpenPdfEl?.checked,
-                filters: reviewPdfFilters.getSelection()
+                filters: reviewPdfFilters.getSelection(),
+                render_existing_stampalbum: !!(opts && opts.renderExistingStampalbum)
             })
         });
         const j = await res.json();
@@ -347,7 +348,7 @@ function closeConvertStampalbumModal() {
 function generatePdfFromConvertModal() {
     closeConvertStampalbumModal();
     if (typeof generatePdfNowReview === 'function') {
-        generatePdfNowReview();
+        generatePdfNowReview({ renderExistingStampalbum: true });
     }
 }
 

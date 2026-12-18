@@ -297,3 +297,47 @@ test("Convert modal shows inline Edit Line button on errors and plain-English [L
   assert.match(elements.get("convertSourceEditorMeta").textContent, /Nova-Scotia\.txt/);
   assert.match(elements.get("convertSourceEditorMeta").textContent, /Line 3/);
 });
+
+test("generatePdfFromConvertModal forwards render_existing_stampalbum=true to /generate-pdf-now", async () => {
+  let capturedBody = null;
+  const { ctx } = loadConvertContext(
+    {
+      using_stampalbum: true,
+      can_convert_to_stampalbum: false,
+      can_export_txt: true,
+      status_label: "Using .stampalbum",
+      status_detail: "Using Customland.stampalbum going forward.",
+    },
+    async (url, opts) => {
+      if (url === "/generate-pdf-now") {
+        capturedBody = JSON.parse(opts.body);
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            message: "Rendered PDF from active converted .stampalbum.",
+            generated_output_path: "/albums/Customland/Customland.stampalbum",
+            generated_pdf_path: "/albums/Customland/Customland.pdf",
+            action_log: [],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    },
+  );
+  ctx.reviewPdfFilters = {
+    refresh: async () => {},
+    assertReady: () => {},
+    setDisabled: () => {},
+    getSelection: () => ({ emissions: [], formats: [] }),
+  };
+  ctx.pdfGenerationDefaults = { pdfRenderer: "native_pdf" };
+  ctx.pdfSortMode = "year_series_date_catalog";
+  ctx.reviewLastGeneratedPdfPath = "";
+  ctx.persistPdfUiState = () => {};
+
+  ctx.generatePdfFromConvertModal();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(capturedBody, "expected /generate-pdf-now POST body");
+  assert.equal(capturedBody.render_existing_stampalbum, true);
+});

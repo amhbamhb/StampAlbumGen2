@@ -124,6 +124,89 @@ fn count_native_todo_markers(path: &Path) -> usize {
         .count()
 }
 
+fn is_valid_stampalbum_file(album_dir: &Path, sa_path: &Path) -> bool {
+    let native_cfg = crate::config::with_album_config_override(album_dir, || {
+        crate::config::load_effective_native_pdf_config("config.toml")
+    })
+    .ok();
+    crate::native_pdf::albumeasy::validate_file_with_config(sa_path, native_cfg.as_ref()).is_ok()
+}
+
+fn is_converted_legacy_stampalbum(sa_path: &Path) -> bool {
+    let Ok(content) = std::fs::read_to_string(sa_path) else {
+        return false;
+    };
+    content.lines().take(8).any(|line| {
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        trimmed.starts_with("# Converted from ") && trimmed.ends_with(" for native_pdf")
+    })
+}
+
+fn db_is_not_newer_than(db_path: &str, sa_path: &Path) -> bool {
+    let Ok(sa_mtime) = std::fs::metadata(sa_path).and_then(|m| m.modified()) else {
+        return false;
+    };
+    let db = Path::new(db_path);
+    let mut latest_db = std::fs::metadata(db).and_then(|m| m.modified()).ok();
+    let wal = PathBuf::from(format!("{db_path}-wal"));
+    if let Ok(wal_mtime) = std::fs::metadata(&wal).and_then(|m| m.modified()) {
+        latest_db = Some(match latest_db {
+            Some(prev) => prev.max(wal_mtime),
+            None => wal_mtime,
+        });
+    }
+    match latest_db {
+        Some(db_mtime) => db_mtime <= sa_mtime,
+        None => true,
+    }
+}
+
+fn filename_year_span(path: &Path) -> Option<(i32, i32)> {
+    let stem = path.file_stem()?.to_str()?;
+    let parts: Vec<&str> = stem.rsplitn(3, '-').collect();
+    if parts.len() < 3 {
+        return None;
+    }
+    let end = parts[0].parse::<i32>().ok()?;
+    let start = parts[1].parse::<i32>().ok()?;
+    if (1840..=2100).contains(&start) && (1840..=2100).contains(&end) && start <= end {
+        Some((start, end))
+    } else {
+        None
+    }
+}
+
+fn active_converted_stampalbum_for_direct_render(
+    album_dir: &Path,
+    db_path: &str,
+    album_name: &str,
+    req: &ReviewGeneratePdfRequest,
+) -> Option<PathBuf> {
+    let sa_path = find_latest_album_stampalbum(album_dir, album_name)?;
+    if !is_valid_stampalbum_file(album_dir, &sa_path) {
+        return None;
+    }
+    if req.render_existing_stampalbum {
+        return Some(sa_path);
+    }
+    if !is_converted_legacy_stampalbum(&sa_path) {
+        return None;
+    }
+    if !req.filters.is_all() {
+        return None;
+    }
+    if !db_is_not_newer_than(db_path, &sa_path) {
+        return None;
+    }
+    if let (Some(req_s), Some(req_e)) = (req.start_year, req.end_year)
+        && let Some((file_s, file_e)) = filename_year_span(&sa_path)
+        && (req_s != file_s || req_e != file_e)
+    {
+        return None;
+    }
+    Some(sa_path)
+}
+
 pub(in crate::review_ui) fn inspect_album_format_status(
     album_dir: &Path,
     album_name: &str,
@@ -141,6 +224,24 @@ pub(in crate::review_ui) fn inspect_album_format_status(
     if let Some(ref sa_path) = latest_stampalbum {
         let native_todo_count = count_native_todo_markers(sa_path);
         let sa_name = stampalbum_file.as_deref().unwrap_or("album.stampalbum");
+        if !is_valid_stampalbum_file(album_dir, sa_path)
+            && let Some(ref txt_name) = legacy_txt_file
+        {
+            let detail = format!(
+                "Existing {sa_name} failed Native PDF validation. Click Convert to .stampalbum to repair or re-convert it from {txt_name}."
+            );
+            return AlbumFormatStatus {
+                using_stampalbum: false,
+                can_convert_to_stampalbum: true,
+                can_export_txt: false,
+                is_new_stampalbum_only: false,
+                stampalbum_file,
+                legacy_txt_file: Some(txt_name.clone()),
+                native_todo_count,
+                status_label: "Legacy .txt (repair needed)".to_string(),
+                status_detail: detail,
+            };
+        }
         let status_detail = if native_todo_count == 0 {
             format!(
                 "Using {sa_name} going forward. You can export a legacy .txt copy anytime, while continuing with .stampalbum."
@@ -312,11 +413,26 @@ pub(super) fn handle_pdf_convert_request(
         ));
         log_runtime_event("[PDF] Generating album layout (.txt / .stampalbum)...");
         let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+        let direct_converted_source = active_converted_stampalbum_for_direct_render(
+            &album_dir,
+            &input.db_path,
+            &input.album_name,
+            &req,
+        );
         let stampalbum_only =
             inspect_album_format_status(&album_dir, &input.album_name).using_stampalbum;
         let mut generated_output_path = None;
         let mut generated_pdf_path = None;
         let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if let Some(ref sa_path) = direct_converted_source {
+                log_runtime_event(&format!(
+                    "[PDF] Rendering active converted .stampalbum directly: {}",
+                    sa_path.display()
+                ));
+                return crate::config::with_album_config_override(&album_dir, || {
+                    crate::album_globals::generated_artifacts_from_path(sa_path.clone(), Some(true))
+                });
+            }
             tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(
                     crate::config::with_sort_order_override_async(req.sort_mode.clone(), || {
@@ -350,7 +466,11 @@ pub(super) fn handle_pdf_convert_request(
             })
         })) {
             Ok(artifacts) => {
-                generated_output_path = Some(artifacts.output_txt_path.display().to_string());
+                let has_output = !artifacts.output_txt_path.as_os_str().is_empty()
+                    && artifacts.output_txt_path.exists();
+                if has_output {
+                    generated_output_path = Some(artifacts.output_txt_path.display().to_string());
+                }
                 if let Some(pdf_path) = artifacts.generated_pdf_path {
                     let opened_pdf = if req_open_pdf {
                         open_local_path(&pdf_path)
@@ -358,7 +478,17 @@ pub(super) fn handle_pdf_convert_request(
                         false
                     };
                     generated_pdf_path = Some(pdf_path.display().to_string());
-                    if real_image_rows > 0 && local_real_files == 0 {
+                    if direct_converted_source.is_some() {
+                        if req_open_pdf && opened_pdf {
+                            "Rendered PDF from active converted .stampalbum; opened PDF preview."
+                                .to_string()
+                        } else if req_open_pdf {
+                            "Rendered PDF from active converted .stampalbum, but opening PDF preview failed."
+                                .to_string()
+                        } else {
+                            "Rendered PDF from active converted .stampalbum.".to_string()
+                        }
+                    } else if real_image_rows > 0 && local_real_files == 0 {
                         "Album text and PDF generation completed. Warning: no local real stamp images were found, so placeholders may dominate output.".to_string()
                     } else if req_open_pdf && opened_pdf {
                         "Album text and PDF generation completed; opened PDF preview.".to_string()
@@ -367,6 +497,13 @@ pub(super) fn handle_pdf_convert_request(
                             .to_string()
                     } else {
                         "Album text and PDF generation completed.".to_string()
+                    }
+                } else if !has_output {
+                    match artifacts.pdf_failure_reason {
+                        Some(reason) => format!("Album generation failed: {reason}"),
+                        None => {
+                            "Album generation failed before producing an output file.".to_string()
+                        }
                     }
                 } else {
                     let base = "Album text generated, but no PDF was produced.";
@@ -487,17 +624,31 @@ pub(super) fn handle_pdf_convert_request(
                                             crate::native_pdf::albumeasy::suggest_for_validation_error(
                                                 &val_err,
                                             );
-                                        if let (Ok(src_txt), Ok(conv_sa)) = (
-                                            std::fs::read_to_string(&src),
-                                            std::fs::read_to_string(&output_path),
-                                        ) && let Some(orig_line) =
-                                            crate::native_pdf::albumeasy::resolve_source_line_for_converted_error(
-                                                &src_txt,
-                                                &conv_sa,
-                                                issue.line,
-                                                issue.command.as_deref(),
-                                            )
-                                        {
+                                        let exact_source_line = issue.line.and_then(|conv_line| {
+                                            conv_line.checked_sub(1).and_then(|idx| {
+                                                report
+                                                    .emitted_to_source_line
+                                                    .get(idx)
+                                                    .copied()
+                                                    .flatten()
+                                            })
+                                        });
+                                        let resolved_orig_line = exact_source_line.or_else(|| {
+                                            if let (Ok(src_txt), Ok(conv_sa)) = (
+                                                std::fs::read_to_string(&src),
+                                                std::fs::read_to_string(&output_path),
+                                            ) {
+                                                crate::native_pdf::albumeasy::resolve_source_line_for_converted_error(
+                                                    &src_txt,
+                                                    &conv_sa,
+                                                    issue.line,
+                                                    issue.command.as_deref(),
+                                                )
+                                            } else {
+                                                None
+                                            }
+                                        });
+                                        if let Some(orig_line) = resolved_orig_line {
                                             if let Some(conv_line) = issue.line
                                                 && orig_line != conv_line
                                             {
@@ -768,57 +919,73 @@ pub(super) fn handle_pdf_convert_request(
                 } else {
                     match find_latest_album_txt_for_conversion(&album_dir, &input.album_name) {
                         Some(src) => {
-                            let backup_path =
-                                match crate::file_utils::backup_existing_file_timestamped(&src) {
-                                    Ok(Some(b)) => Some(b.display().to_string()),
-                                    Ok(None) => None,
-                                    Err(err) => {
-                                        log_runtime_event(&format!(
-                                            "[Convert Edit] Warning: backup before save failed: {err}"
-                                        ));
-                                        None
-                                    }
-                                };
-                            let normalized = if req.content.ends_with('\n') {
-                                req.content
-                            } else {
-                                format!("{}\n", req.content)
-                            };
-                            let line_count = normalized.lines().count();
-                            match std::fs::write(&src, &normalized) {
-                                Ok(()) => {
-                                    let file_name = src
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_else(|| src.display().to_string());
-                                    let msg = match backup_path.as_deref() {
-                                        Some(bp) => format!(
-                                            "Saved {file_name} ({line_count} lines). Previous copy backed up to {bp}."
-                                        ),
-                                        None => format!("Saved {file_name} ({line_count} lines)."),
-                                    };
-                                    log_runtime_event(&format!("[Convert Edit] {msg}"));
+                            match crate::file_utils::backup_existing_file_timestamped(&src) {
+                                Err(err) => {
+                                    let msg = format!(
+                                        "Could not create automatic backup before saving ({err}); original source .txt was left untouched."
+                                    );
+                                    log_runtime_event(&format!("[Convert Edit] Error: {msg}"));
                                     (
-                                        StatusCode(200),
+                                        StatusCode(500),
                                         ReviewSaveConvertSourceResponse {
-                                            ok: true,
+                                            ok: false,
                                             message: msg,
                                             path: Some(src.display().to_string()),
-                                            backup_path,
-                                            line_count,
+                                            backup_path: None,
+                                            line_count: 0,
                                         },
                                     )
                                 }
-                                Err(err) => (
-                                    StatusCode(500),
-                                    ReviewSaveConvertSourceResponse {
-                                        ok: false,
-                                        message: format!("Failed to save source .txt: {err}"),
-                                        path: Some(src.display().to_string()),
-                                        backup_path,
-                                        line_count: 0,
-                                    },
-                                ),
+                                Ok(backup_opt) => {
+                                    let backup_path = backup_opt.map(|b| b.display().to_string());
+                                    let normalized = if req.content.ends_with('\n') {
+                                        req.content
+                                    } else {
+                                        format!("{}\n", req.content)
+                                    };
+                                    let line_count = normalized.lines().count();
+                                    match std::fs::write(&src, &normalized) {
+                                        Ok(()) => {
+                                            let file_name = src
+                                                .file_name()
+                                                .map(|n| n.to_string_lossy().into_owned())
+                                                .unwrap_or_else(|| src.display().to_string());
+                                            let msg = match backup_path.as_deref() {
+                                                Some(bp) => format!(
+                                                    "Saved {file_name} ({line_count} lines). Previous copy backed up to {bp}."
+                                                ),
+                                                None => {
+                                                    format!(
+                                                        "Saved {file_name} ({line_count} lines)."
+                                                    )
+                                                }
+                                            };
+                                            log_runtime_event(&format!("[Convert Edit] {msg}"));
+                                            (
+                                                StatusCode(200),
+                                                ReviewSaveConvertSourceResponse {
+                                                    ok: true,
+                                                    message: msg,
+                                                    path: Some(src.display().to_string()),
+                                                    backup_path,
+                                                    line_count,
+                                                },
+                                            )
+                                        }
+                                        Err(err) => (
+                                            StatusCode(500),
+                                            ReviewSaveConvertSourceResponse {
+                                                ok: false,
+                                                message: format!(
+                                                    "Failed to save source .txt: {err}"
+                                                ),
+                                                path: Some(src.display().to_string()),
+                                                backup_path,
+                                                line_count: 0,
+                                            },
+                                        ),
+                                    }
+                                }
                             }
                         }
                         None => (

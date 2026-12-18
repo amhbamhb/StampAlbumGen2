@@ -313,8 +313,16 @@ fn finalize_output_file(
     config: &Config,
     effective_usable: f64,
     output_format: AlbumOutputFormat,
-) {
-    let _ = output.flush();
+) -> Result<(), String> {
+    if let Err(e) = output.flush() {
+        let msg = format!(
+            "Failed to flush staged album output {}: {} (staging file retained)",
+            tmp_path.display(),
+            e
+        );
+        error!("{}", msg);
+        return Err(msg);
+    }
     if let Err(e) = super::postprocess::center_tmp_pages(tmp_path, config, effective_usable) {
         warn!("Page-centering post-process failed: {}", e);
     }
@@ -329,10 +337,15 @@ fn finalize_output_file(
                             backup_path.display()
                         ),
                         Ok(None) => {}
-                        Err(e) => error!(
-                            "Failed to create backup before overwrite (requested) : {}",
-                            e
-                        ),
+                        Err(e) => {
+                            let msg = format!(
+                                "Failed to create backup before overwrite (requested) for {}: {}",
+                                output_path.display(),
+                                e
+                            );
+                            error!("{}", msg);
+                            return Err(msg);
+                        }
                     }
                 }
                 info!(
@@ -341,6 +354,7 @@ fn finalize_output_file(
                     output_path.display()
                 );
                 let _ = fs::remove_file(tmp_path);
+                Ok(())
             } else if output_format == AlbumOutputFormat::StampAlbumOnly {
                 match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(tmp_path, output_path)
                 {
@@ -351,16 +365,20 @@ fn finalize_output_file(
                             stamp_count,
                             report.supported_commands
                         );
+                        let _ = fs::remove_file(tmp_path);
+                        Ok(())
                     }
                     Err(e) => {
-                        error!(
-                            "Failed to finalize native .stampalbum output at {}: {}",
+                        let msg = format!(
+                            "Failed to finalize native .stampalbum output at {}: {} (staging output retained at {})",
                             output_path.display(),
-                            e
+                            e,
+                            tmp_path.display()
                         );
+                        error!("{}", msg);
+                        Err(msg)
                     }
                 }
-                let _ = fs::remove_file(tmp_path);
             } else {
                 match crate::file_utils::backup_existing_file_timestamped(output_path) {
                     Ok(Some(backup_path)) => info!(
@@ -368,25 +386,47 @@ fn finalize_output_file(
                         backup_path.display()
                     ),
                     Ok(None) => {}
-                    Err(e) => error!("Failed to create backup before overwrite: {}", e),
+                    Err(e) => {
+                        let msg = format!(
+                            "Failed to create backup before overwriting {}: {} (staging output retained at {})",
+                            output_path.display(),
+                            e,
+                            tmp_path.display()
+                        );
+                        error!("{}", msg);
+                        return Err(msg);
+                    }
                 }
                 match fs::rename(tmp_path, output_path) {
-                    Ok(_) => info!(
-                        "Successfully wrote album output to {} ({} stamps)",
-                        output_path.display(),
-                        stamp_count
-                    ),
-                    Err(e) => error!("Failed to move temp output into place: {}", e),
+                    Ok(_) => {
+                        info!(
+                            "Successfully wrote album output to {} ({} stamps)",
+                            output_path.display(),
+                            stamp_count
+                        );
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let msg = format!(
+                            "Failed to move temp output {} into place at {}: {}",
+                            tmp_path.display(),
+                            output_path.display(),
+                            e
+                        );
+                        error!("{}", msg);
+                        Err(msg)
+                    }
                 }
             }
         }
         Err(e) => {
-            error!(
+            let msg = format!(
                 "Failed to read generated temp file {}: {}",
                 tmp_path.display(),
                 e
             );
-            let _ = fs::remove_file(tmp_path);
+            error!("{}", msg);
+            Err(msg)
         }
     }
 }
@@ -439,6 +479,7 @@ where
         AlbumOutputFormat::LegacyTxt,
     )
     .await
+    .unwrap_or_default()
 }
 
 pub(crate) async fn generate_album_output_conn_prepared_with_format<F>(
@@ -449,7 +490,7 @@ pub(crate) async fn generate_album_output_conn_prepared_with_format<F>(
     end_year: Option<i32>,
     prepared: Option<PreparedPdfStamps>,
     output_format: AlbumOutputFormat,
-) -> PathBuf
+) -> Result<PathBuf, String>
 where
     F: FnMut(usize),
 {
@@ -648,7 +689,7 @@ where
         &ctx.config,
         ctx.effective_usable,
         output_format,
-    );
+    )?;
     write_dedupe_audit(
         &album_dir,
         album_name,
@@ -657,5 +698,5 @@ where
         ctx.dedupe_audit,
     );
 
-    output_path
+    Ok(output_path)
 }

@@ -433,14 +433,17 @@ pub(crate) fn generate_artifacts(
     conn: &Connection,
     pdf_override: Option<bool>,
 ) -> Result<crate::album_globals::GeneratedAlbumArtifacts> {
+    generate_artifacts_with_format(conn, pdf_override, false)
+}
+
+pub(crate) fn generate_artifacts_with_format(
+    conn: &Connection,
+    pdf_override: Option<bool>,
+    stampalbum_only: bool,
+) -> Result<crate::album_globals::GeneratedAlbumArtifacts> {
     let output = export_layout(conn)?;
     let cfg = crate::config::load_effective_config("config.toml");
     let generate_pdf = pdf_override.unwrap_or_else(|| cfg.albumeasy_auto_pdf_enabled());
-    let mut result = crate::album_globals::GeneratedAlbumArtifacts {
-        output_txt_path: output.clone(),
-        generated_pdf_path: None,
-        pdf_failure_reason: None,
-    };
     let already_stampalbum = output
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("stampalbum"));
@@ -449,8 +452,20 @@ pub(crate) fn generate_artifacts(
         true
     } else {
         match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&output, &stampalbum_path) {
-            Ok(_) => true,
+            Ok(_) => {
+                if stampalbum_only {
+                    // Native-only generation must not leave a fresh compatibility .txt behind.
+                    let _ = fs::remove_file(&output);
+                }
+                true
+            }
             Err(err) => {
+                if stampalbum_only {
+                    return Err(format!(
+                        "External album .stampalbum conversion failed for '{}': {err}",
+                        output.display()
+                    ));
+                }
                 log::warn!(
                     "External album .stampalbum conversion failed for '{}': {err}. Falling back to rendering the fresh layout source directly.",
                     output.display()
@@ -463,30 +478,47 @@ pub(crate) fn generate_artifacts(
             }
         }
     };
+    let primary_output = if stampalbum_only {
+        stampalbum_path.clone()
+    } else {
+        output.clone()
+    };
+    let mut result = crate::album_globals::GeneratedAlbumArtifacts {
+        output_txt_path: primary_output.clone(),
+        generated_pdf_path: None,
+        pdf_failure_reason: None,
+    };
     if generate_pdf {
         let timeout = Duration::from_secs(u64::from(cfg.albumeasy_pdf_timeout_secs()));
-        match cfg.effective_pdf_renderer() {
-            crate::config::PdfRenderer::NativePdf => {
-                let render_input = if converted_ok {
-                    &stampalbum_path
-                } else {
-                    &output
-                };
-                match render(render_input, NATIVE_PDF_RENDERER_MARKER, timeout) {
-                    Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
-                    Err(e) => result.pdf_failure_reason = Some(e),
-                }
+        if stampalbum_only {
+            match render(&stampalbum_path, NATIVE_PDF_RENDERER_MARKER, timeout) {
+                Ok(()) => result.generated_pdf_path = Some(stampalbum_path.with_extension("pdf")),
+                Err(e) => result.pdf_failure_reason = Some(e),
             }
-            crate::config::PdfRenderer::AlbumEasy => match cfg.effective_albumeasy_cli_path() {
-                Some(cli) => match render(&output, cli, timeout) {
-                    Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
-                    Err(e) => result.pdf_failure_reason = Some(e),
-                },
-                None => {
-                    result.pdf_failure_reason =
-                        Some("AlbumEasy executable is not configured".into())
+        } else {
+            match cfg.effective_pdf_renderer() {
+                crate::config::PdfRenderer::NativePdf => {
+                    let render_input = if converted_ok {
+                        &stampalbum_path
+                    } else {
+                        &output
+                    };
+                    match render(render_input, NATIVE_PDF_RENDERER_MARKER, timeout) {
+                        Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
+                        Err(e) => result.pdf_failure_reason = Some(e),
+                    }
                 }
-            },
+                crate::config::PdfRenderer::AlbumEasy => match cfg.effective_albumeasy_cli_path() {
+                    Some(cli) => match render(&output, cli, timeout) {
+                        Ok(()) => result.generated_pdf_path = Some(output.with_extension("pdf")),
+                        Err(e) => result.pdf_failure_reason = Some(e),
+                    },
+                    None => {
+                        result.pdf_failure_reason =
+                            Some("AlbumEasy executable is not configured".into())
+                    }
+                },
+            }
         }
     }
     Ok(result)

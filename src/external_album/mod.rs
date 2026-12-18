@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 pub use db::{asset_directory, is_imported, list_albums, load_album};
 pub(crate) use render::NATIVE_PDF_RENDERER_MARKER;
-pub(crate) use workflow::generate_artifacts;
 pub use workflow::{approve_album, edit_page, export_layout, import_album, inspect, retry_album};
+pub(crate) use workflow::{generate_artifacts, generate_artifacts_with_format};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Argument {

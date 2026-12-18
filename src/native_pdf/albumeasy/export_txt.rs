@@ -46,16 +46,31 @@ pub fn is_exported_legacy_txt_file(path: &Path) -> bool {
     false
 }
 
+/// Returns `true` if a single color argument token is a hex literal (`#RGB`,
+/// `#RGBA`, `#RRGGBB`, or `#RRGGBBAA`), which Native PDF supports (both quoted
+/// and unquoted) but legacy AlbumEasy `.txt` does not.
+fn token_is_hex_color(raw: &str) -> bool {
+    let s = raw.trim();
+    let Some(hex) = s.strip_prefix('#') else {
+        return false;
+    };
+    matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 /// Returns true if the command arguments contain a hex color literal (`#...`),
-/// which Native PDF supports but legacy AlbumEasy `.txt` does not.
+/// whether unquoted (e.g. `COLOR_ALBUM_BORDER (#1E4A7A)`) or quoted
+/// (e.g. `COLOR_ALBUM_BORDER ("#1E4A7A")`), which Native PDF supports but
+/// legacy AlbumEasy `.txt` does not.
 fn args_contain_hex_color(code_part: &str) -> bool {
     let Some(open_idx) = code_part.find('(') else {
         return false;
     };
-    let inside = &code_part[open_idx + 1..];
+    let rest = &code_part[open_idx + 1..];
+    // Find the closing `)` outside quotes so trailing inline comments are ignored.
     let mut in_quotes = false;
     let mut prev_escape = false;
-    for ch in inside.chars() {
+    let mut close_idx = rest.len();
+    for (idx, ch) in rest.char_indices() {
         if prev_escape {
             prev_escape = false;
             continue;
@@ -68,15 +83,104 @@ fn args_contain_hex_color(code_part: &str) -> bool {
             in_quotes = !in_quotes;
             continue;
         }
-        if !in_quotes && ch == '#' {
-            return true;
+        if !in_quotes && ch == ')' {
+            close_idx = idx;
+            break;
+        }
+    }
+    let inside = &rest[..close_idx];
+
+    // Tokenize parenthesized arguments respecting quoted strings and check each token.
+    let mut chars = inside.chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_whitespace() || ch == '\\' {
+            chars.next();
+            continue;
+        }
+        if ch == '"' {
+            chars.next();
+            let mut val = String::new();
+            let mut esc = false;
+            for c in chars.by_ref() {
+                if esc {
+                    val.push(c);
+                    esc = false;
+                } else if c == '\\' {
+                    esc = true;
+                } else if c == '"' {
+                    break;
+                } else {
+                    val.push(c);
+                }
+            }
+            if token_is_hex_color(&val) {
+                return true;
+            }
+        } else {
+            let mut val = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_whitespace() || c == ')' || c == '\\' {
+                    break;
+                }
+                val.push(c);
+                chars.next();
+            }
+            if token_is_hex_color(&val) {
+                return true;
+            }
         }
     }
     false
 }
 
 fn is_color_command(upper: &str) -> bool {
-    upper.contains("COLOR") || upper.contains("COLOUR") || upper == "NATIVE_STAMP_BACKGROUND"
+    upper.contains("COLOR")
+        || upper.contains("COLOUR")
+        || matches!(
+            upper,
+            "NATIVE_STAMP_BACKGROUND"
+                | "NATIVE_PAGE_BORDER"
+                | "NATIVE_PAGES_BORDER"
+                | "ALBUM_PAGES_BORDER"
+                | "ALBUM_PAGES_BORDER2"
+                | "ALBUM_PAGES_BORDER3"
+                | "NATIVE_PAGE_CROP_MARKS"
+                | "NATIVE_PAGES_CROP_MARKS"
+                | "ALBUM_PAGES_CROP_MARKS"
+                | "STAMP_INNER_BORDER"
+                | "NATIVE_STAMP_INNER_BORDER"
+        )
+}
+
+/// Returns `true` if the active (non-comment) portion of `raw` ends with a
+/// backslash line continuation (`\`), matching the Native PDF parser.
+fn ends_with_line_continuation(raw: &str) -> bool {
+    strip_comment(raw).trim_end().ends_with('\\')
+}
+
+/// Collects the active code of a potentially backslash-continued statement
+/// starting at `start_idx` so hex-color checks see arguments on continuation lines.
+fn collect_continued_statement_code(raw_lines: &[&str], start_idx: usize) -> String {
+    let mut combined = String::new();
+    let mut idx = start_idx;
+    while idx < raw_lines.len() {
+        let stripped = strip_comment(raw_lines[idx]).trim();
+        let continued = stripped.ends_with('\\');
+        let seg = if continued {
+            stripped.strip_suffix('\\').unwrap_or(stripped).trim_end()
+        } else {
+            stripped
+        };
+        if !combined.is_empty() && !seg.is_empty() {
+            combined.push(' ');
+        }
+        combined.push_str(seg);
+        if !continued {
+            break;
+        }
+        idx += 1;
+    }
+    combined
 }
 
 /// Maps 1-to-1 reversible `NATIVE_*` command aliases back to their AlbumEasy
@@ -162,6 +266,7 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
     let mut omitted_command_names: Vec<String> = Vec::new();
     let mut changes: Vec<ConversionChange> = Vec::new();
     let mut in_native_text_block = false;
+    let mut in_omitted_continuation = false;
 
     let mut record_omitted_name = |name: &str| {
         if !omitted_command_names
@@ -178,8 +283,17 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
 
         if in_native_text_block {
             out_lines.push(format!("# [OMITTED-NATIVE] {raw}"));
-            if trimmed.eq_ignore_ascii_case("NATIVE_TEXT_BLOCK_END") {
+            let normalized_end = strip_comment(raw).trim().trim_end_matches(';').trim();
+            if normalized_end.eq_ignore_ascii_case("NATIVE_TEXT_BLOCK_END") {
                 in_native_text_block = false;
+            }
+            continue;
+        }
+
+        if in_omitted_continuation {
+            out_lines.push(format!("# [OMITTED-NATIVE] {raw}"));
+            if !ends_with_line_continuation(raw) {
+                in_omitted_continuation = false;
             }
             continue;
         }
@@ -243,7 +357,13 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
             continue;
         }
 
-        if is_color_command(&cmd_name) && args_contain_hex_color(code) {
+        let full_stmt_code = if ends_with_line_continuation(raw) {
+            collect_continued_statement_code(&raw_lines, idx)
+        } else {
+            code.to_string()
+        };
+
+        if is_color_command(&cmd_name) && args_contain_hex_color(&full_stmt_code) {
             let commented = format!("# [OMITTED-NATIVE] {raw}");
             omitted_native_commands += 1;
             record_omitted_name(&cmd_name);
@@ -257,6 +377,9 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
                 ),
             });
             out_lines.push(commented);
+            if ends_with_line_continuation(raw) {
+                in_omitted_continuation = true;
+            }
             continue;
         }
 
@@ -288,6 +411,9 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
                 ),
             });
             out_lines.push(commented);
+            if ends_with_line_continuation(raw) {
+                in_omitted_continuation = true;
+            }
             continue;
         }
 
@@ -305,12 +431,15 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
         }
         Ok(None) => None,
         Err(err) => {
-            log::warn!(
+            log::error!(
                 "Failed to create backup of existing .txt before legacy export ({}): {}",
                 output.display(),
                 err
             );
-            None
+            return Err(format!(
+                "Cannot back up existing {} before overwrite: {err}",
+                output.display()
+            ));
         }
     };
 

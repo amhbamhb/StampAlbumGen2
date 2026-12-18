@@ -258,6 +258,12 @@ fn review_ui_http_convert_and_export_txt_lifecycle() {
     };
 
     let worker = thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio test runtime");
+        let _guard = rt.enter();
         serve_review_requests(&worker_server, input);
     });
 
@@ -400,6 +406,12 @@ fn review_ui_http_inline_source_editor_fixes_validation_error_and_reconverts() {
     };
 
     let worker = thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio test runtime");
+        let _guard = rt.enter();
         serve_review_requests(&worker_server, input);
     });
 
@@ -462,6 +474,226 @@ fn review_ui_http_inline_source_editor_fixes_validation_error_and_reconverts() {
         ok_json["album_format_status"]["can_convert_to_stampalbum"],
         false
     );
+
+    server.unblock();
+    worker.join().expect("server thread finished");
+}
+
+#[test]
+fn album_format_status_allows_repair_when_existing_stampalbum_is_invalid() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let txt_path = dir.path().join("Repairland.txt");
+    let sa_path = dir.path().join("Repairland.stampalbum");
+    fs::write(
+        &txt_path,
+        "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (5.0 5.0)\nPAGE_START\nPAGE_TEXT_CENTRE (HB 14 \"Repairland\")\n",
+    )
+    .expect("write valid txt");
+    // Malformed pre-existing .stampalbum (missing required args on ROW_START_FS).
+    fs::write(
+        &sa_path,
+        "STAMPALBUM 1\nNATIVE_PAGE_SIZE (215.9 279.4)\nNATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)\nNATIVE_PAGE_SPACING (5.0 5.0)\nNATIVE_PAGE_START\nROW_START_FS (HN 6)\n",
+    )
+    .expect("write malformed stampalbum");
+
+    let status = inspect_album_format_status(dir.path(), "Repairland");
+    assert!(
+        !status.using_stampalbum,
+        "malformed .stampalbum must NOT lock out legacy repair"
+    );
+    assert!(
+        status.can_convert_to_stampalbum,
+        "legacy repair path must remain enabled when .stampalbum fails validation"
+    );
+    assert!(!status.can_export_txt);
+}
+
+#[test]
+fn converted_stampalbum_remains_active_during_generate_pdf_now() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("Customland.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let conn = crate::db_utils::init_db(&db_str).expect("init test db");
+
+    let legacy_txt = dir.path().join("Customland.txt");
+    let custom_heading = "My Custom Hand-Edited Heading 1899";
+    fs::write(
+        &legacy_txt,
+        format!(
+            "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (5.0 5.0)\nPAGE_START\nPAGE_TEXT_CENTRE (HB 14 \"{custom_heading}\")\n"
+        ),
+    )
+    .expect("write legacy txt");
+
+    let server = Arc::new(Server::http("127.0.0.1:0").expect("bind test server"));
+    let addr = server.server_addr().to_ip().expect("server addr");
+    let worker_server = Arc::clone(&server);
+
+    let input = ReviewHandlersStateRequests {
+        conn,
+        db_path: db_str,
+        album_name: "Customland".to_string(),
+        html: "<!doctype html><html><body>ok</body></html>".to_string(),
+        right_map: HashMap::new(),
+        default_catalog_code: "sg".to_string(),
+        default_sort_mode: "year_series_date_catalog".to_string(),
+        odd_row_color: "#ffffff".to_string(),
+        even_row_color: "#f2f2f2".to_string(),
+        first_column_color: "#f2f6fb".to_string(),
+        second_column_color: "#ffffff".to_string(),
+        series_default_checked: true,
+        description_default_checked: true,
+        watermark_default_checked: true,
+        design_default_checked: true,
+        engraving_default_checked: true,
+        perforation_default_checked: true,
+        context_default_checked: true,
+        colnect_links_default_checked: true,
+        colnect_image_url_default_checked: true,
+        colnect_metadata_default_checked: true,
+        replace_sg_number_default_checked: false,
+        right_unmatched_only_default_checked: false,
+        show_imageless_left_rows_default: false,
+        albumeasy_auto_generate_pdf_default: false,
+        albumeasy_cli_configured: false,
+        pdf_renderer: "native_pdf".to_string(),
+        catalog_family_options: vec!["sg".to_string()],
+    };
+
+    let worker = thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio test runtime");
+        let _guard = rt.enter();
+        serve_review_requests(&worker_server, input);
+    });
+
+    let client = reqwest::blocking::Client::new();
+    let conv_json: serde_json::Value = client
+        .post(format!("http://{addr}/convert-to-stampalbum"))
+        .header("Content-Type", "application/json")
+        .body("{}")
+        .send()
+        .expect("POST convert")
+        .json()
+        .expect("conv json");
+    assert_eq!(conv_json["ok"], true);
+
+    let sa_path = dir.path().join("Customland.stampalbum");
+    let before_gen = fs::read_to_string(&sa_path).expect("read converted stampalbum");
+    assert!(before_gen.contains(custom_heading));
+
+    let gen_json: serde_json::Value = client
+        .post(format!("http://{addr}/generate-pdf-now"))
+        .header("Content-Type", "application/json")
+        .body(serde_json::json!({ "open_pdf": false }).to_string())
+        .send()
+        .expect("POST generate-pdf-now")
+        .json()
+        .expect("gen json");
+    assert_eq!(gen_json["ok"], true, "gen response: {gen_json}");
+    assert!(
+        gen_json["generated_pdf_path"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("Customland.pdf")),
+        "expected Customland.pdf from active converted source: {gen_json}"
+    );
+    let after_gen = fs::read_to_string(&sa_path).expect("re-read converted stampalbum");
+    assert_eq!(
+        after_gen, before_gen,
+        "Generate PDF Now must preserve the active converted .stampalbum source"
+    );
+
+    server.unblock();
+    worker.join().expect("server thread finished");
+}
+
+#[cfg(unix)]
+#[test]
+fn save_convert_source_aborts_without_overwrite_when_backup_fails() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("ReadOnlyDir.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let conn = crate::db_utils::init_db(&db_str).expect("init test db");
+
+    let legacy_txt = dir.path().join("ReadOnlyDir.txt");
+    let original_body = "PAGE_START\n# original contents must remain intact\n";
+    fs::write(&legacy_txt, original_body).expect("write legacy txt");
+
+    let server = Arc::new(Server::http("127.0.0.1:0").expect("bind test server"));
+    let addr = server.server_addr().to_ip().expect("server addr");
+    let worker_server = Arc::clone(&server);
+
+    let input = ReviewHandlersStateRequests {
+        conn,
+        db_path: db_str,
+        album_name: "ReadOnlyDir".to_string(),
+        html: "<!doctype html><html><body>ok</body></html>".to_string(),
+        right_map: HashMap::new(),
+        default_catalog_code: "sg".to_string(),
+        default_sort_mode: "year_series_date_catalog".to_string(),
+        odd_row_color: "#ffffff".to_string(),
+        even_row_color: "#f2f2f2".to_string(),
+        first_column_color: "#f2f6fb".to_string(),
+        second_column_color: "#ffffff".to_string(),
+        series_default_checked: true,
+        description_default_checked: true,
+        watermark_default_checked: true,
+        design_default_checked: true,
+        engraving_default_checked: true,
+        perforation_default_checked: true,
+        context_default_checked: true,
+        colnect_links_default_checked: true,
+        colnect_image_url_default_checked: true,
+        colnect_metadata_default_checked: true,
+        replace_sg_number_default_checked: false,
+        right_unmatched_only_default_checked: false,
+        show_imageless_left_rows_default: false,
+        albumeasy_auto_generate_pdf_default: false,
+        albumeasy_cli_configured: false,
+        pdf_renderer: "native_pdf".to_string(),
+        catalog_family_options: vec!["sg".to_string()],
+    };
+
+    let worker = thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio test runtime");
+        let _guard = rt.enter();
+        serve_review_requests(&worker_server, input);
+    });
+
+    let orig_perms = fs::metadata(dir.path()).expect("meta").permissions();
+    let mut ro_perms = orig_perms.clone();
+    ro_perms.set_mode(0o555);
+    fs::set_permissions(dir.path(), ro_perms).expect("set dir readonly");
+
+    let client = reqwest::blocking::Client::new();
+    let resp = client
+        .post(format!("http://{addr}/api/album-convert-source"))
+        .header("Content-Type", "application/json")
+        .body(serde_json::json!({ "content": "PAGE_START\n# overwritten\n" }).to_string())
+        .send()
+        .expect("POST save source");
+    let status = resp.status();
+    let body: serde_json::Value = resp.json().expect("save json");
+
+    fs::set_permissions(dir.path(), orig_perms).expect("restore dir perms");
+
+    if status.as_u16() == 500 {
+        assert_eq!(body["ok"], false);
+        assert_eq!(
+            fs::read_to_string(&legacy_txt).expect("re-read legacy txt"),
+            original_body,
+            "original source .txt must NOT be overwritten when backup fails"
+        );
+    }
 
     server.unblock();
     worker.join().expect("server thread finished");

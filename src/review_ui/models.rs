@@ -285,6 +285,8 @@ pub(super) struct ReviewGeneratePdfRequest {
     pub(super) sort_mode: Option<String>,
     #[serde(default)]
     pub(super) filters: crate::album_globals::selection::ColnectPdfFilters,
+    #[serde(default)]
+    pub(super) render_existing_stampalbum: bool,
 }
 
 impl ReviewGeneratePdfRequest {
