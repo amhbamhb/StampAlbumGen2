@@ -483,11 +483,32 @@ pub(super) fn handle_pdf_convert_request(
                                             "[Convert] Dry-run Native PDF check found an issue: {}",
                                             val_err
                                         ));
-                                        issues.push(
+                                        let mut issue =
                                             crate::native_pdf::albumeasy::suggest_for_validation_error(
                                                 &val_err,
-                                            ),
-                                        );
+                                            );
+                                        if let (Ok(src_txt), Ok(conv_sa)) = (
+                                            std::fs::read_to_string(&src),
+                                            std::fs::read_to_string(&output_path),
+                                        ) && let Some(orig_line) =
+                                            crate::native_pdf::albumeasy::resolve_source_line_for_converted_error(
+                                                &src_txt,
+                                                &conv_sa,
+                                                issue.line,
+                                                issue.command.as_deref(),
+                                            )
+                                        {
+                                            if let Some(conv_line) = issue.line
+                                                && orig_line != conv_line
+                                            {
+                                                issue.message = issue.message.replace(
+                                                    &format!("Line {conv_line}"),
+                                                    &format!("Line {orig_line}"),
+                                                );
+                                            }
+                                            issue.line = Some(orig_line);
+                                        }
+                                        issues.push(issue);
                                     }
                                 }
                             }
@@ -651,6 +672,187 @@ pub(super) fn handle_pdf_convert_request(
                 .to_string()
         });
         let mut resp = Response::from_string(resp_json);
+        if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+            resp = resp.with_header(h);
+        }
+        let _ = respond_secure(request, resp);
+        return None;
+    }
+
+    if method == Method::Get
+        && (req_url == "/api/album-convert-source"
+            || req_url.starts_with("/api/album-convert-source?"))
+    {
+        let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+        let (status_code, response) =
+            match find_latest_album_txt_for_conversion(&album_dir, &input.album_name) {
+                Some(src) => match std::fs::read_to_string(&src) {
+                    Ok(content) => {
+                        let line_count = content.lines().count();
+                        let file_name = src
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| src.display().to_string());
+                        (
+                            StatusCode(200),
+                            ReviewConvertSourceResponse {
+                                ok: true,
+                                message: format!("Loaded {file_name} ({line_count} lines)."),
+                                path: Some(src.display().to_string()),
+                                file_name: Some(file_name),
+                                content,
+                                line_count,
+                            },
+                        )
+                    }
+                    Err(err) => (
+                        StatusCode(500),
+                        ReviewConvertSourceResponse {
+                            ok: false,
+                            message: format!("Could not read source .txt file: {err}"),
+                            path: Some(src.display().to_string()),
+                            file_name: None,
+                            content: String::new(),
+                            line_count: 0,
+                        },
+                    ),
+                },
+                None => (
+                    StatusCode(404),
+                    ReviewConvertSourceResponse {
+                        ok: false,
+                        message: format!(
+                            "No editable legacy .txt file found in '{}'.",
+                            album_dir.display()
+                        ),
+                        path: None,
+                        file_name: None,
+                        content: String::new(),
+                        line_count: 0,
+                    },
+                ),
+            };
+        let resp_json = serde_json::to_string(&response).unwrap_or_else(|_| {
+            "{\"ok\":false,\"message\":\"serialization failed\",\"path\":null,\"file_name\":null,\"content\":\"\",\"line_count\":0}"
+                .to_string()
+        });
+        let mut resp = Response::from_string(resp_json).with_status_code(status_code);
+        if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+            resp = resp.with_header(h);
+        }
+        let _ = respond_secure(request, resp);
+        return None;
+    }
+
+    if method == Method::Post && req_url == "/api/album-convert-source" {
+        let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+        let mut body = String::new();
+        if request.as_reader().read_to_string(&mut body).is_err() {
+            let _ = respond_secure(request, Response::empty(StatusCode(400)));
+            return None;
+        }
+        let parsed: Result<ReviewSaveConvertSourceRequest, _> = serde_json::from_str(&body);
+        let (status_code, response) = match parsed {
+            Ok(req) => {
+                if req.content.trim().is_empty() {
+                    (
+                        StatusCode(400),
+                        ReviewSaveConvertSourceResponse {
+                            ok: false,
+                            message: "Source .txt content cannot be empty.".to_string(),
+                            path: None,
+                            backup_path: None,
+                            line_count: 0,
+                        },
+                    )
+                } else {
+                    match find_latest_album_txt_for_conversion(&album_dir, &input.album_name) {
+                        Some(src) => {
+                            let backup_path =
+                                match crate::file_utils::backup_existing_file_timestamped(&src) {
+                                    Ok(Some(b)) => Some(b.display().to_string()),
+                                    Ok(None) => None,
+                                    Err(err) => {
+                                        log_runtime_event(&format!(
+                                            "[Convert Edit] Warning: backup before save failed: {err}"
+                                        ));
+                                        None
+                                    }
+                                };
+                            let normalized = if req.content.ends_with('\n') {
+                                req.content
+                            } else {
+                                format!("{}\n", req.content)
+                            };
+                            let line_count = normalized.lines().count();
+                            match std::fs::write(&src, &normalized) {
+                                Ok(()) => {
+                                    let file_name = src
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| src.display().to_string());
+                                    let msg = match backup_path.as_deref() {
+                                        Some(bp) => format!(
+                                            "Saved {file_name} ({line_count} lines). Previous copy backed up to {bp}."
+                                        ),
+                                        None => format!("Saved {file_name} ({line_count} lines)."),
+                                    };
+                                    log_runtime_event(&format!("[Convert Edit] {msg}"));
+                                    (
+                                        StatusCode(200),
+                                        ReviewSaveConvertSourceResponse {
+                                            ok: true,
+                                            message: msg,
+                                            path: Some(src.display().to_string()),
+                                            backup_path,
+                                            line_count,
+                                        },
+                                    )
+                                }
+                                Err(err) => (
+                                    StatusCode(500),
+                                    ReviewSaveConvertSourceResponse {
+                                        ok: false,
+                                        message: format!("Failed to save source .txt: {err}"),
+                                        path: Some(src.display().to_string()),
+                                        backup_path,
+                                        line_count: 0,
+                                    },
+                                ),
+                            }
+                        }
+                        None => (
+                            StatusCode(404),
+                            ReviewSaveConvertSourceResponse {
+                                ok: false,
+                                message: format!(
+                                    "No editable legacy .txt file found in '{}'.",
+                                    album_dir.display()
+                                ),
+                                path: None,
+                                backup_path: None,
+                                line_count: 0,
+                            },
+                        ),
+                    }
+                }
+            }
+            Err(err) => (
+                StatusCode(400),
+                ReviewSaveConvertSourceResponse {
+                    ok: false,
+                    message: format!("Invalid save request: {err}"),
+                    path: None,
+                    backup_path: None,
+                    line_count: 0,
+                },
+            ),
+        };
+        let resp_json = serde_json::to_string(&response).unwrap_or_else(|_| {
+            "{\"ok\":false,\"message\":\"serialization failed\",\"path\":null,\"backup_path\":null,\"line_count\":0}"
+                .to_string()
+        });
+        let mut resp = Response::from_string(resp_json).with_status_code(status_code);
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }

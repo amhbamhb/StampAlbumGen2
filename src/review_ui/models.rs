@@ -399,6 +399,30 @@ pub(super) struct ReviewExportTxtResponse {
 }
 
 #[derive(Debug, Serialize)]
+pub(super) struct ReviewConvertSourceResponse {
+    pub(super) ok: bool,
+    pub(super) message: String,
+    pub(super) path: Option<String>,
+    pub(super) file_name: Option<String>,
+    pub(super) content: String,
+    pub(super) line_count: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ReviewSaveConvertSourceRequest {
+    pub(super) content: String,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ReviewSaveConvertSourceResponse {
+    pub(super) ok: bool,
+    pub(super) message: String,
+    pub(super) path: Option<String>,
+    pub(super) backup_path: Option<String>,
+    pub(super) line_count: usize,
+}
+
+#[derive(Debug, Serialize)]
 pub(super) struct StampWorldLogTailResponse {
     pub(super) ok: bool,
     pub(super) lines: Vec<String>,

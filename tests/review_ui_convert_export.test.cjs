@@ -59,6 +59,10 @@ function loadConvertContext(initialStatus, fetchImpl) {
     "reviewPdfActionLog",
     "reviewPdfRendererBadge",
     "exportTxtModalBackdrop",
+    "exportTxtModal",
+    "exportTxtPreExportWrap",
+    "exportTxtFeedbackBanner",
+    "exportTxtOpenFolderBtn",
     "exportTxtAckCheckbox",
     "exportTxtConfirmBtn",
     "exportTxtResultWrap",
@@ -69,6 +73,23 @@ function loadConvertContext(initialStatus, fetchImpl) {
     "exportTxtStats",
     "exportTxtChangesCount",
     "exportTxtChanges",
+    "convertStampalbumModalBackdrop",
+    "convertModalStatusBadge",
+    "convertModalSummaryMsg",
+    "convertModalFiles",
+    "convertModalStats",
+    "convertModalIssuesCount",
+    "convertModalIssues",
+    "convertModalChangesCount",
+    "convertModalChanges",
+    "convertModalGeneratePdfBtn",
+    "convertModalEditSourceBtn",
+    "convertSourceEditorWrap",
+    "convertSourceEditorMeta",
+    "convertSourceEditorStatus",
+    "convertSourceLineNumbers",
+    "convertSourceTextarea",
+    "convertSourceSaveReconvertBtn",
     "pdfStatusWrap",
     "pdfStatusSpinner",
     "pdfStatus",
@@ -194,10 +215,85 @@ test("Export .txt modal requires confirmation check mark and keeps country on .s
   assert.equal(lastFetchUrl, "/export-stampalbum-to-txt");
   assert.deepEqual(lastFetchBody, { acknowledged: true });
 
-  // After export, Convert remains disabled and badge remains Using .stampalbum.
+  // After export, prominent feedback banner is visible, pre-export warning collapses,
+  // Open Country Folder appears, Convert remains disabled, and badge remains Using .stampalbum.
   assert.equal(elements.get("reviewConvertStampalbumBtn").disabled, true);
   assert.equal(elements.get("reviewExportTxtBtn").disabled, false);
   assert.equal(elements.get("reviewStampalbumStatusBadge").textContent, "Using .stampalbum");
+  assert.equal(elements.get("exportTxtFeedbackBanner").classList.contains("initiallyHidden"), false);
+  assert.match(elements.get("exportTxtFeedbackBanner").innerHTML, /Export Complete/);
+  assert.match(elements.get("exportTxtFeedbackBanner").innerHTML, /Spain\.txt/);
+  assert.equal(elements.get("exportTxtPreExportWrap").classList.contains("initiallyHidden"), true);
+  assert.equal(elements.get("exportTxtOpenFolderBtn").classList.contains("initiallyHidden"), false);
+  assert.equal(elements.get("exportTxtConfirmBtn").textContent, "Export Again");
   assert.equal(elements.get("exportTxtResultWrap").classList.contains("initiallyHidden"), false);
   assert.match(elements.get("exportTxtFiles").innerHTML, /Spain\.created-20261216-120000\.txt/);
+});
+
+test("Convert modal shows inline Edit Line button on errors and plain-English [LEGACY_INFO] wording", async () => {
+  const { ctx, elements } = loadConvertContext(
+    {
+      using_stampalbum: false,
+      can_convert_to_stampalbum: true,
+      can_export_txt: false,
+      status_label: "Legacy .txt",
+      status_detail: "Legacy .txt detected",
+    },
+    async (url) => {
+      if (url.startsWith("/api/album-convert-source")) {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            file_name: "Nova-Scotia.txt",
+            content: "LINE1\nLINE2\nROW_START_FS (HN 6)\n",
+            line_count: 3,
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    },
+  );
+
+  ctx.openConvertStampalbumModal({
+    ok: false,
+    message: "Conversion check found 1 validation issue(s).",
+    source_path: "/albums/Nova-Scotia/Nova-Scotia.txt",
+    output_path: null,
+    supported_commands: 10,
+    validated_pages: null,
+    issues: [
+      {
+        severity: "error",
+        line: 3,
+        command: "ROW_START_FS",
+        message: "Line 3 (ROW_START_FS): expects 4 arguments",
+        suggestion: "Check parameter count.",
+      },
+    ],
+    changes: [
+      {
+        line: 2,
+        kind: "tagged_legacy_comment",
+        before: "#ALBUM_PAGES_BORDER3 (0.1 0.0 0.0 3.0)",
+        after: "# [LEGACY_INFO] ALBUM_PAGES_BORDER3 (0.1 0.0 0.0 3.0)",
+        note: "Kept 1 already-disabled '#' comment line(s) for reference.",
+      },
+    ],
+  });
+
+  // Inline Edit button appears both on the issue card and in the modal footer.
+  assert.match(elements.get("convertModalIssues").innerHTML, /Edit Line 3 in \.txt/);
+  assert.equal(elements.get("convertModalEditSourceBtn").classList.contains("initiallyHidden"), false);
+
+  // [LEGACY_INFO] change card uses plain-English label and No Action Needed tag.
+  assert.match(elements.get("convertModalChanges").innerHTML, /Old \.txt Comment Kept for Reference/);
+  assert.match(elements.get("convertModalChanges").innerHTML, /Informational Only — No Action Needed/);
+
+  // Opening the inline source editor loads the .txt content and updates line numbers.
+  await ctx.openConvertSourceEditor(3);
+  assert.equal(elements.get("convertSourceEditorWrap").classList.contains("initiallyHidden"), false);
+  assert.match(elements.get("convertSourceTextarea").value, /ROW_START_FS/);
+  assert.match(elements.get("convertSourceEditorMeta").textContent, /Nova-Scotia\.txt/);
+  assert.match(elements.get("convertSourceEditorMeta").textContent, /Line 3/);
 });

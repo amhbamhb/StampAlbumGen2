@@ -11,8 +11,8 @@ mod row_layout;
 
 pub use convert::{
     ConversionChange, ConversionIssue, StampAlbumConversionReport, UnsupportedCommand,
-    commented_test_source, convert_txt_to_stampalbum, suggest_for_unsupported_command,
-    suggest_for_validation_error,
+    commented_test_source, convert_txt_to_stampalbum, resolve_source_line_for_converted_error,
+    suggest_for_unsupported_command, suggest_for_validation_error,
 };
 pub use export_txt::{
     EXPORTED_TXT_MARKER, TxtExportReport, export_stampalbum_to_txt, is_exported_legacy_txt_file,

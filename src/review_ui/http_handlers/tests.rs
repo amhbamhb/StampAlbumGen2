@@ -348,3 +348,121 @@ fn review_ui_http_convert_and_export_txt_lifecycle() {
     server.unblock();
     worker.join().expect("server thread finished");
 }
+
+#[test]
+fn review_ui_http_inline_source_editor_fixes_validation_error_and_reconverts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("Editland.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let conn = crate::db_utils::init_db(&db_str).expect("init test db");
+
+    // Line 5 intentionally has a syntax error (ROW_START_FS missing required spacing arg).
+    let broken_txt = dir.path().join("Editland.txt");
+    fs::write(
+        &broken_txt,
+        "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (5.0 5.0)\nPAGE_START\nROW_START_FS (HN 6)\nSTAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")\n",
+    )
+    .expect("write broken txt");
+
+    let server = Arc::new(Server::http("127.0.0.1:0").expect("bind test server"));
+    let addr = server.server_addr().to_ip().expect("server addr");
+    let worker_server = Arc::clone(&server);
+
+    let input = ReviewHandlersStateRequests {
+        conn,
+        db_path: db_str,
+        album_name: "Editland".to_string(),
+        html: "<!doctype html><html><body>ok</body></html>".to_string(),
+        right_map: HashMap::new(),
+        default_catalog_code: "sg".to_string(),
+        default_sort_mode: "year_series_date_catalog".to_string(),
+        odd_row_color: "#ffffff".to_string(),
+        even_row_color: "#f2f2f2".to_string(),
+        first_column_color: "#f2f6fb".to_string(),
+        second_column_color: "#ffffff".to_string(),
+        series_default_checked: true,
+        description_default_checked: true,
+        watermark_default_checked: true,
+        design_default_checked: true,
+        engraving_default_checked: true,
+        perforation_default_checked: true,
+        context_default_checked: true,
+        colnect_links_default_checked: true,
+        colnect_image_url_default_checked: true,
+        colnect_metadata_default_checked: true,
+        replace_sg_number_default_checked: false,
+        right_unmatched_only_default_checked: false,
+        show_imageless_left_rows_default: false,
+        albumeasy_auto_generate_pdf_default: false,
+        albumeasy_cli_configured: false,
+        pdf_renderer: "native_pdf".to_string(),
+        catalog_family_options: vec!["sg".to_string()],
+    };
+
+    let worker = thread::spawn(move || {
+        serve_review_requests(&worker_server, input);
+    });
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .expect("http client");
+
+    // 1. Initial conversion fails validation and maps error back to line 5 of the .txt file.
+    let fail_json: serde_json::Value = client
+        .post(format!("http://{addr}/convert-to-stampalbum"))
+        .header("Content-Type", "application/json")
+        .body("{}")
+        .send()
+        .expect("POST convert fail")
+        .json()
+        .expect("fail json");
+    assert_eq!(fail_json["ok"], false);
+    assert_eq!(fail_json["issues"][0]["line"], 5);
+    assert_eq!(fail_json["album_format_status"]["using_stampalbum"], false);
+
+    // 2. Load source .txt via inline editor endpoint.
+    let src_json: serde_json::Value = client
+        .get(format!("http://{addr}/api/album-convert-source"))
+        .send()
+        .expect("GET convert source")
+        .json()
+        .expect("source json");
+    assert_eq!(src_json["ok"], true);
+    assert_eq!(src_json["file_name"], "Editland.txt");
+    let fixed_content = src_json["content"]
+        .as_str()
+        .expect("content string")
+        .replace("ROW_START_FS (HN 6)", "ROW_START_FS (HN 6 0.1 5.0)");
+
+    // 3. Save fixed source .txt (must create timestamped backup).
+    let save_json: serde_json::Value = client
+        .post(format!("http://{addr}/api/album-convert-source"))
+        .header("Content-Type", "application/json")
+        .body(serde_json::json!({ "content": fixed_content }).to_string())
+        .send()
+        .expect("POST save source")
+        .json()
+        .expect("save json");
+    assert_eq!(save_json["ok"], true);
+    assert!(save_json["backup_path"].as_str().is_some());
+
+    // 4. Re-running conversion now passes cleanly and activates Using .stampalbum!
+    let ok_json: serde_json::Value = client
+        .post(format!("http://{addr}/convert-to-stampalbum"))
+        .header("Content-Type", "application/json")
+        .body("{}")
+        .send()
+        .expect("POST convert ok")
+        .json()
+        .expect("ok json");
+    assert_eq!(ok_json["ok"], true);
+    assert_eq!(ok_json["album_format_status"]["using_stampalbum"], true);
+    assert_eq!(
+        ok_json["album_format_status"]["can_convert_to_stampalbum"],
+        false
+    );
+
+    server.unblock();
+    worker.join().expect("server thread finished");
+}

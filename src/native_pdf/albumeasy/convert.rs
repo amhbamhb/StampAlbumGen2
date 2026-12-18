@@ -277,6 +277,124 @@ fn upgrade_command_to_native(
     Some((native_name, upgraded))
 }
 
+/// Normalizes legacy 4-argument `ROW_START_ES` / `ROW_START_JS` lines produced by
+/// older versions of StampAlbumGen2 (e.g. `ROW_START_ES (HN 6 0.1 6.0)` where the
+/// 4th spacing value was silently ignored by AlbumEasy). Returns the rewritten line
+/// and the removed 4th value when normalization applies.
+fn normalize_legacy_row_start_args(cmd_name: &str, raw: &str) -> Option<(String, String)> {
+    if !matches!(cmd_name, "ROW_START_ES" | "ROW_START_JS") {
+        return None;
+    }
+    let trimmed_end = raw.trim_end();
+    let code = strip_comment(trimmed_end).trim();
+    let trailing_comment = &trimmed_end[strip_comment(trimmed_end).len()..];
+    let (_, args) = parse_command(code).ok()?;
+    if args.len() != 4 {
+        return None;
+    }
+    if args[0].quoted || args[1].quoted || args[2].quoted || args[3].quoted {
+        return None;
+    }
+    // Verify args 1, 2, 3 are valid numeric parameters (font size, border width, unused spacing).
+    if args[1].value.parse::<f64>().is_err()
+        || args[2].value.parse::<f64>().is_err()
+        || args[3].value.parse::<f64>().is_err()
+    {
+        return None;
+    }
+    let leading_ws_len = raw.len() - raw.trim_start().len();
+    let leading_ws = &raw[..leading_ws_len];
+    let rewritten = if trailing_comment.is_empty() {
+        format!(
+            "{leading_ws}{cmd_name} ({} {} {})",
+            args[0].value, args[1].value, args[2].value
+        )
+    } else {
+        format!(
+            "{leading_ws}{cmd_name} ({} {} {}) {}",
+            args[0].value,
+            args[1].value,
+            args[2].value,
+            trailing_comment.trim_start()
+        )
+    };
+    Some((rewritten, args[3].value.clone()))
+}
+
+/// Maps a 1-based line number reported on a converted `.stampalbum` file back to
+/// the best matching 1-based line number in the original `.txt` source file.
+pub fn resolve_source_line_for_converted_error(
+    source_txt: &str,
+    converted_stampalbum: &str,
+    converted_line: Option<usize>,
+    cmd_hint: Option<&str>,
+) -> Option<usize> {
+    let target_line = converted_line?;
+    if target_line == 0 {
+        return None;
+    }
+    let conv_lines: Vec<&str> = converted_stampalbum.lines().collect();
+    let src_lines: Vec<&str> = source_txt.lines().collect();
+    let conv_text = conv_lines.get(target_line - 1)?.trim();
+    if conv_text.is_empty() {
+        return None;
+    }
+
+    // 1. Exact trimmed match nearest to target_line.
+    let mut exact_matches: Vec<usize> = src_lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim() == conv_text)
+        .map(|(i, _)| i + 1)
+        .collect();
+    if !exact_matches.is_empty() {
+        exact_matches.sort_by_key(|&ln| ln.abs_diff(target_line));
+        return exact_matches.first().copied();
+    }
+
+    // 2. Match by command name + parenthesized arguments (handles NATIVE_* upgrades).
+    let conv_args = conv_text.find('(').map(|i| conv_text[i..].trim());
+    if let Some(args_part) = conv_args {
+        let mut arg_matches: Vec<usize> = src_lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                let t = line.trim();
+                !t.starts_with('#') && t.find('(').is_some_and(|i| t[i..].trim() == args_part)
+            })
+            .map(|(i, _)| i + 1)
+            .collect();
+        if !arg_matches.is_empty() {
+            arg_matches.sort_by_key(|&ln| ln.abs_diff(target_line));
+            return arg_matches.first().copied();
+        }
+    }
+
+    // 3. Fallback: nearest non-comment line matching the command name.
+    if let Some(cmd) = cmd_hint.filter(|c| !c.trim().is_empty()) {
+        let cmd_upper = cmd.trim().to_ascii_uppercase();
+        let mut cmd_matches: Vec<usize> = src_lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                let code = strip_comment(line).trim();
+                let head = code
+                    .split(|c: char| c.is_whitespace() || c == '(')
+                    .next()
+                    .unwrap_or("");
+                head.eq_ignore_ascii_case(&cmd_upper)
+            })
+            .map(|(i, _)| i + 1)
+            .collect();
+        if !cmd_matches.is_empty() {
+            cmd_matches.sort_by_key(|&ln| ln.abs_diff(target_line));
+            return cmd_matches.first().copied();
+        }
+    }
+
+    None
+}
+
 /// Convert an AlbumEasy `.txt` file into a `.stampalbum` file in place,
 /// preserving the original `.txt` file untouched, ensuring the `STAMPALBUM 1`
 /// version header is always present, upgrading safe 1-to-1 commands to
@@ -679,7 +797,7 @@ pub fn convert_txt_to_stampalbum(
             kind: "header_added".to_string(),
             before: None,
             after: version_line.clone(),
-            note: "Added required STAMPALBUM 1 version header".to_string(),
+            note: "Added the required STAMPALBUM 1 header at the top so the built-in Native PDF engine recognizes this file. No action needed.".to_string(),
         });
         lines.push(version_line);
         if src_name.ends_with(".tmp") {
@@ -784,14 +902,33 @@ pub fn convert_txt_to_stampalbum(
         } else {
             first_after
         };
+        let has_commented_command = block.iter().any(|(_, orig)| {
+            let body = orig.trim_start().trim_start_matches('#').trim_start();
+            let head = body
+                .split(|c: char| c.is_whitespace() || c == '(')
+                .next()
+                .unwrap_or("");
+            head.len() >= 4
+                && head.contains('_')
+                && head
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        });
+        let friendly_note = if has_commented_command {
+            format!(
+                "Kept {count} already-disabled '#' comment line(s) from your old AlbumEasy .txt file for reference (marked [LEGACY_INFO]). Because these lines were already commented out in the .txt file, they were inactive before and remain inactive now — nothing on your printed pages changed, and no action is needed."
+            )
+        } else {
+            format!(
+                "Kept {count} informational '#' comment note(s) from your old .txt file for reference (marked [LEGACY_INFO]). Comments never print on album pages — nothing changed visually, and no action is needed."
+            )
+        };
         changes.push(ConversionChange {
             line: start_line,
             kind: "tagged_legacy_comment".to_string(),
             before: Some(preview_before),
             after: preview_after,
-            note: format!(
-                "Preserved {count} legacy .txt comment line(s) inside [LEGACY_INFO] block"
-            ),
+            note: friendly_note,
         });
         block.clear();
     }
@@ -1081,9 +1218,25 @@ pub fn convert_txt_to_stampalbum(
                     kind: "upgraded_to_native".to_string(),
                     before: Some(raw.trim_end().to_string()),
                     after: final_upgraded.clone(),
-                    note: format!("Upgraded {cmd_name} -> {native_name}"),
+                    note: format!(
+                        "Updated legacy AlbumEasy command {cmd_name} to Native PDF command {native_name} (keeps the exact same layout settings; no action needed)."
+                    ),
                 });
                 lines.push(final_upgraded);
+            } else if let Some((normalized_line, extra_arg)) =
+                normalize_legacy_row_start_args(&cmd_name, raw)
+            {
+                let line_no = index + 1;
+                changes.push(ConversionChange {
+                    line: line_no,
+                    kind: "normalized_legacy_args".to_string(),
+                    before: Some(raw.trim_end().to_string()),
+                    after: normalized_line.clone(),
+                    note: format!(
+                        "Auto-fixed legacy {cmd_name}: removed unused 4th spacing value ({extra_arg}) that older .txt files included — equal-spaced rows calculate spacing automatically in Native PDF. No action needed."
+                    ),
+                });
+                lines.push(normalized_line);
             } else {
                 let mut emitted = raw.trim_end().to_string();
                 if let Some(ref style) = active_style {
@@ -1113,7 +1266,9 @@ pub fn convert_txt_to_stampalbum(
                 kind: "commented_unsupported".to_string(),
                 before: Some(raw.trim_end().to_string()),
                 after: commented.clone(),
-                note: format!("Commented unsupported command {cmd_name} with # NATIVE-TODO:"),
+                note: format!(
+                    "Disabled unsupported legacy command {cmd_name} with '# NATIVE-TODO:' so the rest of your album still converts cleanly (see Validation & Suggestions above for details)."
+                ),
             });
             issues.push(ConversionIssue {
                 severity: "warning".to_string(),

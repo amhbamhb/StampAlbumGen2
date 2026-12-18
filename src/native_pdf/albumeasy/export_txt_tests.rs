@@ -115,3 +115,63 @@ fn export_stampalbum_to_txt_backs_up_existing_txt_before_overwrite() {
     assert_eq!(backup_contents, "PAGE_START\n# original legacy txt\n");
     assert!(is_exported_legacy_txt_file(&dst));
 }
+
+#[test]
+fn convert_txt_to_stampalbum_autofixes_legacy_four_arg_row_start_es_and_explains_legacy_comments() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("Nova-Scotia-1840-2026.txt");
+    let dst = dir.path().join("Nova-Scotia-1840-2026.stampalbum");
+
+    let legacy_txt = "\
+ALBUM_PAGES_SIZE (216.0 279.4)
+ALBUM_PAGES_MARGINS (10.0 10.0 10.0 10.0)
+ALBUM_PAGES_SPACING (3.0 3.0)
+#ALBUM_PAGES_BORDER3 (0.1 0.0 0.0 3.0) #single line border
+PAGE_START
+ROW_START_ES (HN 6 0.1 6.0) # legacy 4th spacing arg
+STAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")
+";
+    fs::write(&src, legacy_txt).expect("write legacy txt");
+
+    let report = crate::native_pdf::albumeasy::convert_txt_to_stampalbum(&src, &dst)
+        .expect("convert legacy txt");
+    let converted = fs::read_to_string(&dst).expect("read stampalbum");
+    assert!(
+        converted.contains("ROW_START_ES (HN 6 0.1) # legacy 4th spacing arg"),
+        "expected normalized 3-arg ROW_START_ES:\n{converted}"
+    );
+    assert!(
+        report
+            .changes
+            .iter()
+            .any(|c| c.kind == "normalized_legacy_args"
+                && c.note.contains("Auto-fixed legacy ROW_START_ES")),
+        "expected normalized_legacy_args change entry"
+    );
+    assert!(
+        report.changes.iter().any(|c| {
+            c.kind == "tagged_legacy_comment"
+                && c.note.contains("already-disabled")
+                && c.note.contains("no action is needed")
+        }),
+        "expected collector-friendly explanation for [LEGACY_INFO] comment"
+    );
+
+    // Dry-run Native PDF validation must pass with 0 errors after auto-fix.
+    let pages = crate::native_pdf::albumeasy::validate_file_with_config(&dst, None)
+        .expect("dry-run validation should succeed");
+    assert_eq!(pages, 1);
+
+    // Source line mapping resolves shifted .stampalbum line back to original .txt line.
+    let stamp_conv_line = converted
+        .lines()
+        .position(|l| l.trim().starts_with("STAMP_ADD"))
+        .map(|i| i + 1);
+    let mapped = crate::native_pdf::albumeasy::resolve_source_line_for_converted_error(
+        legacy_txt,
+        &converted,
+        stamp_conv_line,
+        Some("STAMP_ADD"),
+    );
+    assert_eq!(mapped, Some(7));
+}
