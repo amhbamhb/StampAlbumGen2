@@ -45,7 +45,7 @@ pub(in crate::review_ui) fn serve_review_requests(
         let Some(request) = handle_db_admin_request(request, &mut input) else {
             continue;
         };
-        let Some(mut request) = handle_pdf_convert_request(request, &input) else {
+        let Some(mut request) = handle_pdf_convert_request(request, &mut input) else {
             continue;
         };
         let method = request.method().clone();
@@ -454,18 +454,22 @@ pub(in crate::review_ui) fn serve_review_requests(
                                 )
                             });
                         let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
+                        let stampalbum_only =
+                            super::inspect_album_format_status(&album_dir, &input.album_name)
+                                .using_stampalbum;
                         let generated = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
                             || {
                                 tokio::task::block_in_place(|| {
                                     tokio::runtime::Handle::current().block_on(
                                         crate::config::with_album_config_override_async(&album_dir, || {
-                                            crate::album_globals::generate_album_output_conn_with_pdf_override(
+                                            crate::album_globals::generate_album_output_conn_with_pdf_override_and_format(
                                                 &input.conn,
                                                 &input.album_name,
                                                 None::<fn(usize)>,
                                                 req.start_year,
                                                 req.end_year,
                                                 Some(req.generate_pdf),
+                                                stampalbum_only,
                                             )
                                         }),
                                     )

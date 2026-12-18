@@ -86,6 +86,21 @@ pub struct StampAlbumConversionReport {
     pub validated_pages: Option<usize>,
     pub changes: Vec<ConversionChange>,
     pub issues: Vec<ConversionIssue>,
+    /// 1-based original source line number corresponding to each 1-based line
+    /// emitted into the converted `.stampalbum` file (`None` for synthesized
+    /// headers, banners, or marker-expanded lines).
+    #[serde(skip)]
+    pub emitted_to_source_line: Vec<Option<usize>>,
+}
+
+impl StampAlbumConversionReport {
+    /// Returns the exact 1-based source line in the original `.txt` file for a
+    /// 1-based line number in the converted `.stampalbum` output, when known.
+    pub fn source_line_for_converted_line(&self, converted_line: usize) -> Option<usize> {
+        converted_line
+            .checked_sub(1)
+            .and_then(|idx| self.emitted_to_source_line.get(idx).copied().flatten())
+    }
 }
 
 /// Provide a collector-friendly suggestion for an AlbumEasy command that is
@@ -278,6 +293,184 @@ fn upgrade_command_to_native(
     Some((native_name, upgraded))
 }
 
+/// Returns a collector-friendly description of a `NATIVE_*` upgrade explaining
+/// both that the existing layout settings are preserved and what additional
+/// Native PDF features (such as custom `#RRGGBB` hex colors, vector frame styles,
+/// per-stamp overrides, or Markdown text blocks) the native command unlocks.
+fn describe_native_upgrade_note(cmd_name: &str, native_name: &str) -> String {
+    match native_name {
+        "NATIVE_PAGE_SIZE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact page size). Native PDF adds direct built-in vector PDF rendering (no external AlbumEasy needed) and custom paper size overrides in Edit Config."
+        ),
+        "NATIVE_PAGE_MARGINS" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact margins). Native PDF pairs margins with alternating duplex binding margins, margin text, and automatic page-fit balancing."
+        ),
+        "NATIVE_PAGE_MARGINSE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your alternating even/odd binding margins). Native PDF integrates duplex margins cleanly with headers, footers, and decorative borders."
+        ),
+        "NATIVE_PAGE_SPACING" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your row and stamp spacing). Native PDF coordinates spacing with auto-expanded showcase rows, rotated stamps, and multi-column text blocks."
+        ),
+        "NATIVE_PAGE_BORDER" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact border line weights). Native PDF also unlocks custom #RRGGBB hex border colors, corner trims, and built-in decorative frame presets in Edit Config."
+        ),
+        "NATIVE_PAGE_CROP_MARKS" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your crop marks). Native PDF renders crisp vector trim marks directly into the output PDF for print-shop cutting."
+        ),
+        "NATIVE_PAGE_DECORATIVE_BORDER" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your decorative border). Native PDF adds full #RRGGBB hex color tinting, scalable vector corner ornaments, and per-country border presets."
+        ),
+        "NATIVE_BORDER_COLOR" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing border color). Native PDF adds full #RRGGBB hex color support (e.g. #1e3a5f) in addition to named colors, plus independent outer/inner/decorative border coloring."
+        ),
+        "NATIVE_DECORATIVE_BORDER_COLOR" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing border color). Native PDF adds full #RRGGBB hex color support (e.g. #6b4c35) alongside named colors for custom decorative frames."
+        ),
+        "NATIVE_STAMP_BACKGROUND" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing stamp fill color). Native PDF adds full #RRGGBB hex fill colors (e.g. #f8f4e8 ivory) and per-stamp background overrides in the Stamp Style dialog."
+        ),
+        "NATIVE_STAMP_BORDER_STYLE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your existing frame style). Native PDF unlocks additional vector stamp frame styles (solid, dashed, dotted, double, rounded corners, or no frame) globally or per stamp."
+        ),
+        "NATIVE_STAMP_INNER_BORDER_STYLE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your inner frame style). Native PDF supports independent inner-border line styles and per-stamp styling without affecting neighboring stamps."
+        ),
+        "NATIVE_STAMP_SETTINGS_SAVE" | "NATIVE_STAMP_SETTINGS_RESTORE" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your settings scope). In Native PDF, save/restore scopes also isolate per-stamp hex colors, border styles, image rotations, and in-frame/side labels."
+        ),
+        "NATIVE_STAMP_HEADING_PADDING" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your heading spacing). Native PDF pairs this with smart multi-line heading alignment, custom heading colors, and per-stamp overrides."
+        ),
+        "NATIVE_STAMP_FOOTER_TEXT_ALIGN" | "NATIVE_STAMP_FOOTER_TEXT_PAD" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your caption placement). Native PDF adds fine-grained caption alignment, padding, and per-stamp typography controls in the Stamp Style dialog."
+        ),
+        "NATIVE_PAGE_START" | "NATIVE_PAGE_START_VAR" => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact page break). Native PDF adds automatic page banners, rich Markdown Text Blocks, multi-column layouts, and built-in vector pagination."
+        ),
+        _ => format!(
+            "Upgraded {cmd_name} -> {native_name} (keeps your exact layout settings while enabling Native PDF styling features; no action needed)."
+        ),
+    }
+}
+
+/// Normalizes legacy 4-argument `ROW_START_ES` / `ROW_START_JS` lines produced by
+/// older versions of StampAlbumGen2 (e.g. `ROW_START_ES (HN 6 0.1 6.0)` where the
+/// 4th spacing value was silently ignored by AlbumEasy). Returns the rewritten line
+/// and the removed 4th value when normalization applies.
+fn normalize_legacy_row_start_args(cmd_name: &str, raw: &str) -> Option<(String, String)> {
+    if !matches!(cmd_name, "ROW_START_ES" | "ROW_START_JS") {
+        return None;
+    }
+    let trimmed_end = raw.trim_end();
+    let code = strip_comment(trimmed_end).trim();
+    let trailing_comment = &trimmed_end[strip_comment(trimmed_end).len()..];
+    let (_, args) = parse_command(code).ok()?;
+    if args.len() != 4 {
+        return None;
+    }
+    if args[0].quoted || args[1].quoted || args[2].quoted || args[3].quoted {
+        return None;
+    }
+    // Verify args 1, 2, 3 are valid numeric parameters (font size, border width, unused spacing).
+    if args[1].value.parse::<f64>().is_err()
+        || args[2].value.parse::<f64>().is_err()
+        || args[3].value.parse::<f64>().is_err()
+    {
+        return None;
+    }
+    let leading_ws_len = raw.len() - raw.trim_start().len();
+    let leading_ws = &raw[..leading_ws_len];
+    let rewritten = if trailing_comment.is_empty() {
+        format!(
+            "{leading_ws}{cmd_name} ({} {} {})",
+            args[0].value, args[1].value, args[2].value
+        )
+    } else {
+        format!(
+            "{leading_ws}{cmd_name} ({} {} {}) {}",
+            args[0].value,
+            args[1].value,
+            args[2].value,
+            trailing_comment.trim_start()
+        )
+    };
+    Some((rewritten, args[3].value.clone()))
+}
+
+/// Maps a 1-based line number reported on a converted `.stampalbum` file back to
+/// the best matching 1-based line number in the original `.txt` source file.
+pub fn resolve_source_line_for_converted_error(
+    source_txt: &str,
+    converted_stampalbum: &str,
+    converted_line: Option<usize>,
+    cmd_hint: Option<&str>,
+) -> Option<usize> {
+    let target_line = converted_line?;
+    if target_line == 0 {
+        return None;
+    }
+    let conv_lines: Vec<&str> = converted_stampalbum.lines().collect();
+    let src_lines: Vec<&str> = source_txt.lines().collect();
+    let conv_text = conv_lines.get(target_line - 1)?.trim();
+    if conv_text.is_empty() {
+        return None;
+    }
+
+    // 1. Exact trimmed match nearest to target_line.
+    let mut exact_matches: Vec<usize> = src_lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim() == conv_text)
+        .map(|(i, _)| i + 1)
+        .collect();
+    if !exact_matches.is_empty() {
+        exact_matches.sort_by_key(|&ln| ln.abs_diff(target_line));
+        return exact_matches.first().copied();
+    }
+
+    // 2. Match by command name + parenthesized arguments (handles NATIVE_* upgrades).
+    let conv_args = conv_text.find('(').map(|i| conv_text[i..].trim());
+    if let Some(args_part) = conv_args {
+        let mut arg_matches: Vec<usize> = src_lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                let t = line.trim();
+                !t.starts_with('#') && t.find('(').is_some_and(|i| t[i..].trim() == args_part)
+            })
+            .map(|(i, _)| i + 1)
+            .collect();
+        if !arg_matches.is_empty() {
+            arg_matches.sort_by_key(|&ln| ln.abs_diff(target_line));
+            return arg_matches.first().copied();
+        }
+    }
+
+    // 3. Fallback: nearest non-comment line matching the command name.
+    if let Some(cmd) = cmd_hint.filter(|c| !c.trim().is_empty()) {
+        let cmd_upper = cmd.trim().to_ascii_uppercase();
+        let mut cmd_matches: Vec<usize> = src_lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                let code = strip_comment(line).trim();
+                let head = code
+                    .split(|c: char| c.is_whitespace() || c == '(')
+                    .next()
+                    .unwrap_or("");
+                head.eq_ignore_ascii_case(&cmd_upper)
+            })
+            .map(|(i, _)| i + 1)
+            .collect();
+        if !cmd_matches.is_empty() {
+            cmd_matches.sort_by_key(|&ln| ln.abs_diff(target_line));
+            return cmd_matches.first().copied();
+        }
+    }
+
+    None
+}
+
 /// Convert an AlbumEasy `.txt` file into a `.stampalbum` file in place,
 /// preserving the original `.txt` file untouched, ensuring the `STAMPALBUM 1`
 /// version header is always present, upgrading safe 1-to-1 commands to
@@ -319,7 +512,10 @@ fn is_auto_page_banner_line(raw: &str) -> bool {
 /// stamps, those precomputed gaps are stale and can waste top space or push a subsequent
 /// row's spacer past the page bottom. Strip `# PAGE_CENTERING` and its immediately
 /// following `PAGE_VSPACE` on such pages while keeping normal pages untouched.
-fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
+fn strip_stale_page_centering_for_native_flow_pages(
+    lines: &mut Vec<String>,
+    line_sources: &mut Vec<Option<usize>>,
+) {
     let mut page_starts: Vec<usize> = Vec::new();
     let mut page_has_override: Vec<bool> = Vec::new();
     let mut in_block_end: Option<&'static str> = None;
@@ -468,12 +664,21 @@ fn strip_stale_page_centering_for_native_flow_pages(lines: &mut Vec<String>) {
             idx += 1;
             keep
         });
+        let mut src_idx = 0usize;
+        line_sources.retain(|_| {
+            let keep = !drop_line[src_idx];
+            src_idx += 1;
+            keep
+        });
     }
 }
 
 /// Remove any old auto-generated page banners directly preceding each page start
 /// and emit fresh, uniform `####` + `### Page N - <Series> ###` banners for every page.
-fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
+fn regenerate_stampalbum_page_banners(
+    lines: &mut Vec<String>,
+    line_sources: &mut Vec<Option<usize>>,
+) {
     let mut page_starts: Vec<usize> = Vec::new();
     let mut in_block_end: Option<&'static str> = None;
     for (idx, line) in lines.iter().enumerate() {
@@ -604,16 +809,22 @@ fn regenerate_stampalbum_page_banners(lines: &mut Vec<String>) {
     }
 
     let mut rebuilt: Vec<String> = Vec::with_capacity(lines.len() + page_starts.len() * 3);
-    for (idx, line) in lines.drain(..).enumerate() {
+    let mut rebuilt_sources: Vec<Option<usize>> =
+        Vec::with_capacity(line_sources.len() + page_starts.len() * 3);
+    for (idx, (line, src_line)) in lines.drain(..).zip(line_sources.drain(..)).enumerate() {
         if drop_line[idx] {
             continue;
         }
         if let Some(banner) = banners_before.remove(&idx) {
+            let banner_len = banner.len();
             rebuilt.extend(banner);
+            rebuilt_sources.extend(std::iter::repeat_n(None, banner_len));
         }
         rebuilt.push(line);
+        rebuilt_sources.push(src_line);
     }
     *lines = rebuilt;
+    *line_sources = rebuilt_sources;
 }
 
 pub fn convert_txt_to_stampalbum(
@@ -625,11 +836,27 @@ pub fn convert_txt_to_stampalbum(
     let mut unsupported_names = Vec::new();
     let mut supported_commands = 0usize;
     let mut lines = Vec::new();
+    let mut line_sources: Vec<Option<usize>> = Vec::new();
     let mut changes = Vec::new();
     let mut issues = Vec::new();
     let mut in_block_end: Option<&'static str> = None;
     let mut skipping_native_text_block_fallback = false;
     let raw_lines: Vec<&str> = source.lines().collect();
+    let push_line = |out: &mut Vec<String>,
+                     srcs: &mut Vec<Option<usize>>,
+                     line: String,
+                     src_line: Option<usize>| {
+        out.push(line);
+        srcs.push(src_line);
+    };
+    let extend_lines = |out: &mut Vec<String>,
+                        srcs: &mut Vec<Option<usize>>,
+                        extra: Vec<String>,
+                        src_line: Option<usize>| {
+        let count = extra.len();
+        out.extend(extra);
+        srcs.extend(std::iter::repeat_n(src_line, count));
+    };
     let is_hash_banner_rule = |raw: &str| {
         let t = raw.trim();
         t.len() >= 10 && t.chars().all(|c| c == '#')
@@ -680,14 +907,31 @@ pub fn convert_txt_to_stampalbum(
             kind: "header_added".to_string(),
             before: None,
             after: version_line.clone(),
-            note: "Added required STAMPALBUM 1 version header".to_string(),
+            note: "Added the STAMPALBUM 1 native format header. Unlocks built-in Native PDF rendering with custom #RRGGBB hex colors, per-stamp styling & image rotation, in-frame/side labels, decorative borders, and rich Markdown text blocks — no action needed.".to_string(),
         });
-        lines.push(version_line);
-        lines.push(format!("# Converted from {src_name} for native_pdf"));
+        push_line(&mut lines, &mut line_sources, version_line, None);
+        if src_name.ends_with(".tmp") {
+            push_line(
+                &mut lines,
+                &mut line_sources,
+                "# Format: .stampalbum (Native PDF)".to_string(),
+                None,
+            );
+        } else {
+            push_line(
+                &mut lines,
+                &mut line_sources,
+                format!("# Converted from {src_name} for native_pdf"),
+                None,
+            );
+        }
         if !emitted_auto_metadata {
-            lines.extend(crate::album_utils::globals::build_album_metadata_header(
-                album_title,
-            ));
+            extend_lines(
+                &mut lines,
+                &mut line_sources,
+                crate::album_utils::globals::build_album_metadata_header(album_title),
+                None,
+            );
             emitted_auto_metadata = true;
         }
     }
@@ -746,6 +990,7 @@ pub fn convert_txt_to_stampalbum(
     fn flush_legacy_comment_block(
         block: &mut Vec<(usize, String)>,
         out_lines: &mut Vec<String>,
+        out_sources: &mut Vec<Option<usize>>,
         changes: &mut Vec<ConversionChange>,
     ) {
         if block.is_empty() {
@@ -755,8 +1000,9 @@ pub fn convert_txt_to_stampalbum(
         let first_before = block[0].1.clone();
         let count = block.len();
         out_lines.push(LEGACY_INFO_START.to_string());
+        out_sources.push(None);
         let mut first_after = String::new();
-        for (_, orig) in block.iter() {
+        for (orig_line_no, orig) in block.iter() {
             let trimmed = orig.trim_end();
             let after_hash = trimmed.trim_start().strip_prefix('#').unwrap_or("");
             let body = after_hash.strip_prefix(' ').unwrap_or(after_hash);
@@ -769,8 +1015,10 @@ pub fn convert_txt_to_stampalbum(
                 first_after = tagged.clone();
             }
             out_lines.push(tagged);
+            out_sources.push(Some(*orig_line_no));
         }
         out_lines.push(LEGACY_INFO_END.to_string());
+        out_sources.push(None);
         let preview_before = if count > 1 {
             format!("{first_before} (+{} more line(s))", count - 1)
         } else {
@@ -781,14 +1029,33 @@ pub fn convert_txt_to_stampalbum(
         } else {
             first_after
         };
+        let has_commented_command = block.iter().any(|(_, orig)| {
+            let body = orig.trim_start().trim_start_matches('#').trim_start();
+            let head = body
+                .split(|c: char| c.is_whitespace() || c == '(')
+                .next()
+                .unwrap_or("");
+            head.len() >= 4
+                && head.contains('_')
+                && head
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        });
+        let friendly_note = if has_commented_command {
+            format!(
+                "Kept {count} already-disabled '#' comment line(s) from your old AlbumEasy .txt file for reference (marked [LEGACY_INFO]). Because these lines were already commented out in the .txt file, they were inactive before and remain inactive now — nothing on your printed pages changed, and no action is needed."
+            )
+        } else {
+            format!(
+                "Kept {count} informational '#' comment note(s) from your old .txt file for reference (marked [LEGACY_INFO]). Comments never print on album pages — nothing changed visually, and no action is needed."
+            )
+        };
         changes.push(ConversionChange {
             line: start_line,
             kind: "tagged_legacy_comment".to_string(),
             before: Some(preview_before),
             after: preview_after,
-            note: format!(
-                "Preserved {count} legacy .txt comment line(s) inside [LEGACY_INFO] block"
-            ),
+            note: friendly_note,
         });
         block.clear();
     }
@@ -803,9 +1070,13 @@ pub fn convert_txt_to_stampalbum(
     fn flush_post_stamp_style(
         post_style: &mut Option<StampNativeStyle>,
         out_lines: &mut Vec<String>,
+        out_sources: &mut Vec<Option<usize>>,
     ) {
         if let Some(style) = post_style.take() {
-            out_lines.extend(style.emit_post_commands());
+            let cmds = style.emit_post_commands();
+            let count = cmds.len();
+            out_lines.extend(cmds);
+            out_sources.extend(std::iter::repeat_n(None, count));
         }
     }
 
@@ -904,6 +1175,7 @@ pub fn convert_txt_to_stampalbum(
     }
 
     for (index, &raw) in raw_lines.iter().enumerate() {
+        let src_line_no = index + 1;
         if skipping_native_text_block_fallback {
             if raw.trim() == crate::db_utils::text_blocks::NATIVE_TEXT_BLOCK_END_MARKER {
                 skipping_native_text_block_fallback = false;
@@ -911,8 +1183,18 @@ pub fn convert_txt_to_stampalbum(
             continue;
         }
         if let Some(end_marker) = in_block_end {
-            flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
-            lines.push(raw.trim_end().to_string());
+            flush_legacy_comment_block(
+                &mut legacy_block,
+                &mut lines,
+                &mut line_sources,
+                &mut changes,
+            );
+            push_line(
+                &mut lines,
+                &mut line_sources,
+                raw.trim_end().to_string(),
+                Some(src_line_no),
+            );
             let raw_trim = raw.trim().trim_end_matches(';').trim();
             if raw_trim.eq_ignore_ascii_case(end_marker) {
                 in_block_end = None;
@@ -924,27 +1206,44 @@ pub fn convert_txt_to_stampalbum(
         if trimmed_upper.is_empty() {
             let trimmed_raw = raw.trim();
             if let Some(dims_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_PHYSICAL_DIMS_MARKER) {
-                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
-                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                flush_legacy_comment_block(
+                    &mut legacy_block,
+                    &mut lines,
+                    &mut line_sources,
+                    &mut changes,
+                );
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines, &mut line_sources);
                 pending_physical_dims = parse_physical_dims_marker(dims_part);
                 continue;
             }
             if let Some(json_part) = trimmed_raw
                 .strip_prefix(crate::db_utils::text_blocks::NATIVE_TEXT_BLOCK_BEGIN_MARKER)
             {
-                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
-                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                flush_legacy_comment_block(
+                    &mut legacy_block,
+                    &mut lines,
+                    &mut line_sources,
+                    &mut changes,
+                );
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines, &mut line_sources);
                 if let Ok(payload) = serde_json::from_str::<
                     crate::db_utils::text_blocks::NativeTextBlockMarkerPayload,
                 >(json_part)
                 {
                     if payload.options.trim().is_empty() {
-                        lines.push("NATIVE_TEXT_BLOCK_START ()".to_string());
+                        push_line(
+                            &mut lines,
+                            &mut line_sources,
+                            "NATIVE_TEXT_BLOCK_START ()".to_string(),
+                            Some(src_line_no),
+                        );
                     } else {
-                        lines.push(format!(
-                            "NATIVE_TEXT_BLOCK_START ({})",
-                            payload.options.trim()
-                        ));
+                        push_line(
+                            &mut lines,
+                            &mut line_sources,
+                            format!("NATIVE_TEXT_BLOCK_START ({})", payload.options.trim()),
+                            Some(src_line_no),
+                        );
                     }
                     for body_line in payload.body.replace("\r\n", "\n").split('\n') {
                         if body_line
@@ -952,20 +1251,40 @@ pub fn convert_txt_to_stampalbum(
                             .to_ascii_uppercase()
                             .starts_with("NATIVE_TEXT_BLOCK_END")
                         {
-                            lines.push(format!("\\{body_line}"));
+                            push_line(
+                                &mut lines,
+                                &mut line_sources,
+                                format!("\\{body_line}"),
+                                Some(src_line_no),
+                            );
                         } else {
-                            lines.push(body_line.to_string());
+                            push_line(
+                                &mut lines,
+                                &mut line_sources,
+                                body_line.to_string(),
+                                Some(src_line_no),
+                            );
                         }
                     }
-                    lines.push("NATIVE_TEXT_BLOCK_END".to_string());
+                    push_line(
+                        &mut lines,
+                        &mut line_sources,
+                        "NATIVE_TEXT_BLOCK_END".to_string(),
+                        Some(src_line_no),
+                    );
                     supported_commands += 2;
                     skipping_native_text_block_fallback = true;
                     continue;
                 }
             }
             if let Some(json_part) = trimmed_raw.strip_prefix(NATIVE_STAMP_STYLE_MARKER) {
-                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
-                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                flush_legacy_comment_block(
+                    &mut legacy_block,
+                    &mut lines,
+                    &mut line_sources,
+                    &mut changes,
+                );
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines, &mut line_sources);
                 if let Some(parsed_style) = StampNativeStyle::from_json_str(json_part) {
                     pending_stamp_style = Some(parsed_style);
                 }
@@ -979,25 +1298,48 @@ pub fn convert_txt_to_stampalbum(
                 || trimmed_raw.starts_with("# HEADING_DIAG")
                 || trimmed_raw.starts_with("###")
             {
-                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines, &mut line_sources);
             }
             if is_legacy_comment_line(raw, auto_banner_lines[index]) {
-                legacy_block.push((index + 1, raw.trim_end().to_string()));
+                legacy_block.push((src_line_no, raw.trim_end().to_string()));
             } else {
-                flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
-                lines.push(raw.to_string());
+                flush_legacy_comment_block(
+                    &mut legacy_block,
+                    &mut lines,
+                    &mut line_sources,
+                    &mut changes,
+                );
+                push_line(
+                    &mut lines,
+                    &mut line_sources,
+                    raw.to_string(),
+                    Some(src_line_no),
+                );
             }
             continue;
         }
-        flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
+        flush_legacy_comment_block(
+            &mut legacy_block,
+            &mut lines,
+            &mut line_sources,
+            &mut changes,
+        );
         if !first_statement_seen {
             first_statement_seen = true;
             if trimmed_upper.eq_ignore_ascii_case("STAMPALBUM 1") {
-                lines.push("STAMPALBUM 1".to_string());
+                push_line(
+                    &mut lines,
+                    &mut line_sources,
+                    "STAMPALBUM 1".to_string(),
+                    Some(src_line_no),
+                );
                 if !emitted_auto_metadata {
-                    lines.extend(crate::album_utils::globals::build_album_metadata_header(
-                        album_title,
-                    ));
+                    extend_lines(
+                        &mut lines,
+                        &mut line_sources,
+                        crate::album_utils::globals::build_album_metadata_header(album_title),
+                        None,
+                    );
                     emitted_auto_metadata = true;
                 }
                 continue;
@@ -1013,18 +1355,28 @@ pub fn convert_txt_to_stampalbum(
             pending_physical_dims = None;
             in_block_end = Some("PAGE_TEXT_PARAGRAPH_END");
             supported_commands += 1;
-            lines.push(raw.trim_end().to_string());
+            push_line(
+                &mut lines,
+                &mut line_sources,
+                raw.trim_end().to_string(),
+                Some(src_line_no),
+            );
             continue;
         }
         if cmd_name == "NATIVE_TEXT_BLOCK_START" {
             pending_physical_dims = None;
             in_block_end = Some("NATIVE_TEXT_BLOCK_END");
             supported_commands += 1;
-            lines.push(raw.trim_end().to_string());
+            push_line(
+                &mut lines,
+                &mut line_sources,
+                raw.trim_end().to_string(),
+                Some(src_line_no),
+            );
             continue;
         }
         if !matches!(cmd_name.as_str(), "STAMP_HEADING" | "STAMP_HEADING_VA") {
-            flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+            flush_post_stamp_style(&mut post_stamp_style, &mut lines, &mut line_sources);
         }
         if supported(&cmd_name) {
             supported_commands += 1;
@@ -1045,11 +1397,11 @@ pub fn convert_txt_to_stampalbum(
                 let post_count = style.emit_post_commands().len();
                 let cmd_total = pre.len() + post_count + usize::from(style.wants_no_frame());
                 if !pre.is_empty() {
-                    lines.extend(pre);
+                    extend_lines(&mut lines, &mut line_sources, pre, Some(src_line_no));
                 }
                 if cmd_total > 0 {
                     changes.push(ConversionChange {
-                        line: index + 1,
+                        line: src_line_no,
                         kind: "expanded_stamp_style".to_string(),
                         before: None,
                         after: format!("Applied {cmd_total} per-stamp Native PDF style command(s)"),
@@ -1072,15 +1424,37 @@ pub fn convert_txt_to_stampalbum(
                 {
                     final_upgraded = append_no_frame_if_needed(&final_upgraded);
                 }
-                let line_no = index + 1;
                 changes.push(ConversionChange {
-                    line: line_no,
+                    line: src_line_no,
                     kind: "upgraded_to_native".to_string(),
                     before: Some(raw.trim_end().to_string()),
                     after: final_upgraded.clone(),
-                    note: format!("Upgraded {cmd_name} -> {native_name}"),
+                    note: describe_native_upgrade_note(&cmd_name, native_name),
                 });
-                lines.push(final_upgraded);
+                push_line(
+                    &mut lines,
+                    &mut line_sources,
+                    final_upgraded,
+                    Some(src_line_no),
+                );
+            } else if let Some((normalized_line, extra_arg)) =
+                normalize_legacy_row_start_args(&cmd_name, raw)
+            {
+                changes.push(ConversionChange {
+                    line: src_line_no,
+                    kind: "normalized_legacy_args".to_string(),
+                    before: Some(raw.trim_end().to_string()),
+                    after: normalized_line.clone(),
+                    note: format!(
+                        "Auto-fixed legacy {cmd_name}: removed unused 4th spacing value ({extra_arg}) that older .txt files included — equal-spaced rows calculate spacing automatically in Native PDF. No action needed."
+                    ),
+                });
+                push_line(
+                    &mut lines,
+                    &mut line_sources,
+                    normalized_line,
+                    Some(src_line_no),
+                );
             } else {
                 let mut emitted = raw.trim_end().to_string();
                 if let Some(ref style) = active_style {
@@ -1093,41 +1467,47 @@ pub fn convert_txt_to_stampalbum(
                         emitted = append_no_frame_if_needed(&emitted);
                     }
                 }
-                lines.push(emitted);
+                push_line(&mut lines, &mut line_sources, emitted, Some(src_line_no));
             }
             if let Some(style) = active_style {
                 post_stamp_style = Some(style);
             } else if matches!(cmd_name.as_str(), "STAMP_HEADING" | "STAMP_HEADING_VA") {
-                flush_post_stamp_style(&mut post_stamp_style, &mut lines);
+                flush_post_stamp_style(&mut post_stamp_style, &mut lines, &mut line_sources);
             }
         } else {
             pending_physical_dims = None;
-            let line_no = index + 1;
             let commented = format!("# NATIVE-TODO: {raw}");
-            unsupported_names.push(format!("Line {line_no}: {cmd_name}"));
+            unsupported_names.push(format!("Line {src_line_no}: {cmd_name}"));
             changes.push(ConversionChange {
-                line: line_no,
+                line: src_line_no,
                 kind: "commented_unsupported".to_string(),
                 before: Some(raw.trim_end().to_string()),
                 after: commented.clone(),
-                note: format!("Commented unsupported command {cmd_name} with # NATIVE-TODO:"),
+                note: format!(
+                    "Disabled unsupported legacy command {cmd_name} with '# NATIVE-TODO:' so the rest of your album still converts cleanly (see Validation & Suggestions above for details)."
+                ),
             });
             issues.push(ConversionIssue {
                 severity: "warning".to_string(),
-                line: Some(line_no),
+                line: Some(src_line_no),
                 command: Some(cmd_name.clone()),
                 message: format!(
                     "Unsupported command '{cmd_name}' commented out with '# NATIVE-TODO:'"
                 ),
                 suggestion: suggest_for_unsupported_command(&cmd_name),
             });
-            lines.push(commented);
+            push_line(&mut lines, &mut line_sources, commented, Some(src_line_no));
         }
     }
-    flush_post_stamp_style(&mut post_stamp_style, &mut lines);
-    flush_legacy_comment_block(&mut legacy_block, &mut lines, &mut changes);
-    strip_stale_page_centering_for_native_flow_pages(&mut lines);
-    regenerate_stampalbum_page_banners(&mut lines);
+    flush_post_stamp_style(&mut post_stamp_style, &mut lines, &mut line_sources);
+    flush_legacy_comment_block(
+        &mut legacy_block,
+        &mut lines,
+        &mut line_sources,
+        &mut changes,
+    );
+    strip_stale_page_centering_for_native_flow_pages(&mut lines, &mut line_sources);
+    regenerate_stampalbum_page_banners(&mut lines, &mut line_sources);
     let content = format!("{}\n", lines.join("\n"));
     match crate::file_utils::backup_existing_file_timestamped(output) {
         Ok(Some(backup_path)) => {
@@ -1159,6 +1539,7 @@ pub fn convert_txt_to_stampalbum(
         validated_pages: None,
         changes,
         issues,
+        emitted_to_source_line: line_sources,
     })
 }
 

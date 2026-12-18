@@ -3394,6 +3394,12 @@ function initCompareScreen() {
     applyRuntimeLogVisibilityCompare();
     startRuntimeLogPollingCompare();
     updatePdfActionLogUi();
+    if (typeof applyAlbumFormatStatus === 'function') {
+        applyAlbumFormatStatus(payload.album_format_status || null);
+    }
+    if (typeof refreshAlbumFormatStatus === 'function') {
+        refreshAlbumFormatStatus();
+    }
     startBackendHealthPollingCompare();
     document.getElementById('reviewSwStartYear')?.addEventListener('change', updateReviewStampWorldCommand);
     document.getElementById('reviewSwEndYear')?.addEventListener('change', updateReviewStampWorldCommand);

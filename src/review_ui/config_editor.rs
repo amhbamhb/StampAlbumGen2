@@ -56,6 +56,39 @@ pub(super) fn update_default_catalog_code_for_album(
     Ok(normalized)
 }
 
+/// Pin `runtime.pdf_renderer = "native_pdf"` in an album's local `config.toml`
+/// when needed so `.stampalbum`-only countries always use the Native PDF engine
+/// even if the user's global `config.toml` still selects legacy `albumeasy`.
+pub(super) fn pin_album_pdf_renderer_native(
+    album_dir: &std::path::Path,
+    album_name: &str,
+    global_config_path: &str,
+    pdf_path: &str,
+    template_path: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = super::lock_config_file();
+
+    let album_override_path = album_dir.join("config.toml");
+    let mut merged: HashMap<String, String> = if album_override_path.exists() {
+        load_current_config_values(album_override_path.to_str().unwrap_or("")).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
+
+    merged.insert("runtime.pdf_renderer".to_string(), "native_pdf".to_string());
+
+    save_album_config_diff_unlocked(
+        album_dir,
+        album_name,
+        global_config_path,
+        pdf_path,
+        template_path,
+        &merged,
+    )?;
+
+    Ok(())
+}
+
 fn config_field_id(section_id: &str, key: &str) -> String {
     if section_id.trim().is_empty() {
         key.trim().to_string()

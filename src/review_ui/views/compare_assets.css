@@ -2463,6 +2463,223 @@ button.leftEditorTabBtn.is-active {
   gap: 8px;
   flex-wrap: wrap;
 }
+.stampalbumStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+  white-space: nowrap;
+}
+.stampalbumStatusBadge.using-stampalbum {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+.stampalbumStatusBadge.legacy-txt {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+#reviewConvertStampalbumBtn:disabled,
+#reviewExportTxtBtn:disabled {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #64748b;
+  opacity: 0.72;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.exportTxtWarningBox {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  color: #78350f;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.exportTxtWarningBox ul {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+.exportTxtWarningBox li {
+  margin-bottom: 4px;
+}
+.exportTxtAckLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #0f172a;
+  cursor: pointer;
+}
+.exportTxtAckLabel input[type='checkbox'] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.exportTxtFeedbackBanner {
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  border: 1.5px solid #86efac;
+  background: #f0fdf4;
+  color: #14532d;
+}
+.exportTxtFeedbackBanner.err {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #7f1d1d;
+}
+.exportTxtFeedbackTitle {
+  font-size: 14.5px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+.exportTxtFeedbackList {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+.exportTxtFeedbackList li {
+  margin-bottom: 3px;
+}
+.convertChangesIntro {
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 7px;
+  line-height: 1.4;
+}
+.convertChangeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.convertChangeTag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+.convertChangeTag.safe {
+  background: #dcfce7;
+  color: #166534;
+}
+.convertChangeTag.info {
+  background: #e0f2fe;
+  color: #075985;
+}
+.convertChangeTag.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+.convertIssueActions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.convertSourceEditorWrap {
+  border: 1.5px solid #93c5fd;
+  background: #f8fafc;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.convertSourceEditorHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.convertSourceEditorMeta {
+  font-size: 12px;
+  color: #475569;
+  margin-left: 8px;
+}
+.convertSourceEditorActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.convertSourceEditorHint {
+  font-size: 11.5px;
+  color: #475569;
+  margin-bottom: 6px;
+}
+.convertSourceEditorStatus {
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+}
+.convertSourceEditorStatus.err {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.convertSourceEditorBody {
+  display: flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+  height: 240px;
+}
+.convertSourceLineNumbers {
+  margin: 0;
+  padding: 8px 8px 8px 6px;
+  min-width: 44px;
+  text-align: right;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+  background: #f1f5f9;
+  border-right: 1px solid #cbd5e1;
+  overflow: hidden;
+  user-select: none;
+  box-sizing: border-box;
+}
+.convertSourceTextarea {
+  flex: 1;
+  border: none;
+  outline: none;
+  resize: none;
+  margin: 0;
+  padding: 8px 10px;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #0f172a;
+  background: #ffffff;
+  white-space: pre;
+  overflow: auto;
+  box-sizing: border-box;
+}
 
 /* === Collapsible Sections (Session Setup, Album & PDF, Review Options) === */
 .collapsibleBar {

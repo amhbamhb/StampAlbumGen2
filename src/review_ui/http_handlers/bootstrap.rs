@@ -547,6 +547,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                     generated_output_path: None,
                     generated_pdf_path: None,
                     action_log: Vec::new(),
+                    album_format_status: None,
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"PDF generation already in progress\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -588,18 +589,22 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                     // Normalize images (strip ICC / rewrite) before PDF generation
                                     let _ = crate::image_downloader::normalize_album_images_for_pdf(&c.country);
                                     let album_dir = album_dir_for_ui(&c.db_path, &c.country);
+                                    let stampalbum_only =
+                                        super::inspect_album_format_status(&album_dir, &c.country)
+                                            .using_stampalbum;
                                     let artifacts = tokio::task::block_in_place(|| {
                                         tokio::runtime::Handle::current().block_on(
                                             crate::config::with_album_config_override_async(
                                                 &album_dir,
                                                 || {
-                                                    crate::album_globals::generate_album_output_conn_with_pdf_override(
+                                                    crate::album_globals::generate_album_output_conn_with_pdf_override_and_format(
                                                         &conn,
                                                         &c.country,
                                                         None::<fn(usize)>,
                                                         req.start_year,
                                                         req.end_year,
                                                         Some(true),
+                                                        stampalbum_only,
                                                     )
                                                 },
                                             ),
@@ -633,6 +638,8 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                     } else {
                                         format!("Generated album output and PDF for {}", c.country)
                                     };
+                                    let format_status =
+                                        super::inspect_album_format_status(&album_dir, &c.country);
                                     serde_json::to_string(&BootstrapGeneratePdfResponse {
                                         ok: true,
                                         message: gen_msg,
@@ -642,6 +649,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                             .as_ref()
                                             .map(|p| p.display().to_string()),
                                         action_log: get_runtime_log_since(log_start),
+                                        album_format_status: Some(format_status),
                                     })
                                     .unwrap_or_else(|_| {
                                         "{\"ok\":false,\"message\":\"serialization failed\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -654,6 +662,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                     generated_output_path: None,
                                     generated_pdf_path: None,
                                     action_log: Vec::new(),
+                                    album_format_status: None,
                                 })
                                 .unwrap_or_else(|_| {
                                     "{\"ok\":false,\"message\":\"failed to open DB\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -667,6 +676,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                             generated_output_path: None,
                             generated_pdf_path: None,
                             action_log: Vec::new(),
+                            album_format_status: None,
                         })
                         .unwrap_or_else(|_| {
                             "{\"ok\":false,\"message\":\"selected country not found\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
@@ -680,6 +690,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                     generated_output_path: None,
                     generated_pdf_path: None,
                     action_log: Vec::new(),
+                    album_format_status: None,
                 })
                 .unwrap_or_else(|_| {
                     "{\"ok\":false,\"message\":\"invalid request\",\"generated_output_path\":null,\"generated_pdf_path\":null}"
