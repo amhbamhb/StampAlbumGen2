@@ -984,9 +984,11 @@ When using Stamp Album Generator 2's built-in *Native PDF* engine, you are never
 ]
 
 #pagebreak()
-=== 2.6.2 Tab 1: Frame, Background, Color Picker & Box Sizing
+=== 2.6.2 Tab 1: Frame, Shape, Background, Color Picker & Box Sizing
 
-Tab 1 (*1. Frame & Background*) controls the stamp frame's background tint, outer border, optional decorative inner border, box size adjustment, and dedicated showcase row placement.
+Tab 1 (*1. Frame & Background*) controls the stamp mount's *shape*, background tint, outer border, optional decorative inner border, box size adjustment, and dedicated showcase row placement.
+
+- *Unusual Stamp Shapes (`Mount Frame Shape`):* Choose from 23 philatelic mount shapes—including *Rectangle* (default), *Rounded Rectangle*, *Hexagon* (flat-top or pointed-top, ideal for South Korean and European hexagonal issues), *Triangle* (upright, inverted, and all four right-triangle orientations), *Diamond*, *Trapezoid* (narrow top or narrow bottom), *Parallelogram* (leaning right or left), *Oval / Circle*, *Pentagon*, *Octagon*, *Arch / Dome Top*, *Shield / Crest*, and *Heart*. The *Live Mini-Preview* updates immediately, and Native PDF automatically clips the stamp illustration cleanly inside the selected shape while drawing matching vector outer and inner borders.
 
 #block(
   breakable: false,

@@ -13,6 +13,7 @@ function defaultStampLabelStyle() {
 
 function defaultStampNativeStyle() {
     return {
+        stamp_shape: '',
         background_color: '',
         border_color: '',
         border_style: '',
@@ -111,9 +112,181 @@ function parseStampNativeStyle(raw) {
     }
 }
 
+function setStampStyleShape(shapeToken) {
+    const sel = document.getElementById('ssStampShape');
+    if (sel) sel.value = String(shapeToken || '');
+    onStampStyleFieldInput();
+}
+
+function stampShapeDisplayLabel(token) {
+    const labels = {
+        ROUNDED_RECT: 'Rounded Rectangle',
+        HEXAGON: 'Hexagon (Flat Top)',
+        HEXAGON_POINTY: 'Hexagon (Pointed Top)',
+        TRIANGLE: 'Triangle (Upright)',
+        TRIANGLE_INV: 'Triangle (Inverted)',
+        DIAMOND: 'Diamond',
+        TRAPEZOID: 'Trapezoid (Narrow Top)',
+        TRAPEZOID_INV: 'Trapezoid (Narrow Bottom)',
+        PARALLELOGRAM_R: 'Parallelogram (Right)',
+        PARALLELOGRAM_L: 'Parallelogram (Left)',
+        OVAL: 'Oval / Circle',
+        PENTAGON: 'Pentagon (Pointed)',
+        PENTAGON_FLAT: 'Pentagon (Flat)',
+        OCTAGON: 'Octagon (Flat)',
+        OCTAGON_POINTY: 'Octagon (Pointed)',
+        ARCH: 'Arch / Dome Top',
+        SHIELD: 'Shield / Crest',
+        HEART: 'Heart',
+        RT_TRIANGLE_CU_L: 'Right Triangle (Up-Left)',
+        RT_TRIANGLE_CU_R: 'Right Triangle (Up-Right)',
+        RT_TRIANGLE_CD_L: 'Right Triangle (Down-Left)',
+        RT_TRIANGLE_CD_R: 'Right Triangle (Down-Right)',
+    };
+    const u = String(token || '').trim().toUpperCase();
+    return labels[u] || '';
+}
+
+function stampShapeGeometry100(token) {
+    const u = String(token || '').trim().toUpperCase();
+    const normalizeRaw = (raw) => {
+        const minX = Math.min(...raw.map(p => p[0]));
+        const maxX = Math.max(...raw.map(p => p[0]));
+        const minY = Math.min(...raw.map(p => p[1]));
+        const maxY = Math.max(...raw.map(p => p[1]));
+        return raw.map(([x, y]) => [
+            ((x - minX) / (maxX - minX)) * 100,
+            ((y - minY) / (maxY - minY)) * 100,
+        ]);
+    };
+    const regularPoly = (sides, startAngle) => {
+        const raw = [];
+        for (let i = 0; i < sides; i++) {
+            const a = startAngle + (2 * Math.PI * i) / sides;
+            raw.push([Math.cos(a), Math.sin(a)]);
+        }
+        return normalizeRaw(raw);
+    };
+    const cut = 100 / (2 + Math.SQRT2);
+    switch (u) {
+        case 'ROUNDED_RECT': {
+            const rad = 14;
+            const steps = 6;
+            const pts = [];
+            const corners = [
+                [100 - rad, rad, -Math.PI / 2, 0],
+                [100 - rad, 100 - rad, 0, Math.PI / 2],
+                [rad, 100 - rad, Math.PI / 2, Math.PI],
+                [rad, rad, Math.PI, 1.5 * Math.PI],
+            ];
+            for (const [cx, cy, a0, a1] of corners) {
+                for (let s = 0; s <= steps; s++) {
+                    const a = a0 + ((a1 - a0) * s) / steps;
+                    pts.push([cx + rad * Math.cos(a), cy + rad * Math.sin(a)]);
+                }
+            }
+            return { kind: 'polygon', points: pts };
+        }
+        case 'HEXAGON':
+            return { kind: 'polygon', points: [[0, 50], [25, 0], [75, 0], [100, 50], [75, 100], [25, 100]] };
+        case 'HEXAGON_POINTY':
+            return { kind: 'polygon', points: [[50, 0], [100, 25], [100, 75], [50, 100], [0, 75], [0, 25]] };
+        case 'TRIANGLE':
+            return { kind: 'polygon', points: [[50, 0], [100, 100], [0, 100]] };
+        case 'TRIANGLE_INV':
+            return { kind: 'polygon', points: [[0, 0], [100, 0], [50, 100]] };
+        case 'DIAMOND':
+            return { kind: 'polygon', points: [[50, 0], [100, 50], [50, 100], [0, 50]] };
+        case 'TRAPEZOID':
+            return { kind: 'polygon', points: [[18, 0], [82, 0], [100, 100], [0, 100]] };
+        case 'TRAPEZOID_INV':
+            return { kind: 'polygon', points: [[0, 0], [100, 0], [82, 100], [18, 100]] };
+        case 'PARALLELOGRAM_R':
+            return { kind: 'polygon', points: [[18, 0], [100, 0], [82, 100], [0, 100]] };
+        case 'PARALLELOGRAM_L':
+            return { kind: 'polygon', points: [[0, 0], [82, 0], [100, 100], [18, 100]] };
+        case 'OVAL':
+            return { kind: 'ellipse' };
+        case 'PENTAGON':
+            return { kind: 'polygon', points: regularPoly(5, -Math.PI / 2) };
+        case 'PENTAGON_FLAT':
+            return { kind: 'polygon', points: regularPoly(5, Math.PI / 2) };
+        case 'OCTAGON':
+            return {
+                kind: 'polygon',
+                points: [
+                    [cut, 0], [100 - cut, 0], [100, cut], [100, 100 - cut],
+                    [100 - cut, 100], [cut, 100], [0, 100 - cut], [0, cut],
+                ],
+            };
+        case 'OCTAGON_POINTY':
+            return { kind: 'polygon', points: regularPoly(8, -Math.PI / 2) };
+        case 'ARCH': {
+            const pts = [[0, 100]];
+            const steps = 24;
+            for (let s = 0; s <= steps; s++) {
+                const a = Math.PI + (Math.PI * s) / steps;
+                pts.push([50 + 50 * Math.cos(a), 42 + 42 * Math.sin(a)]);
+            }
+            pts.push([100, 100]);
+            return { kind: 'polygon', points: pts };
+        }
+        case 'SHIELD': {
+            const pts = [[0, 0], [100, 0]];
+            const steps = 10;
+            for (let s = 0; s <= steps; s++) {
+                const u = 1 - s / steps;
+                const x = 50 + 50 * (1 - (1 - u) * (1 - u));
+                const y = 100 - 52 * (u * u * 0.35 + u * 0.65);
+                pts.push([x, y]);
+            }
+            for (let s = 1; s <= steps; s++) {
+                const u = s / steps;
+                const x = 50 - 50 * (1 - (1 - u) * (1 - u));
+                const y = 100 - 52 * (u * u * 0.35 + u * 0.65);
+                pts.push([x, y]);
+            }
+            return { kind: 'polygon', points: pts };
+        }
+        case 'HEART': {
+            const raw = [];
+            const steps = 48;
+            for (let i = 0; i < steps; i++) {
+                const a = (2 * Math.PI * i) / steps;
+                const x = 16 * Math.pow(Math.sin(a), 3);
+                const y = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a));
+                raw.push([x, y]);
+            }
+            return { kind: 'polygon', points: normalizeRaw(raw) };
+        }
+        case 'RT_TRIANGLE_CU_L':
+            return { kind: 'polygon', points: [[0, 0], [100, 100], [0, 100]] };
+        case 'RT_TRIANGLE_CU_R':
+            return { kind: 'polygon', points: [[100, 0], [100, 100], [0, 100]] };
+        case 'RT_TRIANGLE_CD_L':
+            return { kind: 'polygon', points: [[0, 0], [100, 0], [0, 100]] };
+        case 'RT_TRIANGLE_CD_R':
+            return { kind: 'polygon', points: [[0, 0], [100, 0], [100, 100]] };
+        default:
+            return null;
+    }
+}
+
+function stampShapeSvgDashArray(styleToken) {
+    const u = String(styleToken || '').toUpperCase();
+    if (u === 'DASHED') return '6 4';
+    if (u === 'DOTTED') return '2 3';
+    if (u === 'DOT_DASH') return '6 3 2 3';
+    return '';
+}
+
 function summarizeStampStylePills(style) {
     const s = style || defaultStampNativeStyle();
     const pills = [];
+    const shapeLbl = stampShapeDisplayLabel(s.stamp_shape);
+    if (shapeLbl) {
+        pills.push({ text: `Shape: ${shapeLbl}` });
+    }
     if (String(s.background_color || '').trim()) {
         pills.push({ text: `BG: ${s.background_color}`, swatch: s.background_color });
     }
@@ -276,6 +449,7 @@ function readStampStyleForm() {
 
     const innerEnabled = checked('ssInnerBorderEnabled');
     return {
+        stamp_shape: val('ssStampShape'),
         background_color: val('ssBackgroundColor'),
         border_color: val('ssBorderColor'),
         border_style: val('ssBorderStyle'),
@@ -319,6 +493,7 @@ function populateStampStyleForm(style) {
         if (el) el.checked = !!v;
     };
 
+    setVal('ssStampShape', s.stamp_shape || '');
     setVal('ssBackgroundColor', s.background_color || '');
     setVal('ssBorderColor', s.border_color || '');
     const normBorderStyle = (v) => {
@@ -421,23 +596,30 @@ function updateStampStylePreview() {
     if (innerWrap) innerWrap.classList.toggle('is-disabled', !s.inner_border_enabled);
 
     const box = document.getElementById('stampStylePrevBox');
+    const shapeSvg = document.getElementById('stampStylePrevShapeSvg');
     const inner = document.getElementById('stampStylePrevInner');
     const img = document.getElementById('stampStylePrevImg');
     const noImg = document.getElementById('stampStylePrevNoImg');
+    const shapeGeom = stampShapeGeometry100(s.stamp_shape);
 
     if (box) {
         const bgCol = s.background_color || '#ffffff';
-        box.style.background = bgCol;
-        if (s.no_frame || s.border_style === 'BLANK') {
-            box.style.border = '1px dashed rgba(148,163,184,0.45)';
+        if (shapeGeom) {
+            box.style.background = 'transparent';
+            box.style.border = '0 solid transparent';
         } else {
-            const bCss = mapPdfBorderStyleToCss(s.border_style);
-            const bCol = s.border_color || '#111827';
-            if (bCss === 'corner') {
-                box.style.border = '1px dashed rgba(148,163,184,0.28)';
-                box.style.background = `${buildCornerMarksBackground(bCol)}, ${bgCol}`;
+            box.style.background = bgCol;
+            if (s.no_frame || s.border_style === 'BLANK') {
+                box.style.border = '1px dashed rgba(148,163,184,0.45)';
             } else {
-                box.style.border = `2px ${bCss} ${bCol}`;
+                const bCss = mapPdfBorderStyleToCss(s.border_style);
+                const bCol = s.border_color || '#111827';
+                if (bCss === 'corner') {
+                    box.style.border = '1px dashed rgba(148,163,184,0.28)';
+                    box.style.background = `${buildCornerMarksBackground(bCol)}, ${bgCol}`;
+                } else {
+                    box.style.border = `2px ${bCss} ${bCol}`;
+                }
             }
         }
         const adj = Number(s.box_size_adjust_mm || 0);
@@ -471,23 +653,82 @@ function updateStampStylePreview() {
     }
 
     if (inner) {
-        inner.style.background = 'transparent';
-        if (s.inner_border_enabled) {
-            const ibCss = mapPdfBorderStyleToCss(s.inner_border_style);
-            const ibColor = s.inner_border_color || s.border_color || '#334155';
-            if (ibCss === 'none') {
-                inner.style.border = '0 solid transparent';
-            } else if (ibCss === 'corner') {
-                inner.style.border = '0 solid transparent';
-                inner.style.background = buildCornerMarksBackground(ibColor);
-            } else {
-                inner.style.border = `1.5px ${ibCss} ${ibColor}`;
-            }
-            const offPx = Math.max(2, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3));
-            inner.style.padding = `${offPx.toFixed(1)}px`;
-        } else {
+        inner.style.background = shapeGeom ? (s.background_color || '#ffffff') : 'transparent';
+        if (shapeGeom) {
             inner.style.border = '0 solid transparent';
-            inner.style.padding = '2px';
+            inner.style.padding = s.inner_border_enabled ? '6px' : '3px';
+            if (shapeGeom.kind === 'ellipse') {
+                inner.style.clipPath = 'ellipse(50% 50% at 50% 50%)';
+            } else {
+                const cssPts = shapeGeom.points.map(([x, y]) => `${x.toFixed(1)}% ${y.toFixed(1)}%`).join(', ');
+                inner.style.clipPath = `polygon(${cssPts})`;
+            }
+        } else {
+            inner.style.clipPath = '';
+            if (s.inner_border_enabled) {
+                const ibCss = mapPdfBorderStyleToCss(s.inner_border_style);
+                const ibColor = s.inner_border_color || s.border_color || '#334155';
+                if (ibCss === 'none') {
+                    inner.style.border = '0 solid transparent';
+                } else if (ibCss === 'corner') {
+                    inner.style.border = '0 solid transparent';
+                    inner.style.background = buildCornerMarksBackground(ibColor);
+                } else {
+                    inner.style.border = `1.5px ${ibCss} ${ibColor}`;
+                }
+                const offPx = Math.max(2, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3));
+                inner.style.padding = `${offPx.toFixed(1)}px`;
+            } else {
+                inner.style.border = '0 solid transparent';
+                inner.style.padding = '2px';
+            }
+        }
+    }
+
+    if (shapeSvg && typeof document.createElementNS === 'function') {
+        if (!shapeGeom) {
+            shapeSvg.style.display = 'none';
+            shapeSvg.replaceChildren();
+        } else {
+            const SVG_NS = 'http://www.w3.org/2000/svg';
+            const frag = document.createDocumentFragment();
+            const addShapeNode = (insetFrac, strokeCol, strokeW, dashArr) => {
+                let el;
+                if (shapeGeom.kind === 'ellipse') {
+                    el = document.createElementNS(SVG_NS, 'ellipse');
+                    el.setAttribute('cx', '50');
+                    el.setAttribute('cy', '50');
+                    el.setAttribute('rx', String((50 - insetFrac).toFixed(2)));
+                    el.setAttribute('ry', String((50 - insetFrac).toFixed(2)));
+                } else {
+                    el = document.createElementNS(SVG_NS, 'polygon');
+                    const scale = Math.max(0.2, (50 - insetFrac) / 50);
+                    const pts = shapeGeom.points
+                        .map(([x, y]) => `${(50 + (x - 50) * scale).toFixed(2)},${(50 + (y - 50) * scale).toFixed(2)}`)
+                        .join(' ');
+                    el.setAttribute('points', pts);
+                }
+                el.setAttribute('fill', 'none');
+                el.setAttribute('stroke', strokeCol);
+                el.setAttribute('stroke-width', String(strokeW));
+                el.setAttribute('vector-effect', 'non-scaling-stroke');
+                if (dashArr) el.setAttribute('stroke-dasharray', dashArr);
+                frag.appendChild(el);
+            };
+
+            if (!s.no_frame && s.border_style !== 'BLANK') {
+                const bCol = safeCssColor(s.border_color) || '#111827';
+                addShapeNode(1.0, bCol, 2, stampShapeSvgDashArray(s.border_style));
+            } else {
+                addShapeNode(1.0, 'rgba(148,163,184,0.55)', 1, '4 3');
+            }
+            if (s.inner_border_enabled && s.inner_border_style !== 'BLANK') {
+                const ibCol = safeCssColor(s.inner_border_color) || safeCssColor(s.border_color) || '#334155';
+                const offFrac = Math.max(3.5, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3.5));
+                addShapeNode(offFrac, ibCol, 1.4, stampShapeSvgDashArray(s.inner_border_style));
+            }
+            shapeSvg.replaceChildren(frag);
+            shapeSvg.style.display = 'block';
         }
     }
 

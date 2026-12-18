@@ -1,4 +1,6 @@
-use super::{Result, colour::NamedColour, document::Bounds, units::mm_to_points};
+use super::{
+    Result, colour::NamedColour, document::Bounds, stamp_shape::StampShapeSpec, units::mm_to_points,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InnerBorderStyle {
@@ -127,11 +129,29 @@ pub struct InnerBorderPaths {
     pub style: InnerBorderStyle,
     pub colour: NamedColour,
     pub segments: [(f64, f64, f64, f64); 4],
+    pub closed_polygon: Option<Vec<(f64, f64)>>,
     state: BorderStyleState,
     corners: [[(f64, f64); 3]; 4],
 }
 
 impl InnerBorderPaths {
+    pub fn for_closed_polygon(
+        points: Vec<(f64, f64)>,
+        thickness_mm: f64,
+        style: InnerBorderStyle,
+        colour: NamedColour,
+    ) -> Self {
+        Self {
+            thickness_mm,
+            style,
+            colour,
+            segments: [(0.0, 0.0, 0.0, 0.0); 4],
+            closed_polygon: Some(points),
+            state: BorderStyleState::new(style),
+            corners: [[(0.0, 0.0); 3]; 4],
+        }
+    }
+
     fn at(bounds: Bounds, thickness_mm: f64, state: BorderStyleState, colour: NamedColour) -> Self {
         let half = thickness_mm / 2.0;
         let Bounds {
@@ -146,6 +166,7 @@ impl InnerBorderPaths {
             thickness_mm,
             style: state.style,
             colour,
+            closed_polygon: None,
             state,
             segments: [
                 (l, b - half, l, t + half),
@@ -223,6 +244,15 @@ impl StampInnerBorder {
         bounds: Bounds,
         outer_thickness_mm: f64,
     ) -> Result<Option<InnerBorderPaths>> {
+        self.layout_shaped(bounds, outer_thickness_mm, StampShapeSpec::default())
+    }
+
+    pub fn layout_shaped(
+        self,
+        bounds: Bounds,
+        outer_thickness_mm: f64,
+        shape: StampShapeSpec,
+    ) -> Result<Option<InnerBorderPaths>> {
         if self.thickness_mm == 0.0 && self.padding_mm == 0.0 {
             return Ok(None);
         }
@@ -231,12 +261,23 @@ impl StampInnerBorder {
         }
         // AlbumEasy measures the gap between stroke edges, not their centrelines.
         let inset = self.padding_mm + (outer_thickness_mm + self.thickness_mm) / 2.0;
-        let inner = bounds
-            .inset(inset, inset)
-            .map_err(|error| format!("Inner border exceeds stamp frame: {error}"))?;
         if matches!(self.state.style, InnerBorderStyle::Blank) {
             return Ok(None);
         }
+        if !shape.is_rectangle() {
+            let points = shape
+                .inset_outline_points(bounds, inset)
+                .ok_or("Inner border exceeds shaped stamp frame")?;
+            return Ok(Some(InnerBorderPaths::for_closed_polygon(
+                points,
+                self.thickness_mm,
+                self.state.style,
+                self.colour,
+            )));
+        }
+        let inner = bounds
+            .inset(inset, inset)
+            .map_err(|error| format!("Inner border exceeds stamp frame: {error}"))?;
         Ok(Some(InnerBorderPaths::at(
             inner,
             self.thickness_mm,

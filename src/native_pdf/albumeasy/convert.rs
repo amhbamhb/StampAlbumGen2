@@ -110,9 +110,10 @@ pub fn suggest_for_unsupported_command(cmd_name: &str) -> String {
             || upper.contains("OVAL")
             || upper.contains("ROUND")
             || upper.contains("HEX")
+            || upper.contains("PENTAGON")
             || upper.contains("OCTAGON"))
     {
-        "Shaped stamp frames are not yet supported in Native PDF and were commented with '# NATIVE-TODO:'. As a workaround, replace with a rectangular STAMP_ADD or STAMP_ADD_IMG box."
+        "Verify the shaped stamp command arguments (width, height/orientation SU or CU, inside text, and captions) or use NATIVE_STAMP_SHAPE (...) with STAMP_ADD_IMG."
             .to_string()
     } else if upper.starts_with("ROW_START_") {
         "Supported row commands are ROW_START_ES, ROW_START_FS, and ROW_START_JS. Change this row command to one of those modes."

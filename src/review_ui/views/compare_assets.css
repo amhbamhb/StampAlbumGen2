@@ -2825,6 +2825,7 @@ button.stampStyleCloseBtn {
   text-align: left;
 }
 .stampStylePrevBox {
+  position: relative;
   width: 132px;
   height: 148px;
   box-sizing: border-box;
@@ -2835,6 +2836,15 @@ button.stampStyleCloseBtn {
   justify-content: center;
   padding: 6px;
   transition: all 0.12s ease;
+}
+.stampStylePrevShapeSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
 }
 .stampStylePrevInner {
   width: 100%;

@@ -16,6 +16,7 @@ use crate::native_pdf::{
         StampSideLabelSettings, StampTextSettings,
     },
     stamp_inner_border::{InnerBorderStyle, StampInnerBorder},
+    stamp_shape::{StampShape, StampShapeSpec},
     stamp_style::normalize_rotation_deg,
     stamp_text::FooterTextAlignment,
     text::MeasuredText,
@@ -84,6 +85,7 @@ impl InterpreterState<'_> {
             footer_alignment: self.footer_alignment,
             footer_padding_mm: self.footer_padding_mm,
             auto_expand: self.auto_expand,
+            stamp_shape: self.stamp_shape,
         };
         save_stamp_settings(&mut self.saved_stamp_settings, snapshot, &c.name)
     }
@@ -106,6 +108,7 @@ impl InterpreterState<'_> {
         self.footer_alignment = snapshot.footer_alignment;
         self.footer_padding_mm = snapshot.footer_padding_mm;
         self.auto_expand = snapshot.auto_expand;
+        self.stamp_shape = snapshot.stamp_shape;
         Ok(())
     }
 
@@ -307,16 +310,37 @@ impl InterpreterState<'_> {
             text_vertical_offset_mm: 0.0,
             labels: None,
             auto_expand: false,
+            shape: StampShapeSpec::default(),
         });
         Ok(())
     }
 
+    pub(super) fn handle_native_stamp_shape(&mut self, c: &Command) -> Result<()> {
+        count(c, 1, 2)?;
+        if c.args[0].quoted {
+            return Err("NATIVE_STAMP_SHAPE shape name must be unquoted".into());
+        }
+        let shape = StampShape::parse(&c.args[0].value)?;
+        let apex_mm = if c.args.len() == 2 {
+            let v = n(c, 1)?;
+            if v < 0.0 {
+                return Err("NATIVE_STAMP_SHAPE apex width must be >= 0".into());
+            }
+            v
+        } else {
+            0.0
+        };
+        self.stamp_shape = StampShapeSpec::with_apex(shape, apex_mm);
+        Ok(())
+    }
+
     pub(super) fn handle_stamp_add(&mut self, c: &Command) -> Result<()> {
-        count(c, 6, 7)?;
+        count(c, 6, 8)?;
         let (row_font, row_size) = {
             let row = self.row.as_ref().ok_or("STAMP_ADD requires ROW_START")?;
             (row.font.clone(), row.size)
         };
+        let legacy_three_inside = c.args.len() == 8;
         let no_frame = if c.args.len() == 7 {
             if c.args[6].quoted || c.args[6].value != "NO_FRAME" {
                 return Err("Optional STAMP_ADD suffix must be unquoted NO_FRAME".into());
@@ -330,7 +354,15 @@ impl InterpreterState<'_> {
         if width <= 0.0 || height <= 0.0 {
             return Err("Adjusted stamp dimensions must be positive".into());
         }
-        let inside_raw = text(c, 2)?;
+        let inside_raw = if legacy_three_inside {
+            let parts: Vec<&str> = [text(c, 2)?, text(c, 3)?, text(c, 4)?]
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .collect();
+            parts.join("\n")
+        } else {
+            text(c, 2)?.to_string()
+        };
         // Detect legacy US1847 6-arg form: STAMP_ADD (w h "text" "HN" "12" "black")
         let legacy_us1847 = c.args.len() == 6
             && is_builtin_font_token(&c.args[3].value)
@@ -347,7 +379,7 @@ impl InterpreterState<'_> {
                 let measured = if inside_raw.trim().is_empty() {
                     None
                 } else {
-                    let m = measure_paragraph_text(box_font, box_size, inside_raw)?;
+                    let m = measure_paragraph_text(box_font, box_size, &inside_raw)?;
                     let wrap_w = (width - 2.0).max(2.0);
                     Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
                 };
@@ -362,11 +394,13 @@ impl InterpreterState<'_> {
                 let measured_inside = if inside_raw.trim().is_empty() {
                     None
                 } else {
-                    let m = measure_paragraph_text(&row_font, row_size, inside_raw)?;
+                    let m = measure_paragraph_text(&row_font, row_size, &inside_raw)?;
                     let wrap_w = (width - 2.0).max(2.0);
                     Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
                 };
-                let built = self.build_stamp_captions(c, width, &row_font, row_size)?;
+                let caption_start = if legacy_three_inside { 5 } else { 3 };
+                let built =
+                    self.build_stamp_captions_from(c, caption_start, width, &row_font, row_size)?;
                 (
                     measured_inside,
                     None,
@@ -403,10 +437,192 @@ impl InterpreterState<'_> {
             text_vertical_offset_mm: 0.0,
             labels: None,
             auto_expand: self.auto_expand,
+            shape: self.stamp_shape,
         };
         self.row
             .as_mut()
             .ok_or("STAMP_ADD requires ROW_START")?
+            .items
+            .push(item);
+        Ok(())
+    }
+
+    pub(super) fn handle_stamp_add_shaped(&mut self, c: &Command) -> Result<()> {
+        let (row_font, row_size) = {
+            let row = self
+                .row
+                .as_ref()
+                .ok_or_else(|| format!("{} requires ROW_START", c.name))?;
+            (row.font.clone(), row.size)
+        };
+        let upper = c.name.to_ascii_uppercase();
+        let (width, height, shape_spec, inside_idx, caption_start) = match upper.as_str() {
+            "STAMP_ADD_DIAMOND" => {
+                count(c, 6, 7)?;
+                (
+                    n(c, 0)? + self.adjust,
+                    n(c, 1)? + self.adjust,
+                    StampShapeSpec::new(StampShape::Diamond),
+                    2usize,
+                    3usize,
+                )
+            }
+            "STAMP_ADD_OVAL" => {
+                count(c, 6, 7)?;
+                (
+                    n(c, 0)? + self.adjust,
+                    n(c, 1)? + self.adjust,
+                    StampShapeSpec::new(StampShape::Oval),
+                    2usize,
+                    3usize,
+                )
+            }
+            "STAMP_ADD_ROUND" => {
+                count(c, 5, 6)?;
+                let d = n(c, 0)? + self.adjust;
+                (d, d, StampShapeSpec::new(StampShape::Oval), 1usize, 2usize)
+            }
+            "STAMP_ADD_HEXAGON" | "STAMP_ADD_PENTAGON" | "STAMP_ADD_OCTAGON" => {
+                count(c, 6, 7)?;
+                let orient = c.args[1].value.trim().to_ascii_uppercase();
+                let is_cu = orient == "CU";
+                let is_su = orient == "SU";
+                let (w, h, shape) = if is_cu || is_su {
+                    let size = n(c, 0)? + self.adjust;
+                    match upper.as_str() {
+                        "STAMP_ADD_HEXAGON" => {
+                            if is_cu {
+                                (size * 0.866_025_4, size, StampShape::HexagonPointy)
+                            } else {
+                                (size, size * 0.866_025_4, StampShape::HexagonFlat)
+                            }
+                        }
+                        "STAMP_ADD_PENTAGON" => (
+                            size,
+                            size,
+                            if is_cu {
+                                StampShape::PentagonPointy
+                            } else {
+                                StampShape::PentagonFlat
+                            },
+                        ),
+                        _ => (
+                            size,
+                            size,
+                            if is_cu {
+                                StampShape::OctagonPointy
+                            } else {
+                                StampShape::OctagonFlat
+                            },
+                        ),
+                    }
+                } else {
+                    // Also accept explicit (width height ...) dimensions.
+                    let w = n(c, 0)? + self.adjust;
+                    let h = n(c, 1)? + self.adjust;
+                    let shape = match upper.as_str() {
+                        "STAMP_ADD_HEXAGON" => StampShape::HexagonFlat,
+                        "STAMP_ADD_PENTAGON" => StampShape::PentagonPointy,
+                        _ => StampShape::OctagonFlat,
+                    };
+                    (w, h, shape)
+                };
+                (w, h, StampShapeSpec::new(shape), 2usize, 3usize)
+            }
+            "STAMP_ADD_TRIANGLE" | "STAMP_ADD_TRIANGLE_INV" => {
+                count(c, 6, 7)?;
+                let shape = if upper == "STAMP_ADD_TRIANGLE_INV" {
+                    StampShape::TriangleDown
+                } else {
+                    StampShape::TriangleUp
+                };
+                let apex_mm = if c.args.len() == 7 { n(c, 6)? } else { 0.0 };
+                (
+                    n(c, 0)? + self.adjust,
+                    n(c, 1)? + self.adjust,
+                    StampShapeSpec::with_apex(shape, apex_mm),
+                    2usize,
+                    3usize,
+                )
+            }
+            "STAMP_ADD_RT_TRIANGLE" => {
+                count(c, 8, 9)?;
+                let vert = c.args[2].value.trim().to_ascii_uppercase();
+                let horiz = c.args[3].value.trim().to_ascii_uppercase();
+                let corner_up = match vert.as_str() {
+                    "CU" => true,
+                    "CD" => false,
+                    _ => {
+                        return Err(
+                            "STAMP_ADD_RT_TRIANGLE vertical orientation must be CU or CD".into(),
+                        );
+                    }
+                };
+                let left = match horiz.as_str() {
+                    "L" => true,
+                    "R" => false,
+                    _ => {
+                        return Err(
+                            "STAMP_ADD_RT_TRIANGLE horizontal orientation must be L or R".into(),
+                        );
+                    }
+                };
+                (
+                    n(c, 0)? + self.adjust,
+                    n(c, 1)? + self.adjust,
+                    StampShapeSpec::new(StampShape::RightTriangle { corner_up, left }),
+                    4usize,
+                    5usize,
+                )
+            }
+            _ => return Err(format!("Unsupported shaped stamp command '{}'", c.name)),
+        };
+
+        if width <= 0.0 || height <= 0.0 {
+            return Err("Adjusted stamp dimensions must be positive".into());
+        }
+        let inside_raw = text(c, inside_idx)?;
+        let inside_text = if inside_raw.trim().is_empty() {
+            None
+        } else {
+            let m = measure_paragraph_text(&row_font, row_size, inside_raw)?;
+            let wrap_w = (width - 2.0).max(2.0);
+            Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
+        };
+        let built = self.build_stamp_captions_from(c, caption_start, width, &row_font, row_size)?;
+        let inner_border = self.build_inner_border(false)?;
+        let item = Item {
+            width,
+            height,
+            image: None,
+            options: self.options,
+            captions: built.captions,
+            raw_captions: built.raw_captions,
+            policy_wrap_width_mm: built.policy_wrap_width_mm,
+            footer_alignment: self.footer_alignment,
+            footer_padding_mm: self.footer_padding_mm,
+            heading: None,
+            raw_heading: None,
+            frame: self.frame,
+            outer_style: self.outer_style,
+            background: self.background,
+            border_colour: self.stamp_colour,
+            text_colour: self.text_colour,
+            inner_border,
+            inside_text,
+            inside_text_colour: None,
+            center_inside_text_vertically: true,
+            image_horizontal_offset_mm: 0.0,
+            image_vertical_offset_mm: 0.0,
+            text_horizontal_offset_mm: 0.0,
+            text_vertical_offset_mm: 0.0,
+            labels: None,
+            auto_expand: self.auto_expand,
+            shape: shape_spec,
+        };
+        self.row
+            .as_mut()
+            .ok_or_else(|| format!("{} requires ROW_START", c.name))?
             .items
             .push(item);
         Ok(())
@@ -473,6 +689,7 @@ impl InterpreterState<'_> {
             text_vertical_offset_mm: overload.text_vertical_offset_mm,
             labels: None,
             auto_expand: self.auto_expand,
+            shape: self.stamp_shape,
         };
         self.row
             .as_mut()
@@ -724,7 +941,17 @@ impl InterpreterState<'_> {
         if command_index == 0
             || !matches!(
                 commands[command_index - 1].name.as_str(),
-                "STAMP_ADD_IMG" | "STAMP_ADD"
+                "STAMP_ADD_IMG"
+                    | "STAMP_ADD"
+                    | "STAMP_ADD_DIAMOND"
+                    | "STAMP_ADD_OVAL"
+                    | "STAMP_ADD_ROUND"
+                    | "STAMP_ADD_PENTAGON"
+                    | "STAMP_ADD_HEXAGON"
+                    | "STAMP_ADD_OCTAGON"
+                    | "STAMP_ADD_TRIANGLE"
+                    | "STAMP_ADD_TRIANGLE_INV"
+                    | "STAMP_ADD_RT_TRIANGLE"
             )
         {
             return Err(format!("{} must immediately follow STAMP_ADD_IMG", c.name));
@@ -773,6 +1000,17 @@ impl InterpreterState<'_> {
         row_font: &str,
         row_size: f64,
     ) -> Result<StampCaptions> {
+        self.build_stamp_captions_from(c, 3, width, row_font, row_size)
+    }
+
+    fn build_stamp_captions_from(
+        &self,
+        c: &Command,
+        caption_start: usize,
+        width: f64,
+        row_font: &str,
+        row_size: f64,
+    ) -> Result<StampCaptions> {
         let active_content_w = self.active_content_width();
         let policy_wrap_width_mm = match self.stamp_text_policy {
             Some(policy) => Some(policy.wrap_width_mm(width)?),
@@ -785,7 +1023,7 @@ impl InterpreterState<'_> {
         };
         let mut captions = Vec::new();
         let mut raw_captions = Vec::new();
-        for i in 3..6 {
+        for i in caption_start..(caption_start + 3) {
             let value = text(c, i)?;
             if value.trim().is_empty() {
                 captions.push(None);

@@ -216,6 +216,15 @@ fn compare_html_embeds_per_stamp_native_style_modal_and_hooks() {
     let html = render_html(&minimal_payload());
     assert!(!html.contains("{compare_stamp_style_modal_html}"));
     assert!(html.contains("id='stampStyleBackdrop'"));
+    assert!(html.contains("id='ssStampShape'"));
+    assert!(html.contains("id='stampStylePrevShapeSvg'"));
+    assert!(html.contains("value='HEXAGON'"));
+    assert!(html.contains("value='TRAPEZOID'"));
+    assert!(html.contains("value='PARALLELOGRAM_R'"));
+    assert!(html.contains("value='ROUNDED_RECT'"));
+    assert!(html.contains("value='ARCH'"));
+    assert!(html.contains("value='SHIELD'"));
+    assert!(html.contains("value='HEART'"));
     assert!(html.contains("id='stampStylePreviewStage'"));
     assert!(html.contains("id='stampStyleOpenBtn'"));
     assert!(html.contains("openStampStyleModal()"));

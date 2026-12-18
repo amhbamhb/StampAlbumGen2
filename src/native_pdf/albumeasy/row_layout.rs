@@ -33,8 +33,9 @@ use super::super::{
         ImageAspectRatio, ImagePaddingUnit, StampImageLabels, StampImageOptions,
         StampImageSettings, StampSideLabelSettings, StampTextSettings,
     },
-    stamp_inner_border::{BorderStyleState, InnerBorderStyle, StampInnerBorder},
+    stamp_inner_border::{BorderStyleState, InnerBorderPaths, InnerBorderStyle, StampInnerBorder},
     stamp_rows::RowAlignment,
+    stamp_shape::StampShapeSpec,
     stamp_style::{
         NATIVE_STAMP_PHYSICAL_DIMS_MARKER, NATIVE_STAMP_STYLE_MARKER, StampNativeStyle,
         parse_physical_dims_marker,
@@ -133,6 +134,7 @@ pub(super) struct Item {
     pub(super) text_vertical_offset_mm: f64,
     pub(super) labels: Option<StampImageLabels>,
     pub(super) auto_expand: bool,
+    pub(super) shape: StampShapeSpec,
 }
 
 fn height(t: &MeasuredText) -> f64 {
@@ -880,9 +882,11 @@ pub(super) fn flush_onto_pages(
                     settings: page_settings.clone(),
                     layout,
                     images: Vec::new(),
+                    image_clips: Vec::new(),
                     text: Vec::new(),
                     frames: Vec::new(),
                     backgrounds: Vec::new(),
+                    shaped_backgrounds: Vec::new(),
                     inner_borders: Vec::new(),
                     rules: Vec::new(),
                     had_native_flow_override: false,
@@ -1189,6 +1193,21 @@ fn flush_with_gap(
                 caption: None,
                 labels: item_labels,
             });
+            let image_clip = if !item.shape.is_rectangle() {
+                let clip_inset = inner_edge_inset.map(|edge| edge + 0.15).unwrap_or_else(|| {
+                    if item.frame {
+                        (row.border / 2.0).max(0.05)
+                    } else {
+                        0.0
+                    }
+                });
+                item.shape
+                    .inset_outline_points(bounds, clip_inset)
+                    .or_else(|| Some(item.shape.outline_points(bounds)))
+            } else {
+                None
+            };
+            page.image_clips.push(image_clip);
         } else if let Some(labels) = item_labels {
             let box_inset = inner_edge_inset.map(|edge| edge + 0.4).unwrap_or(0.7);
             let positioned = super::super::stamp_image::prepare_box_labels(
@@ -1200,7 +1219,15 @@ fn flush_with_gap(
             page.text.extend(positioned);
         }
         if item.frame && row.border > 0.0 {
-            if item.outer_style.uses_legacy_rectangle() {
+            if !item.shape.is_rectangle() {
+                page.inner_borders
+                    .push(InnerBorderPaths::for_closed_polygon(
+                        item.shape.outline_points(bounds),
+                        row.border,
+                        item.outer_style.style,
+                        item.border_colour,
+                    ));
+            } else if item.outer_style.uses_legacy_rectangle() {
                 page.frames.push((bounds, row.border, item.border_colour));
             } else {
                 page.inner_borders.push(item.outer_style.outer_paths(
@@ -1211,12 +1238,17 @@ fn flush_with_gap(
             }
         }
         if let Some(inner) = item.inner_border
-            && let Some(paths) = inner.layout(bounds, row.border)?
+            && let Some(paths) = inner.layout_shaped(bounds, row.border, item.shape)?
         {
             page.inner_borders.push(paths);
         }
         if let Some(colour) = item.background {
-            page.backgrounds.push((bounds, colour));
+            if !item.shape.is_rectangle() {
+                page.shaped_backgrounds
+                    .push((item.shape.outline_points(bounds), colour));
+            } else {
+                page.backgrounds.push((bounds, colour));
+            }
         }
         if let Some(heading) = placed.heading {
             page.text.push(heading);

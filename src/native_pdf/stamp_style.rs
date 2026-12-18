@@ -1,7 +1,7 @@
 //! Per-stamp Native PDF styling overrides stored in SQLite (`stamps.native_style_json`)
 //! and emitted into `.stampalbum` files around individual `STAMP_ADD_IMG` / `STAMP_ADD` items.
 
-use super::colour::NamedColour;
+use super::{colour::NamedColour, stamp_shape::StampShape};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -345,6 +345,8 @@ impl StampLabelStyle {
 pub struct StampNativeStyle {
     // Frame & Background
     #[serde(default)]
+    pub stamp_shape: String,
+    #[serde(default)]
     pub background_color: String,
     #[serde(default)]
     pub border_color: String,
@@ -415,6 +417,7 @@ pub struct StampNativeStyle {
 impl Default for StampNativeStyle {
     fn default() -> Self {
         Self {
+            stamp_shape: String::new(),
             background_color: String::new(),
             border_color: String::new(),
             border_style: String::new(),
@@ -463,6 +466,18 @@ fn sanitize_token(raw: &str) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '#' | '.'))
         .collect()
+}
+
+fn normalize_stamp_shape(raw: &str) -> String {
+    let tok = sanitize_token(raw);
+    if tok.is_empty() {
+        return String::new();
+    }
+    match StampShape::parse(&tok) {
+        Ok(StampShape::Rectangle) => String::new(),
+        Ok(shape) => shape.as_canonical_token().to_string(),
+        Err(_) => String::new(),
+    }
 }
 
 fn normalize_border_style(raw: &str) -> String {
@@ -544,6 +559,9 @@ impl StampNativeStyle {
     /// Validate user-submitted style settings before saving to SQLite so collectors get
     /// immediate, plain-English feedback in the Stamp Style dialog instead of a PDF render error.
     pub fn validate(&self) -> Result<(), String> {
+        if !self.stamp_shape.trim().is_empty() {
+            StampShape::parse(&self.stamp_shape)?;
+        }
         validate_optional_color("Background color", &self.background_color)?;
         validate_optional_color("Outer border color", &self.border_color)?;
         if !self.border_style.trim().is_empty() {
@@ -613,6 +631,7 @@ impl StampNativeStyle {
 
     pub fn normalized(&self) -> Self {
         let mut out = Self {
+            stamp_shape: normalize_stamp_shape(&self.stamp_shape),
             background_color: sanitize_token(&self.background_color),
             border_color: sanitize_token(&self.border_color),
             border_style: normalize_border_style(&self.border_style),
@@ -693,7 +712,8 @@ impl StampNativeStyle {
 
     /// Returns whether any saved/restored stamp state command will be emitted before the stamp.
     pub fn has_pre_state_commands(&self) -> bool {
-        valid_color_or_none(&self.background_color).is_some()
+        !self.stamp_shape.is_empty()
+            || valid_color_or_none(&self.background_color).is_some()
             || valid_color_or_none(&self.border_color).is_some()
             || !self.border_style.is_empty()
             || self.inner_border_enabled
@@ -722,6 +742,9 @@ impl StampNativeStyle {
             return Vec::new();
         }
         let mut lines = vec!["NATIVE_STAMP_SETTINGS_SAVE".to_string()];
+        if !s.stamp_shape.is_empty() {
+            lines.push(format!("NATIVE_STAMP_SHAPE ({})", s.stamp_shape));
+        }
         if let Some(bg) = valid_color_or_none(&s.background_color) {
             lines.push(format!("NATIVE_STAMP_BACKGROUND ({bg})"));
         }

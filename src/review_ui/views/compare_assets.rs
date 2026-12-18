@@ -250,6 +250,7 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                     <div class='stampStylePrevMiddle'>
                         <div id='stampStylePrevLeft' class='stampStylePrevSideLabel stampStylePrevLeft'></div>
                         <div id='stampStylePrevBox' class='stampStylePrevBox'>
+                            <svg id='stampStylePrevShapeSvg' class='stampStylePrevShapeSvg' viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true' style='display:none;'></svg>
                             <div id='stampStylePrevInner' class='stampStylePrevInner'>
                                 <div id='stampStylePrevAbove' class='stampStylePrevLabel stampStylePrevAbove'></div>
                                 <div id='stampStylePrevImgWrap' class='stampStylePrevImgWrap'>
@@ -293,6 +294,61 @@ pub(super) fn render_stamp_style_modal_html() -> String {
                 </div>
 
                 <div id='stampStyleTab_frame' class='stampStyleTabPane is-active'>
+                    <div class='ssFieldGroup'>
+                        <div class='ssGroupTitle'>Stamp Mount Shape (Unusual Shapes)</div>
+                        <label class='ssField'>
+                            <span>Mount Frame Shape</span>
+                            <select id='ssStampShape' onchange='onStampStyleFieldInput()'>
+                                <option value=''>Rectangle (Default)</option>
+                                <optgroup label='Classic &amp; Rounded'>
+                                    <option value='ROUNDED_RECT'>Rounded Rectangle</option>
+                                    <option value='OVAL'>Oval / Circle</option>
+                                    <option value='DIAMOND'>Diamond (Rhombus)</option>
+                                </optgroup>
+                                <optgroup label='Polygons'>
+                                    <option value='HEXAGON'>Hexagon &#8212; Flat Top (Side Up)</option>
+                                    <option value='HEXAGON_POINTY'>Hexagon &#8212; Pointed Top (Corner Up)</option>
+                                    <option value='PENTAGON'>Pentagon &#8212; Pointed Top</option>
+                                    <option value='PENTAGON_FLAT'>Pentagon &#8212; Flat Top</option>
+                                    <option value='OCTAGON'>Octagon &#8212; Flat Top</option>
+                                    <option value='OCTAGON_POINTY'>Octagon &#8212; Pointed Top</option>
+                                </optgroup>
+                                <optgroup label='Triangles'>
+                                    <option value='TRIANGLE'>Triangle &#8212; Upright (Point Up)</option>
+                                    <option value='TRIANGLE_INV'>Triangle &#8212; Inverted (Point Down)</option>
+                                    <option value='RT_TRIANGLE_CU_L'>Right Triangle &#8212; Corner Up, Left</option>
+                                    <option value='RT_TRIANGLE_CU_R'>Right Triangle &#8212; Corner Up, Right</option>
+                                    <option value='RT_TRIANGLE_CD_L'>Right Triangle &#8212; Corner Down, Left</option>
+                                    <option value='RT_TRIANGLE_CD_R'>Right Triangle &#8212; Corner Down, Right</option>
+                                </optgroup>
+                                <optgroup label='Trapezoids &amp; Parallelograms'>
+                                    <option value='TRAPEZOID'>Trapezoid &#8212; Narrow Top</option>
+                                    <option value='TRAPEZOID_INV'>Trapezoid &#8212; Narrow Bottom</option>
+                                    <option value='PARALLELOGRAM_R'>Parallelogram &#8212; Lean Right</option>
+                                    <option value='PARALLELOGRAM_L'>Parallelogram &#8212; Lean Left</option>
+                                </optgroup>
+                                <optgroup label='Novelty &amp; Heraldic'>
+                                    <option value='ARCH'>Arch / Dome Top</option>
+                                    <option value='SHIELD'>Shield / Crest</option>
+                                    <option value='HEART'>Heart</option>
+                                </optgroup>
+                            </select>
+                        </label>
+                        <div class='stampStyleSwatches' aria-label='Quick stamp shape presets'>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("")'>Rect</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("HEXAGON")'>Hex Flat</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("HEXAGON_POINTY")'>Hex Pointy</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("TRIANGLE")'>Triangle</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("DIAMOND")'>Diamond</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("TRAPEZOID")'>Trapezoid</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("OVAL")'>Oval/Circle</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("OCTAGON")'>Octagon</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("ARCH")'>Arch</button>
+                            <button type='button' class='ssSwatch' onclick='setStampStyleShape("HEART")'>Heart</button>
+                        </div>
+                        <div class='ssInlineHelp' style='margin-top:5px;'>Clips the stamp image and draws vector outer &amp; inner borders in the selected shape (great for hexagonal, triangular, diamond, oval, and octagonal issues).</div>
+                    </div>
+
                     <div class='ssFieldGroup'>
                         <div class='ssGroupTitle'>Stamp Box Background</div>
                         <div class='ssColorControlRow'>
