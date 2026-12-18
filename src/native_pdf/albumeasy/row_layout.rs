@@ -1254,18 +1254,41 @@ fn flush_with_gap(
             page.text.push(heading);
         }
         if let Some(inside_text) = item.inside_text {
-            let v_offset =
+            let bw = bounds.right - bounds.left;
+            let bh = bounds.top - bounds.bottom;
+            let th = height(&inside_text);
+            let (h_offset, v_offset) =
                 if item.center_inside_text_vertically && item.text_vertical_offset_mm == 0.0 {
-                    let th = height(&inside_text);
-                    let bh = bounds.top - bounds.bottom;
-                    ((bh - th) / 2.0).max(0.5)
+                    use super::super::stamp_shape::StampShape;
+                    match item.shape.shape {
+                        StampShape::TriangleUp => {
+                            (item.text_horizontal_offset_mm, ((bh - th) * 0.62).max(0.5))
+                        }
+                        StampShape::TriangleDown => {
+                            (item.text_horizontal_offset_mm, ((bh - th) * 0.34).max(0.5))
+                        }
+                        StampShape::RightTriangle { corner_up, left } => {
+                            let auto_h = if item.text_horizontal_offset_mm == 0.0 {
+                                if left { -bw * 0.17 } else { bw * 0.17 }
+                            } else {
+                                item.text_horizontal_offset_mm
+                            };
+                            let auto_v = if corner_up {
+                                ((bh - th) * 0.68).max(0.5)
+                            } else {
+                                ((bh - th) * 0.28).max(0.5)
+                            };
+                            (auto_h, auto_v)
+                        }
+                        _ => (item.text_horizontal_offset_mm, ((bh - th) / 2.0).max(0.5)),
+                    }
                 } else {
-                    item.text_vertical_offset_mm
+                    (item.text_horizontal_offset_mm, item.text_vertical_offset_mm)
                 };
             page.text.push(position_inside_text(
                 inside_text,
                 bounds,
-                item.text_horizontal_offset_mm,
+                h_offset,
                 v_offset,
                 item.inside_text_colour.unwrap_or(item.text_colour),
             )?);

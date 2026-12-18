@@ -38,7 +38,7 @@ Welcome to *Stamp Album Generator 2*! Whether you are organizing a lifelong worl
     [
       #text(weight: "bold", size: 12pt, fill: rgb("#1B365D"))[Built-In Native PDF Engine — Ready Out of the Box!] \
       #v(4pt)
-      Starting in *version 1.16*, Stamp Album Generator 2 includes a complete, built-in *Native PDF* vector engine as the default renderer—*no external AlbumEasy installation is required!* Instead of spending hours measuring boxes or typing layout codes, the program looks up stamp dimensions, issue dates, catalog numbers, and specimen photos, saves your layout in the modern `.stampalbum` format (plus an AlbumEasy-compatible `.txt` backup), and renders publication-grade vector PDF pages in milliseconds.
+      Starting in *version 1.16*, Stamp Album Generator 2 includes a complete, built-in *Native PDF* vector engine as the default renderer—*no external AlbumEasy installation is required!* Instead of spending hours measuring boxes or typing layout codes, the program looks up stamp dimensions, issue dates, catalog numbers, and specimen photos, saves your layout in the modern `.stampalbum` format (with on-demand classic AlbumEasy `.txt` export available anytime), and renders publication-grade vector PDF pages in milliseconds.
     ],
   )
 ]

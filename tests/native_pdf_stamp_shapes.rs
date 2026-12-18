@@ -30,6 +30,19 @@ fn frozen_stamp_shapes_v1_fixture_renders_cleanly_in_native_pdf() {
             .expect("read showcase pdf")
             .starts_with(b"%PDF-")
     );
+
+    if std::env::var_os("UPDATE_STAMP_SHAPES_PDFS").is_some() {
+        fs::copy(
+            &out_pdf,
+            Path::new("tests/fixtures/albumeasy/stamp-shapes-v1/album-native.pdf"),
+        )
+        .expect("update album-native.pdf");
+        fs::copy(
+            &showcase_pdf,
+            Path::new("tests/fixtures/albumeasy/stamp-shapes-v1/all-in-one-compare-native.pdf"),
+        )
+        .expect("update all-in-one-compare-native.pdf");
+    }
 }
 
 #[test]
