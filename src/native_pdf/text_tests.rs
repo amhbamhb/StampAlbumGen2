@@ -212,3 +212,60 @@ minimum_height_mm = 0
     assert!(err.contains("Config Editor"), "{err}");
     Ok(())
 }
+
+#[test]
+fn wrapped_to_width_preserves_explicit_breaks_overlong_words_and_exact_widths() -> Result<()> {
+    let text = MeasuredText::new(
+        "HN",
+        8.0,
+        "First  paragraph with   several words to wrap cleanly\n\nSupercalifragilisticexpialidocious end",
+    )?;
+    let wrapped = text.wrapped_to_width(25.0)?;
+    // Blank line from explicit `\n\n` is preserved.
+    assert!(
+        wrapped
+            .lines
+            .iter()
+            .any(|l| l.text.is_empty() && l.width_mm == 0.0),
+        "expected preserved blank line in {:?}",
+        wrapped.lines
+    );
+    // Every wrapped line must fit within 25.0 mm and match exact fresh measurement.
+    for line in &wrapped.lines {
+        assert!(
+            line.width_mm <= 25.0 + 1e-9,
+            "line {:?} exceeded 25mm: {}",
+            line.text,
+            line.width_mm
+        );
+        if !line.text.is_empty() {
+            let fresh = text.with_text(&line.text)?;
+            assert!(
+                (fresh.lines[0].width_mm - line.width_mm).abs() < 1e-9,
+                "width mismatch for {:?}: {} vs {}",
+                line.text,
+                line.width_mm,
+                fresh.lines[0].width_mm
+            );
+        }
+    }
+    // Reconstructed text contains all original words without loss.
+    let joined: String = wrapped
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(joined.contains("First"));
+    assert!(joined.contains("cleanly"));
+    assert!(joined.contains("end"));
+
+    // Width narrower than a single glyph still returns a clear error.
+    let too_narrow = MeasuredText::new("HN", 12.0, "W")?.wrapped_to_width(0.1);
+    assert!(
+        too_narrow
+            .err()
+            .is_some_and(|e| e.contains("narrower than a single glyph"))
+    );
+    Ok(())
+}

@@ -9,6 +9,7 @@ use super::{
     units::{mm_to_points, points_to_mm},
 };
 use oxidize_pdf::Image;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub(super) const STAMP_IMAGE_LABEL_GAP_MM: f64 = 1.0;
@@ -219,7 +220,87 @@ pub struct StampImageSettings {
     pub labels: Option<StampImageLabels>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct PreparedImageCacheKey {
+    path: PathBuf,
+    grayscale: bool,
+    rotation_deg_bits: u64,
+    rotation_fill_rgb: Option<[u8; 3]>,
+    shaped_matte_fill_rgb: Option<[u8; 3]>,
+}
+
+/// Occurrence-counted cache for prepared `oxidize_pdf::Image` payloads.
+///
+/// Images that appear only once are never stored in the cache (zero extra RAM).
+/// Images that appear `K >= 2` times are decoded/transformed once, cloned for
+/// uses `1..K`, and moved out on the final use.
+#[derive(Default)]
+pub(crate) struct PreparedImageCache {
+    remaining_uses: HashMap<PreparedImageCacheKey, usize>,
+    entries: HashMap<PreparedImageCacheKey, Image>,
+    #[cfg(test)]
+    load_count: usize,
+}
+
+impl PreparedImageCache {
+    pub(crate) fn record_use(&mut self, settings: &StampImageSettings) {
+        let key = settings.cache_key();
+        *self.remaining_uses.entry(key).or_insert(0) += 1;
+    }
+
+    fn take_or_load<F>(&mut self, key: PreparedImageCacheKey, loader: F) -> Result<Image>
+    where
+        F: FnOnce() -> Result<Image>,
+    {
+        let remaining = self.remaining_uses.get_mut(&key).map(|count| {
+            *count = count.saturating_sub(1);
+            *count
+        });
+        if let Some(0) = remaining {
+            self.remaining_uses.remove(&key);
+            if let Some(cached) = self.entries.remove(&key) {
+                return Ok(cached);
+            }
+            #[cfg(test)]
+            {
+                self.load_count += 1;
+            }
+            return loader();
+        }
+        if let Some(cached) = self.entries.get(&key) {
+            return Ok(cached.clone());
+        }
+        #[cfg(test)]
+        {
+            self.load_count += 1;
+        }
+        let image = loader()?;
+        if remaining.is_some_and(|r| r > 0) {
+            self.entries.insert(key, image.clone());
+        }
+        Ok(image)
+    }
+}
+
 impl StampImageSettings {
+    fn cache_key(&self) -> PreparedImageCacheKey {
+        let rotation_deg = super::stamp_style::normalize_rotation_deg(self.options.rotation_deg);
+        let rotation_deg_bits = rotation_deg.map_or(0u64, |d| {
+            if d == 0.0 {
+                0.0f64.to_bits()
+            } else {
+                d.to_bits()
+            }
+        });
+        PreparedImageCacheKey {
+            path: self.image_path.clone(),
+            grayscale: self.options.grayscale,
+            rotation_deg_bits,
+            rotation_fill_rgb: rotation_deg.and(self.options.rotation_fill_rgb),
+            shaped_matte_fill_rgb: self.options.shaped_matte_fill_rgb,
+        }
+    }
+
     /// Uses the mounting frame for text anchors while fitting the illustration
     /// inside the physical stamp area. The source image scale is unchanged.
     pub fn with_stamp_box(mut self, geometry: &StampBoxGeometry) -> Self {
@@ -275,6 +356,14 @@ impl StampImageSettings {
     }
 
     pub(crate) fn prepare(&self, page: &PageLayout) -> Result<PreparedStampImage> {
+        self.prepare_with_cache(page, None)
+    }
+
+    pub(crate) fn prepare_with_cache(
+        &self,
+        page: &PageLayout,
+        cache: Option<&mut PreparedImageCache>,
+    ) -> Result<PreparedStampImage> {
         self.validate_numbers()?;
         if !contains(page.content_bounds, self.box_bounds) {
             return Err(format!(
@@ -311,63 +400,69 @@ impl StampImageSettings {
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
         let needs_matte_fill = self.options.shaped_matte_fill_rgb.is_some();
-        let image = if self.options.grayscale
-            || rotation_deg.is_some()
-            || is_png
-            || needs_matte_fill
-        {
-            let decoded = image::open(&self.image_path).map_err(|error| {
-                format!(
-                    "Cannot load native stamp image {}: {error}",
-                    self.image_path.display()
-                )
-            })?;
-            let decoded = if let Some(matte_rgb) = self.options.shaped_matte_fill_rgb {
-                let matte_applied =
-                    prepare_shaped_matte_and_grayscale(decoded, self.options.grayscale, matte_rgb);
-                apply_grayscale_and_rotation(
-                    matte_applied,
-                    false,
-                    rotation_deg,
-                    self.options.rotation_fill_rgb,
-                )
-            } else {
-                apply_grayscale_and_rotation(
-                    decoded,
-                    self.options.grayscale,
-                    rotation_deg,
-                    self.options.rotation_fill_rgb,
-                )
-            };
-            if self.options.grayscale && rotation_deg.is_none() && !needs_matte_fill {
-                let grayscale = decoded.to_luma8();
-                Image::from_gray_data(grayscale.into_raw(), decoded.width(), decoded.height())
-                    .map_err(|error| {
-                        format!(
-                            "Cannot prepare grayscale native stamp image {}: {error}",
-                            self.image_path.display()
-                        )
-                    })?
-            } else {
-                Image::from_rgba_data(
-                    decoded.to_rgba8().into_raw(),
-                    decoded.width(),
-                    decoded.height(),
-                )
-                .map_err(|error| {
+        let load_image = || -> Result<Image> {
+            if self.options.grayscale || rotation_deg.is_some() || is_png || needs_matte_fill {
+                let decoded = image::open(&self.image_path).map_err(|error| {
                     format!(
-                        "Cannot prepare native stamp image {}: {error}",
+                        "Cannot load native stamp image {}: {error}",
                         self.image_path.display()
                     )
-                })?
+                })?;
+                let decoded = if let Some(matte_rgb) = self.options.shaped_matte_fill_rgb {
+                    let matte_applied = prepare_shaped_matte_and_grayscale(
+                        decoded,
+                        self.options.grayscale,
+                        matte_rgb,
+                    );
+                    apply_grayscale_and_rotation(
+                        matte_applied,
+                        false,
+                        rotation_deg,
+                        self.options.rotation_fill_rgb,
+                    )
+                } else {
+                    apply_grayscale_and_rotation(
+                        decoded,
+                        self.options.grayscale,
+                        rotation_deg,
+                        self.options.rotation_fill_rgb,
+                    )
+                };
+                if self.options.grayscale && rotation_deg.is_none() && !needs_matte_fill {
+                    let grayscale = decoded.to_luma8();
+                    Image::from_gray_data(grayscale.into_raw(), decoded.width(), decoded.height())
+                        .map_err(|error| {
+                            format!(
+                                "Cannot prepare grayscale native stamp image {}: {error}",
+                                self.image_path.display()
+                            )
+                        })
+                } else {
+                    Image::from_rgba_data(
+                        decoded.to_rgba8().into_raw(),
+                        decoded.width(),
+                        decoded.height(),
+                    )
+                    .map_err(|error| {
+                        format!(
+                            "Cannot prepare native stamp image {}: {error}",
+                            self.image_path.display()
+                        )
+                    })
+                }
+            } else {
+                Image::from_file(&self.image_path).map_err(|error| {
+                    format!(
+                        "Cannot load native stamp image {}: {error}",
+                        self.image_path.display()
+                    )
+                })
             }
+        };
+        let image = if let Some(cache) = cache {
+            cache.take_or_load(self.cache_key(), load_image)?
         } else {
-            Image::from_file(&self.image_path).map_err(|error| {
-                format!(
-                    "Cannot load native stamp image {}: {error}",
-                    self.image_path.display()
-                )
-            })?
+            load_image()?
         };
 
         let box_width = self.box_bounds.right - self.box_bounds.left;

@@ -846,14 +846,15 @@ fn save_pdf(
                 graphics.close_path().fill().restore_state();
             }
         }
-        for (image_index, stamp) in stamps.iter().enumerate() {
-            let name = if stamps.len() == 1 {
+        let stamp_count = stamps.len();
+        for (image_index, stamp) in stamps.into_iter().enumerate() {
+            let name = if stamp_count == 1 {
                 "native_stamp_image".to_string()
             } else {
                 format!("native_stamp_image_{image_index}")
             };
-            if let Some(image) = &stamp.image {
-                page.add_image(&name, image.clone());
+            if let Some(image) = stamp.image {
+                page.add_image(&name, image);
                 let bounds = stamp.image_bounds;
                 let clip_poly = image_clips
                     .get(image_index)
@@ -888,27 +889,27 @@ fn save_pdf(
                 }
             }
             for (text, kind) in [
-                (stamp.heading.as_ref(), "stamp heading"),
-                (stamp.caption.as_ref(), "stamp caption"),
+                (stamp.heading, "stamp heading"),
+                (stamp.caption, "stamp caption"),
             ] {
                 if let Some(text) = text {
                     draw_text_lines(
                         &mut page,
-                        text.font.clone(),
+                        text.font,
                         text.size_pt,
                         text.colour,
-                        text.lines.clone(),
+                        text.lines,
                         kind,
                     )?;
                 }
             }
-            for label in &stamp.labels {
+            for label in stamp.labels {
                 draw_text_lines(
                     &mut page,
-                    label.font.clone(),
+                    label.font,
                     label.size_pt,
                     label.colour,
-                    label.lines.clone(),
+                    label.lines,
                     "stamp image label",
                 )?;
             }
@@ -1082,6 +1083,12 @@ pub(crate) fn write_imported_album_pdf(
     pages: Vec<ImportedPdfPage>,
     output: &Path,
 ) -> Result<()> {
+    let mut image_cache = super::stamp_image::PreparedImageCache::default();
+    for page in &pages {
+        for image in &page.images {
+            image_cache.record_use(image);
+        }
+    }
     let prepared = pages
         .into_iter()
         .map(|page| {
@@ -1089,9 +1096,11 @@ pub(crate) fn write_imported_album_pdf(
                 .images
                 .iter()
                 .map(|image| {
-                    image.prepare(&page.layout).map_err(|error| {
-                        format!("Imported image {}: {error}", image.image_path.display())
-                    })
+                    image
+                        .prepare_with_cache(&page.layout, Some(&mut image_cache))
+                        .map_err(|error| {
+                            format!("Imported image {}: {error}", image.image_path.display())
+                        })
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(PreparedPdfPage {

@@ -1048,3 +1048,72 @@ fn grayscale_rotated_stamp_preserves_colored_mount_fill() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn prepared_image_cache_deduplicates_repeated_assets_and_evicts_on_final_use() -> Result<()> {
+    let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let shared_png = temporary.path().join("shared_placeholder.png");
+    let unique_png = temporary.path().join("unique_stamp.png");
+    image::RgbImage::from_pixel(64, 48, image::Rgb([180, 180, 180]))
+        .save(&shared_png)
+        .map_err(|error| error.to_string())?;
+    image::RgbImage::from_pixel(64, 48, image::Rgb([40, 90, 160]))
+        .save(&unique_png)
+        .map_err(|error| error.to_string())?;
+
+    let make_settings = |path: &std::path::Path| StampImageSettings {
+        image_path: path.to_path_buf(),
+        box_bounds: Bounds {
+            left: 40.0,
+            bottom: 40.0,
+            right: 100.0,
+            top: 100.0,
+        },
+        image_scale_pt_per_pixel: 0.5,
+        options: StampImageOptions::default(),
+        image_padding_horizontal_mm: 0.0,
+        image_padding_vertical_mm: 0.0,
+        text_gap_mm: 0.0,
+        heading: None,
+        caption: None,
+        labels: None,
+    };
+
+    let s_shared = make_settings(&shared_png);
+    let s_unique = make_settings(&unique_png);
+    let mut cache = PreparedImageCache::default();
+    cache.record_use(&s_shared);
+    cache.record_use(&s_shared);
+    cache.record_use(&s_shared);
+    cache.record_use(&s_unique);
+
+    let layout = page_layout()?;
+    let p1 = s_shared.prepare_with_cache(&layout, Some(&mut cache))?;
+    let p2 = s_shared.prepare_with_cache(&layout, Some(&mut cache))?;
+    assert_eq!(
+        cache.entries.len(),
+        1,
+        "shared asset cached while uses remain"
+    );
+    let p3 = s_shared.prepare_with_cache(&layout, Some(&mut cache))?;
+    assert_eq!(
+        cache.entries.len(),
+        0,
+        "shared asset must be evicted on final use to release memory"
+    );
+    let pu = s_unique.prepare_with_cache(&layout, Some(&mut cache))?;
+    assert_eq!(
+        cache.entries.len(),
+        0,
+        "single-use asset must never be retained in cache"
+    );
+    assert_eq!(
+        cache.load_count, 2,
+        "expected exactly 2 disk loads (1 for 3x shared + 1 for 1x unique)"
+    );
+    assert_eq!(p1.image.as_ref().map(|i| i.width()), Some(64));
+    assert_eq!(p2.image.as_ref().map(|i| i.width()), Some(64));
+    assert_eq!(p3.image.as_ref().map(|i| i.width()), Some(64));
+    assert_eq!(pu.image.as_ref().map(|i| i.width()), Some(64));
+    Ok(())
+}

@@ -265,39 +265,94 @@ impl MeasuredText {
         if !width_mm.is_finite() || width_mm <= 0.0 {
             return Err("Text wrap width must be finite and positive".into());
         }
-        let mut lines = Vec::new();
+        let space_pt = measure_text(" ", &self.font, self.size_pt);
+        let mut measured_lines = Vec::with_capacity(self.lines.len());
+        let mut char_buf = [0u8; 4];
+
+        let push_measured =
+            |out: &mut Vec<MeasuredLine>, text: String, font: &Font, size_pt: f64| {
+                let width_mm = if text.is_empty() {
+                    0.0
+                } else {
+                    points_to_mm(measure_text(&text, font, size_pt))
+                };
+                out.push(MeasuredLine { text, width_mm });
+            };
+
         for source in &self.lines {
             let mut line = String::new();
+            let mut line_pt = 0.0f64;
             for word in source.text.split_whitespace() {
-                let candidate = if line.is_empty() {
-                    word.to_string()
+                let word_pt = measure_text(word, &self.font, self.size_pt);
+                let candidate_pt = if line.is_empty() {
+                    word_pt
                 } else {
-                    format!("{line} {word}")
+                    line_pt + space_pt + word_pt
                 };
-                if self.with_text(&candidate)?.lines[0].width_mm <= width_mm {
-                    line = candidate;
+                if points_to_mm(candidate_pt) <= width_mm {
+                    if !line.is_empty() {
+                        line.push(' ');
+                    }
+                    line.push_str(word);
+                    line_pt = candidate_pt;
                     continue;
                 }
                 if !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
+                    push_measured(
+                        &mut measured_lines,
+                        std::mem::take(&mut line),
+                        &self.font,
+                        self.size_pt,
+                    );
+                    line_pt = 0.0;
+                }
+                // Fast path: if the word itself fits on a fresh line, place it directly
+                // without dropping into char-by-char measurement.
+                if points_to_mm(word_pt) <= width_mm {
+                    line.push_str(word);
+                    line_pt = word_pt;
+                    continue;
                 }
                 for character in word.chars() {
-                    let candidate = format!("{line}{character}");
-                    if self.with_text(&candidate)?.lines[0].width_mm > width_mm {
+                    let ch_str = character.encode_utf8(&mut char_buf);
+                    let ch_pt = measure_text(ch_str, &self.font, self.size_pt);
+                    if points_to_mm(line_pt + ch_pt) > width_mm {
                         if line.is_empty() {
                             return Err("Text wrap width is narrower than a single glyph".into());
                         }
-                        lines.push(std::mem::take(&mut line));
-                        if self.with_text(&character.to_string())?.lines[0].width_mm > width_mm {
+                        push_measured(
+                            &mut measured_lines,
+                            std::mem::take(&mut line),
+                            &self.font,
+                            self.size_pt,
+                        );
+                        line_pt = 0.0;
+                        if points_to_mm(ch_pt) > width_mm {
                             return Err("Text wrap width is narrower than a single glyph".into());
                         }
                     }
                     line.push(character);
+                    line_pt += ch_pt;
                 }
             }
-            lines.push(line);
+            push_measured(&mut measured_lines, line, &self.font, self.size_pt);
         }
-        self.with_text(&lines.join("\n"))
+
+        if measured_lines
+            .iter()
+            .any(|l| !l.width_mm.is_finite() || !mm_to_points(l.width_mm).is_finite())
+        {
+            return Err(TextValidationError::Overflow.to_generic_message());
+        }
+
+        Ok(Self {
+            font: self.font.clone(),
+            size_pt: self.size_pt,
+            lines: measured_lines,
+            ascent_mm: self.ascent_mm,
+            descent_mm: self.descent_mm,
+            line_advance_mm: self.line_advance_mm,
+        })
     }
 
     fn new_with_font_checked(
