@@ -11,8 +11,7 @@ pub use placeholders::{
 pub use stamp_loader::fetch_and_filter_stamps;
 pub(crate) use stamp_loader::{
     StoredColnectMeta, build_stamp_from_stub_and_meta, empty_stamp_stub,
-    fetch_and_filter_stamps_for_selection_with_catalog, fetch_and_filter_stamps_with_catalog,
-    load_stamp_stub_and_meta_by_rowid,
+    fetch_all_stamps_grouped_by_series, load_stamp_stub_and_meta_by_rowid,
 };
 pub use templates::{
     RowSpacingMode, StampDiag, build_date_page_text_centre_template,

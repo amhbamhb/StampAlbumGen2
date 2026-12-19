@@ -12,7 +12,6 @@ use super::stamp_text::load_effective_stamp_text_policy;
 use crate::album_globals::globals::{compute_usable_height, write_globals};
 use crate::album_globals::selection::PreparedPdfStamps;
 use crate::config::{Config, load_effective_config};
-use crate::db_utils::get_all_series;
 use crate::db_utils::text_blocks::{
     AlbumTextBlock, emit_text_block_for_album, list_enabled_text_blocks,
 };
@@ -618,7 +617,6 @@ where
 
     let series_order = config.series_order.clone().map(|s| s.as_str().to_string());
     let series_order_slice = series_order.as_deref();
-    let _series_list = get_all_series(conn, series_order_slice).expect("Failed to get series");
 
     let default_catalog_code = config.effective_default_catalog_code();
     let mut ctx = PageGenerationContext {
@@ -656,7 +654,22 @@ where
     };
 
     let t_series_loop = std::time::Instant::now();
-    let mut db_fetch_elapsed = std::time::Duration::ZERO;
+    let t_bulk_fetch = std::time::Instant::now();
+    let mut bulk_stamps = if prepared.is_none() {
+        Some(
+            super::helpers::fetch_all_stamps_grouped_by_series(
+                conn,
+                passed_start_year,
+                passed_end_year,
+                &default_catalog_code,
+                false,
+            )
+            .expect("Failed to load album stamps"),
+        )
+    } else {
+        None
+    };
+    let mut db_fetch_elapsed = t_bulk_fetch.elapsed();
     let mut layout_emit_elapsed = std::time::Duration::ZERO;
     super::for_each_series(conn, series_order_slice, |_series_idx, series| {
         if let Some(cb) = page_callback.as_mut() {
@@ -665,15 +678,10 @@ where
         let t_fetch = std::time::Instant::now();
         let stamps_vec = if let Some(selected) = prepared.as_ref() {
             selected.get(series).cloned().unwrap_or_default()
+        } else if let Some(grouped) = bulk_stamps.as_mut() {
+            grouped.remove(series).unwrap_or_default()
         } else {
-            super::helpers::fetch_and_filter_stamps_with_catalog(
-                conn,
-                series,
-                passed_start_year,
-                passed_end_year,
-                &default_catalog_code,
-            )
-            .expect("Failed to get stamps")
+            Vec::new()
         };
         db_fetch_elapsed += t_fetch.elapsed();
         if prepared.is_some() && stamps_vec.is_empty() {

@@ -542,31 +542,39 @@ impl PageGenerationContext<'_> {
             .map(|v| crate::catalog::normalize_catalog_type(v))
             .filter(|v| !v.trim().is_empty());
 
-        let db_catalog_code = stamp
-            .attrs
-            .get("year")
-            .and_then(|v| v.trim().parse::<i32>().ok())
-            .and_then(|year| {
-                let sg_db = stamp.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("");
-                if sg_db.is_empty() {
-                    return None;
-                }
-                self.conn
-                    .query_row(
-                        "SELECT COALESCE(catalog_code, '')
-                         FROM stamps
-                         WHERE series = ?1
-                           AND year = ?2
-                           AND sg_number = ?3
-                         ORDER BY CASE WHEN image_path = ?4 THEN 0 ELSE 1 END, rowid DESC
-                         LIMIT 1",
-                        [series, &year.to_string(), sg_db, image_path],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .ok()
-                    .map(|v| crate::catalog::normalize_catalog_type(&v))
-                    .filter(|v| !v.trim().is_empty())
-            });
+        let db_catalog_code = if stamp.attrs.get("_db_catalog_code_loaded").is_some() {
+            stamp
+                .attrs
+                .get("db_catalog_code")
+                .map(|v| crate::catalog::normalize_catalog_type(v))
+                .filter(|v| !v.trim().is_empty())
+        } else {
+            stamp
+                .attrs
+                .get("year")
+                .and_then(|v| v.trim().parse::<i32>().ok())
+                .and_then(|year| {
+                    let sg_db = stamp.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("");
+                    if sg_db.is_empty() {
+                        return None;
+                    }
+                    self.conn
+                        .query_row(
+                            "SELECT COALESCE(catalog_code, '')
+                             FROM stamps
+                             WHERE series = ?1
+                               AND year = ?2
+                               AND sg_number = ?3
+                             ORDER BY CASE WHEN image_path = ?4 THEN 0 ELSE 1 END, rowid DESC
+                             LIMIT 1",
+                            [series, &year.to_string(), sg_db, image_path],
+                            |row| row.get::<_, String>(0),
+                        )
+                        .ok()
+                        .map(|v| crate::catalog::normalize_catalog_type(&v))
+                        .filter(|v| !v.trim().is_empty())
+                })
+        };
 
         db_catalog_code.or(explicit_code).unwrap_or(default_code)
     }

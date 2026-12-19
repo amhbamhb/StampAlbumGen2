@@ -385,31 +385,64 @@ fn enforce_runtime_schema_compatibility(conn: &Connection) -> Result<()> {
         ],
     )?;
 
-    conn.execute(
-        "UPDATE stamps
-         SET uniq_key = lower(coalesce(country,'')) || '|' || coalesce(series,'') || '|' || coalesce(sg_number,'')
-         WHERE uniq_key IS NULL OR uniq_key = ''",
-        [],
-    )?;
+    let has_unique_uniq_key_idx: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='stamps_unique_uniq_key')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|v| v != 0)
+        .unwrap_or(false);
 
-    let dup_groups: i64 = conn.query_row(
-        "SELECT COUNT(*)
-         FROM (
-             SELECT uniq_key
-             FROM stamps
-             GROUP BY uniq_key
-             HAVING COUNT(*) > 1
-         )",
-        [],
-        |r| r.get(0),
-    )?;
-    if dup_groups == 0 {
+    let needs_uniq_key_backfill: bool = if has_unique_uniq_key_idx {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM stamps WHERE uniq_key IS NULL OR uniq_key = '' LIMIT 1)",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|v| v != 0)
+        .unwrap_or(true)
+    } else {
+        true
+    };
+
+    if needs_uniq_key_backfill {
         conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS stamps_unique_uniq_key ON stamps(uniq_key)",
+            "UPDATE stamps
+             SET uniq_key = lower(coalesce(country,'')) || '|' || coalesce(series,'') || '|' || coalesce(sg_number,'')
+             WHERE uniq_key IS NULL OR uniq_key = ''",
             [],
         )?;
     }
 
+    if !has_unique_uniq_key_idx {
+        let dup_groups: i64 = conn.query_row(
+            "SELECT COUNT(*)
+             FROM (
+                 SELECT uniq_key
+                 FROM stamps
+                 GROUP BY uniq_key
+                 HAVING COUNT(*) > 1
+             )",
+            [],
+            |r| r.get(0),
+        )?;
+        if dup_groups == 0 {
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS stamps_unique_uniq_key ON stamps(uniq_key)",
+                [],
+            )?;
+        }
+    }
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_stamps_series_year_sg ON stamps (series, year, sg_number)",
+        [],
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_stamps_year ON stamps (year)",
+        [],
+    )?;
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_colnect_stamps_sg_number ON colnect_stamps (sg_number)",
         [],

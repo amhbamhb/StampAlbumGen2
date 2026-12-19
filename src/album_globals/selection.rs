@@ -1,4 +1,4 @@
-use super::{Stamp, generator::helpers::fetch_and_filter_stamps_for_selection_with_catalog};
+use super::{Stamp, generator::helpers::fetch_all_stamps_grouped_by_series};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -66,15 +66,17 @@ fn load_stamps(
 ) -> rusqlite::Result<PreparedPdfStamps> {
     let default_catalog_code =
         crate::config::load_effective_config("config.toml").effective_default_catalog_code();
-    let mut prepared = HashMap::new();
-    for series in crate::db_utils::get_all_series(conn, None)? {
-        let stamps = fetch_and_filter_stamps_for_selection_with_catalog(
-            conn,
-            &series,
-            start_year,
-            end_year,
-            &default_catalog_code,
-        )?;
+    let all_series = crate::db_utils::get_all_series(conn, None)?;
+    let mut grouped = fetch_all_stamps_grouped_by_series(
+        conn,
+        start_year,
+        end_year,
+        &default_catalog_code,
+        true,
+    )?;
+    let mut prepared = HashMap::with_capacity(all_series.len());
+    for series in all_series {
+        let stamps = grouped.remove(&series).unwrap_or_default();
         prepared.insert(series, stamps);
     }
     Ok(prepared)

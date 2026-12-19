@@ -234,20 +234,11 @@ pub fn get_stamps_by_country_series(
     Ok(results)
 }
 
-/// Get stamps by series and year.
-pub fn get_stamps_by_series(
-    conn: &Connection,
-    series: &str,
-    _year: &str,
-) -> Result<Vec<StampStub>> {
-    // Query local stamps table directly. The external crate currently
-    // contains a stubbed implementation that returns an empty vec, which
-    // causes the generator to emit no stamps. Use a conservative select
-    // mapping the common StampStub fields used by the generator.
-    let mut stmt = conn.prepare(
-        "SELECT year, month, month_num, day, sg_number, type, '' as stamp_type, denomination, color, description, '' as desc, '' as catalog_num, stamps_issued, mint_condition, unused, used, letter_fdc, currency, image_path, remote_image_url, original_image_url, image_width_px, image_height_px, watermark, design, engraving, perforation, series, context, issue_location, quantity_printed, 0 as multi_perf FROM stamps WHERE series = ?1 ORDER BY year"
-    )?;
-    let stamp_iter = stmt.query_map(params![series], |row| {
+/// Get stamps by series and optional single year (`"0"` or empty returns all years).
+pub fn get_stamps_by_series(conn: &Connection, series: &str, year: &str) -> Result<Vec<StampStub>> {
+    let target_year = year.trim().parse::<i32>().ok().filter(|&y| y > 0);
+    let base_select = "SELECT year, month, month_num, day, sg_number, type, '' as stamp_type, denomination, color, description, '' as desc, '' as catalog_num, stamps_issued, mint_condition, unused, used, letter_fdc, currency, image_path, remote_image_url, original_image_url, image_width_px, image_height_px, watermark, design, engraving, perforation, series, context, issue_location, quantity_printed, 0 as multi_perf FROM stamps";
+    let row_mapper = |row: &rusqlite::Row<'_>| -> Result<StampStub> {
         Ok(StampStub {
             year: row.get::<_, Option<i32>>(0)?.unwrap_or_default(),
             month: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
@@ -282,10 +273,22 @@ pub fn get_stamps_by_series(
             quantity_printed: row.get::<_, Option<String>>(30)?.unwrap_or_default(),
             multi_perf: row.get::<_, i32>(31)? != 0,
         })
-    })?;
+    };
     let mut results = Vec::new();
-    for s in stamp_iter {
-        results.push(s?);
+    if let Some(y) = target_year {
+        let mut stmt = conn.prepare(&format!(
+            "{base_select} WHERE series = ?1 AND year = ?2 ORDER BY year"
+        ))?;
+        let stamp_iter = stmt.query_map(params![series, y], row_mapper)?;
+        for s in stamp_iter {
+            results.push(s?);
+        }
+    } else {
+        let mut stmt = conn.prepare(&format!("{base_select} WHERE series = ?1 ORDER BY year"))?;
+        let stamp_iter = stmt.query_map(params![series], row_mapper)?;
+        for s in stamp_iter {
+            results.push(s?);
+        }
     }
     Ok(results)
 }
