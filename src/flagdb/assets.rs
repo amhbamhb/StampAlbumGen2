@@ -47,11 +47,25 @@ fn validate(bytes: &[u8], extension: &str) -> AssetResult<()> {
 }
 
 fn valid_file(path: &Path) -> AssetResult<()> {
-    let bytes = fs::read(path)?;
-    validate(
-        &bytes,
-        path.extension().and_then(|ext| ext.to_str()).unwrap_or(""),
-    )
+    let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+    match ext {
+        "png" => {
+            // Fast header-only PNG signature + IHDR validation (avoids full pixel decode on cache hits).
+            let reader = image::ImageReader::open(path)?.with_guessed_format()?;
+            if reader.format() != Some(image::ImageFormat::Png) {
+                return Err("Cached flag file is not a valid PNG".into());
+            }
+            let (w, h) = reader.into_dimensions()?;
+            if w == 0 || h == 0 {
+                return Err("Cached flag PNG has zero dimensions".into());
+            }
+            Ok(())
+        }
+        _ => {
+            let bytes = fs::read(path)?;
+            validate(&bytes, ext)
+        }
+    }
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> AssetResult<()> {
@@ -226,7 +240,14 @@ pub(super) fn copy_to_album(source: &Path, dir: &Path) -> AssetResult<String> {
         .and_then(|ext| ext.to_str())
         .ok_or("Flag extension missing")?;
     let path = dir.join(format!("flag_placeholder.{extension}"));
-    write_atomic(&path, &fs::read(source)?)?;
+    let src_bytes = fs::read(source)?;
+    if fs::read(&path)
+        .ok()
+        .is_some_and(|existing| existing == src_bytes)
+    {
+        return Ok(path.to_string_lossy().to_string());
+    }
+    write_atomic(&path, &src_bytes)?;
     Ok(path.to_string_lossy().to_string())
 }
 

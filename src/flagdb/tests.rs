@@ -42,3 +42,55 @@ fn nexperts_asset_extraction_handles_multibyte_utf8_near_window_boundaries() {
         Some("https://countries.nexperts.nl/coa/fr.png")
     );
 }
+
+#[test]
+fn ensure_coat_of_arms_hits_cached_png_without_any_network_calls() {
+    use async_trait::async_trait;
+    use reqwest::{StatusCode, header::HeaderMap};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct PanicOnNetworkFetcher {
+        calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl Fetcher for PanicOnNetworkFetcher {
+        async fn fetch_text(&self, url: &str) -> Result<(StatusCode, String), reqwest::Error> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            panic!("Unexpected network fetch_text on cached PNG coat of arms: {url}");
+        }
+        async fn fetch_bytes(
+            &self,
+            url: &str,
+        ) -> Result<(StatusCode, HeaderMap, Vec<u8>), reqwest::Error> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            panic!("Unexpected network fetch_bytes on cached PNG coat of arms: {url}");
+        }
+    }
+
+    let dir = tempdir().expect("tempdir");
+    let coa_dir = dir.path().join("coats_of_arms");
+    std::fs::create_dir_all(&coa_dir).expect("mkdir coats_of_arms");
+    let png_path = coa_dir.join("zz.png");
+    let img = image::RgbaImage::from_pixel(32, 32, image::Rgba([20, 60, 140, 255]));
+    img.save(&png_path).expect("save cached coa png");
+
+    let fetcher = PanicOnNetworkFetcher {
+        calls: AtomicUsize::new(0),
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let resolved = temp_env::with_var(
+        "STAMP_FLAGS_DIR",
+        Some(dir.path().to_string_lossy().as_ref()),
+        || {
+            rt.block_on(ensure_coat_of_arms_with_fetcher("ZZ", &fetcher))
+                .expect("cached png coa should resolve locally")
+        },
+    );
+
+    assert_eq!(Path::new(&resolved), png_path.as_path());
+    assert_eq!(fetcher.calls.load(Ordering::SeqCst), 0);
+}

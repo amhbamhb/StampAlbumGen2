@@ -3,7 +3,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::stampworld::fetch::{Fetcher, ReqwestFetcher};
-use image::GenericImageView;
 
 use super::nexperts::{cache_country_info, extract_coa_from_nexperts_html};
 use super::svg_raster::{try_rasterize_svg_to_png, write_placeholder_png};
@@ -16,12 +15,26 @@ pub async fn ensure_coat_of_arms(alpha2: &str) -> Result<String, Box<dyn std::er
     ensure_coat_of_arms_with_fetcher(alpha2, &fetcher).await
 }
 
+fn is_valid_cached_raster_header(path: &Path) -> bool {
+    image::ImageReader::open(path)
+        .ok()
+        .and_then(|r| r.with_guessed_format().ok())
+        .and_then(|r| r.into_dimensions().ok())
+        .is_some_and(|(w, h)| w > 0 && h > 0)
+}
+
 pub async fn ensure_coat_of_arms_with_fetcher(
     alpha2: &str,
     fetcher: &dyn Fetcher,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let alpha = alpha2.to_lowercase();
-    let filename = format!("{}.svg", alpha);
+    let svg_filename = format!("{}.svg", alpha);
+    let png_filename = format!("{}.png", alpha);
+
+    // Honor overwrite config up front so cached local PNGs/SVGs are skipped only when
+    // overwrite is explicitly requested.
+    let cfg = crate::config::load_effective_config("config.toml");
+    let overwrite_coa = cfg.flag_cover_overwrite_coa.unwrap_or(false);
 
     // Candidate directories to look for an existing coat of arms image.
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -56,23 +69,22 @@ pub async fn ensure_coat_of_arms_with_fetcher(
             .join("coats_of_arms"),
     );
 
-    for dir in candidates.iter() {
-        let filepath = dir.join(&filename);
-        if filepath.exists() {
-            // Prefer an existing rasterized PNG if present
-            let png_candidate = filepath.with_extension("png");
-            if png_candidate.exists() {
+    if !overwrite_coa {
+        for dir in candidates.iter() {
+            // Check cached PNG directly first so PNGs fetched from neXperts (which have
+            // no .svg sibling) hit local cache immediately with zero network requests.
+            let png_candidate = dir.join(&png_filename);
+            if png_candidate.is_file() && is_valid_cached_raster_header(&png_candidate) {
                 return Ok(png_candidate.to_string_lossy().to_string());
             }
 
-            // Try to rasterize the existing SVG to PNG so downstream renderer
-            // receives a supported image format. If conversion succeeds return
-            // the PNG path, otherwise return the SVG path.
-            if try_rasterize_svg_to_png(&filepath, &png_candidate).unwrap_or(false) {
-                return Ok(png_candidate.to_string_lossy().to_string());
+            let svg_candidate = dir.join(&svg_filename);
+            if svg_candidate.is_file() {
+                if try_rasterize_svg_to_png(&svg_candidate, &png_candidate).unwrap_or(false) {
+                    return Ok(png_candidate.to_string_lossy().to_string());
+                }
+                return Ok(svg_candidate.to_string_lossy().to_string());
             }
-
-            return Ok(filepath.to_string_lossy().to_string());
         }
     }
 
@@ -95,20 +107,17 @@ pub async fn ensure_coat_of_arms_with_fetcher(
         }
     }
 
-    let filepath = target_dir.join(&filename);
-    // Honor overwrite config: only attempt network fetch if overwrite enabled
-    // or the target file doesn't already exist.
-    let cfg = crate::config::load_effective_config("config.toml");
-    let overwrite_coa = cfg.flag_cover_overwrite_coa.unwrap_or(false);
+    let filepath = target_dir.join(&svg_filename);
+    let png_target = target_dir.join(&png_filename);
 
-    // If overwrite is disabled and a file already exists at `filepath`, return it.
-    if filepath.exists() && !overwrite_coa {
-        // Prefer a rasterized PNG sibling if present
-        let png_candidate = filepath.with_extension("png");
-        if png_candidate.exists() {
-            return Ok(png_candidate.to_string_lossy().to_string());
+    // If overwrite is disabled and a valid file already exists in target_dir, return it.
+    if !overwrite_coa {
+        if png_target.is_file() && is_valid_cached_raster_header(&png_target) {
+            return Ok(png_target.to_string_lossy().to_string());
         }
-        return Ok(filepath.to_string_lossy().to_string());
+        if filepath.is_file() {
+            return Ok(filepath.to_string_lossy().to_string());
+        }
     }
 
     // First try neXperts countries API for coat (preferred source): PNG then SVG.
@@ -367,21 +376,20 @@ pub async fn copy_coa_for_album(
             .and_then(|s| s.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
         {
-            // Check current PNG width
-            if let Ok(img) = image::open(&src_path) {
-                let (w, _h) = img.dimensions();
+            // Check current PNG width via header-only read (avoids full pixel decode).
+            let svg_candidate = src_path.with_extension("svg");
+            if svg_candidate.exists()
+                && let Ok(reader) =
+                    image::ImageReader::open(&src_path).and_then(|r| r.with_guessed_format())
+                && let Ok((w, _h)) = reader.into_dimensions()
+            {
                 let target_width: u32 = std::env::var("COAT_TARGET_WIDTH")
                     .ok()
                     .and_then(|s| s.parse::<u32>().ok())
                     .unwrap_or(600);
                 if w < target_width {
-                    let svg_candidate = src_path.with_extension("svg");
-                    if svg_candidate.exists() {
-                        // Attempt rasterization from the SVG into the PNG path.
-                        let _ = try_rasterize_svg_to_png(&svg_candidate, &src_path);
-                        // If successful, the png at src_path will be replaced
-                        // with the higher-quality downsampled PNG.
-                    }
+                    // Attempt rasterization from the SVG into the PNG path.
+                    let _ = try_rasterize_svg_to_png(&svg_candidate, &src_path);
                 }
             }
         }
@@ -392,7 +400,17 @@ pub async fn copy_coa_for_album(
             _ => "coat_of_arms.svg",
         };
         let dest = Path::new(album_images_dir).join(dest_name);
-        fs::copy(&downloaded, &dest)?;
+        let already_identical = fs::metadata(&dest)
+            .ok()
+            .zip(fs::metadata(&downloaded).ok())
+            .is_some_and(|(d, s)| d.len() == s.len())
+            && fs::read(&dest)
+                .ok()
+                .zip(fs::read(&downloaded).ok())
+                .is_some_and(|(d, s)| d == s);
+        if !already_identical {
+            fs::copy(&downloaded, &dest)?;
+        }
         Ok(dest.to_string_lossy().to_string())
     } else {
         Err("No country code match".into())
