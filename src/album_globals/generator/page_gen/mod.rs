@@ -494,6 +494,7 @@ pub(crate) async fn generate_album_output_conn_prepared_with_format<F>(
 where
     F: FnMut(usize),
 {
+    let t_page_gen = std::time::Instant::now();
     let passed_start_year = start_year;
     let passed_end_year = end_year;
     let config = load_effective_config("config.toml");
@@ -553,6 +554,8 @@ where
             .unwrap_or_else(|e| panic!("Failed to create temp output file: {}", e)),
     );
 
+    let setup_ms = t_page_gen.elapsed().as_millis();
+    let t_cover_start = std::time::Instant::now();
     let pages_from_globals = write_globals(
         &mut output,
         album_name,
@@ -561,6 +564,7 @@ where
         passed_end_year,
     )
     .await;
+    let cover_globals_ms = t_cover_start.elapsed().as_millis();
 
     let text_blocks = TextBlockBuckets::load(conn);
     let mut starting_page_number = pages_from_globals + 1;
@@ -648,10 +652,14 @@ where
         text_blocks,
     };
 
+    let t_series_loop = std::time::Instant::now();
+    let mut db_fetch_elapsed = std::time::Duration::ZERO;
+    let mut layout_emit_elapsed = std::time::Duration::ZERO;
     super::for_each_series(conn, series_order_slice, |_series_idx, series| {
         if let Some(cb) = page_callback.as_mut() {
             cb(ctx.page_counter);
         }
+        let t_fetch = std::time::Instant::now();
         let stamps_vec = if let Some(selected) = prepared.as_ref() {
             selected.get(series).cloned().unwrap_or_default()
         } else {
@@ -663,12 +671,16 @@ where
             )
             .expect("Failed to get stamps")
         };
+        db_fetch_elapsed += t_fetch.elapsed();
         if prepared.is_some() && stamps_vec.is_empty() {
             return;
         }
+        let t_emit = std::time::Instant::now();
         ctx.process_series(series, stamps_vec);
+        layout_emit_elapsed += t_emit.elapsed();
     })
     .expect("for_each_series failed");
+    let series_loop_ms = t_series_loop.elapsed().as_millis();
 
     // Emit any remaining standalone_page blocks (non-numeric or post-final-year) and appendix blocks
     for (_, block, emitted) in &ctx.text_blocks.standalone_by_year {
@@ -681,6 +693,7 @@ where
         let _ = emit_text_block_for_album(&mut ctx.output, block, emit_break);
     }
 
+    let t_finalize = std::time::Instant::now();
     finalize_output_file(
         &mut ctx.output,
         &tmp_path,
@@ -696,6 +709,18 @@ where
         ctx.dedupe_dropped,
         ctx.seen_stamp_fingerprints.len(),
         ctx.dedupe_audit,
+    );
+    let finalize_ms = t_finalize.elapsed().as_millis();
+    let total_ms = t_page_gen.elapsed().as_millis();
+    info!(
+        "[PDF][Timing] page_gen total={}ms (setup={}ms, cover_globals={}ms, series_loop={}ms [db_fetch={}ms, layout_emit={}ms], finalize={}ms)",
+        total_ms,
+        setup_ms,
+        cover_globals_ms,
+        series_loop_ms,
+        db_fetch_elapsed.as_millis(),
+        layout_emit_elapsed.as_millis(),
+        finalize_ms
     );
 
     Ok(output_path)

@@ -571,8 +571,11 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                         .find(|c| c.country.eq_ignore_ascii_case(req.country.trim()));
                     match found {
                         Some(c) => {
+                            let t_total = std::time::Instant::now();
+                            let t_init_db_start = std::time::Instant::now();
                             match crate::db_utils::init_db(&c.db_path) {
                                 Ok(conn) => {
+                                    let init_db_ms = t_init_db_start.elapsed().as_millis();
                                     let log_start = runtime_log_seq();
                                     log_runtime_event(&format!(
                                         "[PDF] Starting generation for '{}' (years: {:?}..={:?})",
@@ -587,11 +590,16 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                             )
                                         });
                                     // Normalize images (strip ICC / rewrite) before PDF generation
+                                    let t_norm_start = std::time::Instant::now();
                                     let _ = crate::image_downloader::normalize_album_images_for_pdf(&c.country);
+                                    let normalize_images_ms = t_norm_start.elapsed().as_millis();
+                                    let t_preflight_start = std::time::Instant::now();
                                     let album_dir = album_dir_for_ui(&c.db_path, &c.country);
                                     let stampalbum_only =
                                         super::inspect_album_format_status(&album_dir, &c.country)
                                             .using_stampalbum;
+                                    let preflight_status_ms = t_preflight_start.elapsed().as_millis();
+                                    let t_gen_start = std::time::Instant::now();
                                     let artifacts = tokio::task::block_in_place(|| {
                                         tokio::runtime::Handle::current().block_on(
                                             crate::config::with_album_config_override_async(
@@ -610,6 +618,7 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                             ),
                                         )
                                     });
+                                    let generate_and_render_ms = t_gen_start.elapsed().as_millis();
                                     if let Some(pdf_path) = artifacts.generated_pdf_path.as_ref() {
                                         log_runtime_event(&format!(
                                             "[PDF] Opening generated PDF: {}",
@@ -638,8 +647,16 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                     } else {
                                         format!("Generated album output and PDF for {}", c.country)
                                     };
+                                    let t_post_status_start = std::time::Instant::now();
                                     let format_status =
                                         super::inspect_album_format_status(&album_dir, &c.country);
+                                    let post_status_ms = t_post_status_start.elapsed().as_millis();
+                                    let total_ms = t_total.elapsed().as_millis();
+                                    let timing_line = format!(
+                                        "[PDF][Timing] bootstrap total={total_ms}ms (init_db={init_db_ms}ms, normalize_images={normalize_images_ms}ms, preflight_status={preflight_status_ms}ms, generate_and_render={generate_and_render_ms}ms, post_status={post_status_ms}ms)"
+                                    );
+                                    log::info!("{timing_line}");
+                                    log_runtime_event(&timing_line);
                                     serde_json::to_string(&BootstrapGeneratePdfResponse {
                                         ok: true,
                                         message: gen_msg,

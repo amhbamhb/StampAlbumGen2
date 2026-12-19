@@ -473,7 +473,7 @@ pub fn ensure_placeholder_image_for_album(
     album_name: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     // Normalize album directory name to match other modules (use hyphens for spaces)
-    let album_dir = Path::new("Albums").join(album_name.replace(' ', "-"));
+    let album_dir = crate::file_utils::resolve_album_dir(album_name);
     let placeholder_path = album_dir.join("images").join("no_image_placeholder.png");
 
     // Check if the placeholder already exists
@@ -516,7 +516,7 @@ pub fn ensure_placeholder_image_for_stamp(
     year: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     // Normalize album directory name to match other modules (use hyphens for spaces)
-    let album_dir = Path::new("Albums").join(album_name.replace(' ', "-"));
+    let album_dir = crate::file_utils::resolve_album_dir(album_name);
     // sanitize catalog_number for filename (replace slashes etc.)
     let safe_catalog = catalog_number.replace(|c: char| !c.is_alphanumeric(), "_");
     let safe_year = if year.is_empty() { "unknown" } else { year };
@@ -631,7 +631,7 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
     let mm_per_px_w = opts.mm_per_px_w;
     let mm_per_px_h = opts.mm_per_px_h;
     // Normalize album directory name to match other modules (use hyphens for spaces)
-    let album_dir = Path::new("Albums").join(album_name.replace(' ', "-"));
+    let album_dir = crate::file_utils::resolve_album_dir(album_name);
     // sanitize catalog_number for filename (replace slashes etc.)
     let safe_catalog = catalog_number.replace(|c: char| !c.is_alphanumeric(), "_");
     let safe_year = if year.is_empty() { "unknown" } else { year };

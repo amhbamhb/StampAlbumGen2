@@ -121,11 +121,27 @@ fn build_or_render_with_config(
     output: Option<&Path>,
     native_cfg: Option<&crate::config::EffectiveNativePdfConfig>,
 ) -> Result<usize> {
+    let t_total = std::time::Instant::now();
+    let t_parse = std::time::Instant::now();
     let (settings, pages) = interpreter::build_pages_with_config(source, assets, native_cfg)?;
+    let parse_layout_ms = t_parse.elapsed().as_millis();
     let count = pages.len();
-    if let Some(output_path) = output {
+    let write_pdf_ms = if let Some(output_path) = output {
+        let t_write = std::time::Instant::now();
         write_imported_album_pdf(&settings, pages, output_path)?;
-    }
+        t_write.elapsed().as_millis()
+    } else {
+        0
+    };
+    let mode = if output.is_some() {
+        "render"
+    } else {
+        "validate"
+    };
+    log::info!(
+        "[PDF][Timing] native_pdf mode={mode} total={}ms (parse_layout={parse_layout_ms}ms, write_pdf={write_pdf_ms}ms, pages={count})",
+        t_total.elapsed().as_millis()
+    );
     Ok(count)
 }
 

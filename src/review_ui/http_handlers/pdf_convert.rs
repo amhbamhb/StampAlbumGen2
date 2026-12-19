@@ -436,6 +436,7 @@ pub(super) fn handle_pdf_convert_request(
             let _ = respond_secure(request, review_pdf_error(&error, 400));
             return None;
         }
+        let t_total = std::time::Instant::now();
         let log_start = runtime_log_seq();
         let req_start_year = req.start_year;
         let req_end_year = req.end_year;
@@ -447,6 +448,7 @@ pub(super) fn handle_pdf_convert_request(
             req_end_year,
             req.sort_mode.as_deref().unwrap_or("default")
         ));
+        let t_filters_start = std::time::Instant::now();
         let prepared = if req.filters.is_all() {
             None
         } else {
@@ -470,6 +472,7 @@ pub(super) fn handle_pdf_convert_request(
                 }
             }
         };
+        let filters_ms = t_filters_start.elapsed().as_millis();
 
         log_runtime_event("[PDF] Checking local stamp images...");
         let (real_image_rows, local_real_files) = tokio::task::block_in_place(|| {
@@ -483,6 +486,7 @@ pub(super) fn handle_pdf_convert_request(
             local_real_files, real_image_rows
         ));
         log_runtime_event("[PDF] Generating album layout (.txt / .stampalbum)...");
+        let t_preflight_start = std::time::Instant::now();
         let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
         let direct_converted_source = active_converted_stampalbum_for_direct_render(
             &album_dir,
@@ -493,6 +497,8 @@ pub(super) fn handle_pdf_convert_request(
         );
         let stampalbum_only =
             inspect_album_format_status(&album_dir, &input.album_name).using_stampalbum;
+        let preflight_status_ms = t_preflight_start.elapsed().as_millis();
+        let t_gen_start = std::time::Instant::now();
         let mut generated_output_path = None;
         let mut generated_pdf_path = None;
         let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -588,8 +594,17 @@ pub(super) fn handle_pdf_convert_request(
             }
             Err(_) => "Album/PDF generation failed unexpectedly (panic).".to_string(),
         };
+        let generate_and_render_ms = t_gen_start.elapsed().as_millis();
 
+        let t_post_status_start = std::time::Instant::now();
         let format_status = inspect_album_format_status(&album_dir, &input.album_name);
+        let post_status_ms = t_post_status_start.elapsed().as_millis();
+        let total_ms = t_total.elapsed().as_millis();
+        let timing_line = format!(
+            "[PDF][Timing] total={total_ms}ms (filters={filters_ms}ms, preflight_status={preflight_status_ms}ms, generate_and_render={generate_and_render_ms}ms, post_status={post_status_ms}ms)"
+        );
+        log::info!("{timing_line}");
+        log_runtime_event(&timing_line);
         let resp_json = serde_json::to_string(&BootstrapGeneratePdfResponse {
             ok: generated_output_path.is_some(),
             message,
