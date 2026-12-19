@@ -110,3 +110,37 @@ test('storage failures and invalid saved filters are visible rather than silentl
     assert.equal(filters.getSelection().emission[0], 'Official');
     assert.match(f.elements.reviewPdfFilterStatus.textContent, /could not be remembered.*storage blocked/);
 });
+
+test('ensureReady skips redundant fetch while clean and re-fetches after markDirty or failure', async () => {
+    let fetchCalls = 0;
+    const f = fixture();
+    const origFetch = f.context.fetch;
+    f.context.fetch = async url => {
+        fetchCalls += 1;
+        return origFetch(url);
+    };
+    const filters = new f.context.Filters('Country A');
+    await filters.init();
+    assert.equal(fetchCalls, 1);
+
+    // Already ready & clean -> ensureReady() must not fetch again.
+    assert.equal(await filters.ensureReady(), true);
+    assert.equal(fetchCalls, 1);
+
+    // After DB mutation marks filters dirty -> ensureReady() must re-fetch.
+    filters.markDirty();
+    assert.equal(await filters.ensureReady(), true);
+    assert.equal(fetchCalls, 2);
+
+    // Clean again -> no fetch.
+    assert.equal(await filters.ensureReady(), true);
+    assert.equal(fetchCalls, 2);
+
+    // Failed refresh stays dirty so next ensureReady() retries.
+    f.setResponse({ ok: false, message: 'temporary error' });
+    assert.equal(await filters.refresh(), false);
+    assert.equal(fetchCalls, 3);
+    f.setResponse({ ok: true, options: { emission: ['Official'], format: ['Stamp'] } });
+    assert.equal(await filters.ensureReady(), true);
+    assert.equal(fetchCalls, 4);
+});

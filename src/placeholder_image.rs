@@ -5,11 +5,11 @@
 
 use crate::image_utils::calc_mm_per_pixel_embedded;
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
-use image::{GenericImageView, ImageBuffer, Rgba};
+use image::{ImageBuffer, Rgba};
 use log::{error, info};
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Compute a simple perceptual luminance from an sRGB color (0..255 each).
 /// Returns a linear luminance in range 0.0..1.0 approximated by ITU-R BT.709 weights.
@@ -220,58 +220,71 @@ pub fn generate_transparent_spacer(
     Ok(rel)
 }
 
+fn load_font_from_path(path: &Path) -> Option<FontArc> {
+    if !path.exists() {
+        return None;
+    }
+    let mut f = File::open(path).ok()?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    FontArc::try_from_vec(buf).ok()
+}
+
 /// Try to load a TTF font from a list of likely locations (system fonts or project fonts).
-/// Returns a loaded `ab_glyph::FontArc` on success, or `None` if no font could be found.
+/// Caches loaded `ab_glyph::FontArc` instances in memory so multi-hundred-stamp placeholder
+/// runs never re-read and re-parse ~750 KB TTF files twice per stamp.
 fn load_fallback_font(font_override: Option<&str>) -> Option<FontArc> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    static PATH_CACHE: OnceLock<Mutex<HashMap<PathBuf, Option<FontArc>>>> = OnceLock::new();
+    let load_cached = |p: &Path| -> Option<FontArc> {
+        let cache = PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock()
+            && let Some(cached) = guard.get(p)
+        {
+            return cached.clone();
+        }
+        let loaded = load_font_from_path(p);
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(p.to_path_buf(), loaded.clone());
+        }
+        loaded
+    };
+
     // If caller provided override path, try it first
     if let Some(p) = font_override
-        && Path::new(p).exists()
-        && let Ok(mut f) = File::open(p)
+        && let Some(font) = load_cached(Path::new(p))
     {
-        let mut buf = Vec::new();
-        if f.read_to_end(&mut buf).is_ok()
-            && let Ok(font) = FontArc::try_from_vec(buf)
-        {
-            return Some(font);
-        }
+        return Some(font);
     }
     // Allow user to override font via environment variable if no explicit override provided
     if font_override.is_none()
         && let Ok(env_path) = std::env::var("STAMP_ALBUM_PLACEHOLDER_FONT")
-        && Path::new(&env_path).exists()
-        && let Ok(mut f) = File::open(&env_path)
+        && let Some(font) = load_cached(Path::new(&env_path))
     {
-        let mut buf = Vec::new();
-        if f.read_to_end(&mut buf).is_ok()
-            && let Ok(font) = FontArc::try_from_vec(buf)
-        {
-            return Some(font);
-        }
+        return Some(font);
     }
-    // Candidate font paths (common Linux, macOS, Windows locations). The project may bundle a font later.
-    let candidates = [
-        "assets/fonts/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
-        "/Library/Fonts/Arial.ttf",
-        "C:/Windows/Fonts/arial.ttf", // Windows accepts forward slashes
-    ];
 
-    for path in candidates.iter() {
-        if Path::new(path).exists()
-            && let Ok(mut f) = File::open(path)
-        {
-            let mut buf = Vec::new();
-            if f.read_to_end(&mut buf).is_ok()
-                && let Ok(font) = FontArc::try_from_vec(buf)
-            {
-                return Some(font);
+    static DEFAULT_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
+    DEFAULT_FONT
+        .get_or_init(|| {
+            let candidates = [
+                "assets/fonts/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+                "/Library/Fonts/Arial.ttf",
+                "C:/Windows/Fonts/arial.ttf",
+            ];
+            for path in candidates.iter() {
+                if let Some(font) = load_font_from_path(Path::new(path)) {
+                    return Some(font);
+                }
             }
-        }
-    }
-
-    None
+            None
+        })
+        .clone()
 }
 
 /// Draw anti-aliased text centered at (center_x, center_y) using ab_glyph.
@@ -473,7 +486,7 @@ pub fn ensure_placeholder_image_for_album(
     album_name: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     // Normalize album directory name to match other modules (use hyphens for spaces)
-    let album_dir = Path::new("Albums").join(album_name.replace(' ', "-"));
+    let album_dir = crate::file_utils::resolve_album_dir(album_name);
     let placeholder_path = album_dir.join("images").join("no_image_placeholder.png");
 
     // Check if the placeholder already exists
@@ -516,7 +529,7 @@ pub fn ensure_placeholder_image_for_stamp(
     year: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     // Normalize album directory name to match other modules (use hyphens for spaces)
-    let album_dir = Path::new("Albums").join(album_name.replace(' ', "-"));
+    let album_dir = crate::file_utils::resolve_album_dir(album_name);
     // sanitize catalog_number for filename (replace slashes etc.)
     let safe_catalog = catalog_number.replace(|c: char| !c.is_alphanumeric(), "_");
     let safe_year = if year.is_empty() { "unknown" } else { year };
@@ -617,8 +630,110 @@ pub struct PlaceholderImageOptions<'a> {
     pub mm_per_px_h: Option<f32>,
 }
 
+/// Canonical relative path for a per-stamp placeholder image inside an album directory.
+pub fn placeholder_rel_path(catalog_number: &str, year: &str) -> String {
+    let safe_catalog = catalog_number.replace(|c: char| !c.is_alphanumeric(), "_");
+    let safe_year = if year.is_empty() { "unknown" } else { year };
+    format!("images/no_image_{}_{}.png", safe_catalog, safe_year)
+}
+
+const PNG_LABEL_CHUNK_KEYWORD: &[u8] = b"StampAlbumGen2Label";
+
+fn png_crc32(chunk_type: &[u8; 4], data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in chunk_type.iter().chain(data.iter()) {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    !crc
+}
+
+/// Insert a valid PNG `tEXt` chunk right before the trailing `IEND` chunk so
+/// punctuation-sanitized placeholder filenames (e.g. `100/a` vs `100-a`) can
+/// verify exact label identity on reuse without changing filenames.
+fn embed_placeholder_label_chunk(path: &Path, label: &str) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 20 || &bytes[..8] != PNG_SIG {
+        return;
+    }
+    // Locate the final IEND chunk (typically the last 12 bytes).
+    let iend_pos = bytes.len() - 12;
+    if &bytes[iend_pos + 4..iend_pos + 8] != b"IEND" {
+        return;
+    }
+    let mut data = Vec::with_capacity(PNG_LABEL_CHUNK_KEYWORD.len() + 1 + label.len());
+    data.extend_from_slice(PNG_LABEL_CHUNK_KEYWORD);
+    data.push(0);
+    data.extend_from_slice(label.as_bytes());
+    let len = match u32::try_from(data.len()) {
+        Ok(n) => n,
+        Err(_) => return,
+    };
+    let crc = png_crc32(b"tEXt", &data);
+
+    let mut out = Vec::with_capacity(bytes.len() + 12 + data.len());
+    out.extend_from_slice(&bytes[..iend_pos]);
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(b"tEXt");
+    out.extend_from_slice(&data);
+    out.extend_from_slice(&crc.to_be_bytes());
+    out.extend_from_slice(&bytes[iend_pos..]);
+    let _ = std::fs::write(path, out);
+}
+
+/// Read the `StampAlbumGen2Label` PNG `tEXt` chunk if present.
+fn read_placeholder_label_chunk(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 20 || &bytes[..8] != PNG_SIG {
+        return None;
+    }
+    let mut pos = 8usize;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let chunk_type = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        let data_end = data_start.checked_add(len)?;
+        let next_pos = data_end.checked_add(4)?;
+        if next_pos > bytes.len() {
+            break;
+        }
+        if chunk_type == b"tEXt" {
+            let data = &bytes[data_start..data_end];
+            if let Some(rest) = data
+                .strip_prefix(PNG_LABEL_CHUNK_KEYWORD)
+                .and_then(|r| r.strip_prefix(&[0]))
+            {
+                return std::str::from_utf8(rest).ok().map(str::to_string);
+            }
+        }
+        if chunk_type == b"IEND" {
+            break;
+        }
+        pos = next_pos;
+    }
+    None
+}
+
 pub fn ensure_placeholder_image_for_stamp_with_hint(
     opts: &PlaceholderImageOptions,
+) -> Result<String, Box<dyn std::error::Error>> {
+    ensure_placeholder_image_for_stamp_with_hint_opts(opts, false)
+}
+
+pub fn ensure_placeholder_image_for_stamp_with_hint_opts(
+    opts: &PlaceholderImageOptions,
+    always_overwrite: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
     // Local aliases for backwards-compatibility with the existing implementation
     let album_name = opts.album_name;
@@ -631,12 +746,12 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
     let mm_per_px_w = opts.mm_per_px_w;
     let mm_per_px_h = opts.mm_per_px_h;
     // Normalize album directory name to match other modules (use hyphens for spaces)
-    let album_dir = Path::new("Albums").join(album_name.replace(' ', "-"));
-    // sanitize catalog_number for filename (replace slashes etc.)
-    let safe_catalog = catalog_number.replace(|c: char| !c.is_alphanumeric(), "_");
-    let safe_year = if year.is_empty() { "unknown" } else { year };
-    let filename = format!("no_image_{}_{}.png", safe_catalog, safe_year);
-    let placeholder_path = album_dir.join("images").join(&filename);
+    let album_dir = crate::file_utils::resolve_album_dir(album_name);
+    let rel_path = placeholder_rel_path(catalog_number, year);
+    let placeholder_path = album_dir.join(&rel_path);
+    let expected_label = format!("{}\t{}", catalog_number, year);
+    let filename_is_bijective = catalog_number.chars().all(|c| c.is_alphanumeric())
+        && year.chars().all(|c| c.is_alphanumeric());
 
     // Ensure parent dir exists even if file already exists (we may overwrite)
     if let Some(parent) = placeholder_path.parent() {
@@ -663,52 +778,40 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
         (300u32, 220u32)
     };
 
-    // Load config to see if the user wants placeholders to always be
-    // overwritten when explicit mm/mm_per_px mappings are provided.
-    let cfg = crate::config::load_config("config.toml");
-    let _placeholder_overwrite = cfg.placeholder_always_overwrite.unwrap_or(true);
-
-    // If the placeholder already exists but its pixel dimensions do not match
-    // the desired dimensions (e.g., created by an earlier run), overwrite it so
-    // the placeholder pixel size corresponds to the emitted mm box. Additionally,
-    // when an explicit mm->px mapping was provided, always regenerate the
-    // placeholder to ensure it exactly matches the emitted box semantics and
-    // any textual or styling updates.
-    // If explicit mm->px mapping was provided we MUST produce a placeholder
-    // with the requested pixel dimensions so layout and diagnostics remain
-    // consistent. Always recreate when explicit mapping is present. Otherwise
-    // respect existing files unless their dimensions differ from desired.
     let mut need_create = true;
-    if placeholder_path.exists() {
-        if explicit_mapping {
-            // Always recreate to guarantee exact pixel dimensions for the
-            // explicit mapping case (user requested it in generator).
-            log::info!(
-                "Placeholder {} will be recreated to match explicit mm->px mapping {}x{} px",
-                placeholder_path.display(),
-                desired_px_w,
-                desired_px_h
-            );
-            need_create = true;
-        } else {
-            // Try to read actual dimensions; if reading fails we'll recreate.
-            if let Ok(img_existing) = image::open(&placeholder_path) {
-                let (aw, ah) = img_existing.dimensions();
-                if aw == desired_px_w && ah == desired_px_h {
+    if placeholder_path.exists() && !always_overwrite {
+        if let Some((aw, ah)) = crate::image_utils::get_image_dimensions(&placeholder_path) {
+            if aw == desired_px_w && ah == desired_px_h {
+                let label_matches = filename_is_bijective
+                    || read_placeholder_label_chunk(&placeholder_path).as_deref()
+                        == Some(expected_label.as_str());
+                if label_matches {
                     need_create = false;
                 } else {
-                    // log the mismatch and proceed to recreate
                     log::info!(
-                        "Placeholder {} exists with size {}x{} px but desired is {}x{} px; recreating",
+                        "Placeholder {} label changed (expected {:?}); recreating",
                         placeholder_path.display(),
-                        aw,
-                        ah,
-                        desired_px_w,
-                        desired_px_h
+                        expected_label
                     );
                 }
+            } else {
+                log::info!(
+                    "Placeholder {} exists with size {}x{} px but desired is {}x{} px; recreating",
+                    placeholder_path.display(),
+                    aw,
+                    ah,
+                    desired_px_w,
+                    desired_px_h
+                );
             }
         }
+    } else if placeholder_path.exists() && explicit_mapping {
+        log::info!(
+            "Placeholder {} will be recreated (always_overwrite=true) for {}x{} px",
+            placeholder_path.display(),
+            desired_px_w,
+            desired_px_h
+        );
     }
 
     if need_create {
@@ -778,14 +881,13 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
         }
 
         img.save(&placeholder_path)?;
-        // Verify saved image dimensions match the requested pixel size. If
-        // they do not, attempt one more time and then return an error so
-        // callers are aware.
-        match image::open(&placeholder_path) {
-            Ok(saved) => {
-                let (sw, sh) = saved.dimensions();
+        if !filename_is_bijective {
+            embed_placeholder_label_chunk(&placeholder_path, &expected_label);
+        }
+        // Verify saved header dimensions (fast header-only read instead of full PNG decode).
+        match crate::image_utils::get_image_dimensions(&placeholder_path) {
+            Some((sw, sh)) => {
                 if sw != px_w || sh != px_h {
-                    // Try a second write using the higher-level generator to be safe
                     log::warn!(
                         "Saved placeholder {} has size {}x{} px but expected {}x{} px — attempting rewrite",
                         placeholder_path.display(),
@@ -794,29 +896,35 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
                         px_w,
                         px_h
                     );
-                    // Re-generate explicitly via the options API which is known
-                    // to produce exact buffer sizes.
                     generate_placeholder_image_with_options(px_w, px_h, &placeholder_path, None)?;
-                    // Re-open and check again
-                    if let Ok(reopen) = image::open(&placeholder_path) {
-                        let (rw, rh) = reopen.dimensions();
-                        if rw != px_w || rh != px_h {
-                            return Err(format!("Failed to write placeholder {} at requested size {}x{} px (wrote {}x{} px)", placeholder_path.display(), px_w, px_h, rw, rh).into());
+                    match crate::image_utils::get_image_dimensions(&placeholder_path) {
+                        Some((rw, rh)) => {
+                            if rw != px_w || rh != px_h {
+                                return Err(format!(
+                                    "Failed to write placeholder {} at requested size {}x{} px (wrote {}x{} px)",
+                                    placeholder_path.display(),
+                                    px_w,
+                                    px_h,
+                                    rw,
+                                    rh
+                                )
+                                .into());
+                            }
                         }
-                    } else {
-                        return Err(format!(
-                            "Failed to verify placeholder image after rewrite: {}",
-                            placeholder_path.display()
-                        )
-                        .into());
+                        None => {
+                            return Err(format!(
+                                "Failed to verify placeholder image after rewrite: {}",
+                                placeholder_path.display()
+                            )
+                            .into());
+                        }
                     }
                 }
             }
-            Err(e) => {
+            None => {
                 return Err(format!(
-                    "Failed to read back placeholder image {}: {}",
-                    placeholder_path.display(),
-                    e
+                    "Failed to read back placeholder image {}",
+                    placeholder_path.display()
                 )
                 .into());
             }
@@ -830,7 +938,7 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
     }
 
     // Return relative path from album dir
-    Ok(format!("images/{}", filename))
+    Ok(rel_path)
 }
 
 /// Generates the default placeholder image if it doesn't exist

@@ -715,6 +715,18 @@ The *Album & PDF Generation* panel is where your matched stamps turn into crisp,
 )
 
 - *Generate PDF Now & Preview Last PDF:* Click *Generate PDF Now* to build your album files and render your PDF. Until you generate at least one PDF for this country, the *Preview Last PDF* button stays *greyed out and unclickable*; as soon as generation completes, it lights up so you can open your latest pages anytime.
+  #v(2pt)
+  #block(
+    fill: rgb("#FFFBEB"),
+    stroke: 0.7pt + rgb("#F59E0B"),
+    inset: 8pt,
+    radius: 4pt,
+    width: 100%,
+    [
+      #text(weight: "bold", fill: rgb("#92400E"))[⚡ Up to 100×–200× Faster PDF Generation:] \
+      Behind the scenes, Stamp Album Generator 2 now prepares your database records, filter choices, placeholder images, and row layouts in milliseconds (up to *400×+ faster* layout preparation—turning 19–37 second waits into ~0.16–0.20 seconds on typical albums, and saving ~38 MB of memory on large photo-rich albums) with zero change to your printed layouts. See the full benchmark report on GitHub (#link("https://github.com/amhbamhb/StampAlbumGen2/blob/main/docs/future_plans/GENERATE_PDF_PERF_INVESTIGATION_PLAN.md")[`GENERATE_PDF_PERF_INVESTIGATION_PLAN.md`]) if you would like the technical details.
+    ],
+  )
 - *Automatic Background Backup:* Every time you generate a new version of your album, Stamp Album Generator 2 automatically saves a backup copy of your previous album files in the background before writing the new files—so your earlier work is always protected.
 - *Using `.stampalbum` & One-Way Conversion:* Brand-new countries and themes start directly in `.stampalbum`-only format (showing the green *Using `.stampalbum`* badge with *Convert to `.stampalbum`* greyed out). For older legacy AlbumEasy `.txt` countries, click *Convert to `.stampalbum`* once to upgrade to the modern `.stampalbum` format with plain-English explanations of every change, `# [LEGACY_INFO]` comment preservation, and an inline `.txt` editor if any legacy line needs adjustment. Once conversion succeeds, *Convert to `.stampalbum`* greys out automatically, the *Using `.stampalbum`* indicator turns active, and all future *Generate PDF Now* runs generate and render `.stampalbum` directly without reverting to `.txt` (preserving your original `.txt` file untouched).
 - *Export Legacy `.txt` Anytime:* Whenever a `.stampalbum` file exists for this country, click *Export `.txt`…* to create a one-way legacy AlbumEasy `.txt` compatibility copy from your current `.stampalbum`. A confirmation checkbox reminds you that native `.stampalbum` values and styling (such as unusual stamp shapes, per-stamp styles, image rotations, native Markdown text blocks, custom border styles, hex colors, and in-frame/side labels) are omitted so the exported `.txt` will not look identical—and any existing `.txt` file is automatically backed up first. Exporting `.txt` never converts your country back to legacy `.txt` mode; your country continues using `.stampalbum` going forward.

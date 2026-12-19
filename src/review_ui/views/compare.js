@@ -258,6 +258,7 @@ const compareRuntimeLog = createRuntimeLogController({
     textareaId: 'runtimeLogCompare',
     storageKey: runtimeLogCompareVisibleStorageKey,
     statusId: 'status',
+    shouldSkip: () => window.__reviewPdfRequestInFlight === true,
     onAfterRefresh: async () => {
         if ((reviewStampWorldRunRequested || reviewStampWorldRunPollTimer) && !reviewStampWorldStatusSyncInFlight) {
             reviewStampWorldStatusSyncInFlight = true;
@@ -2328,6 +2329,9 @@ async function applyMatches() {
     if (notices.length) {
         alert(notices.join('\n\n'));
   }
+    if ((j.updated_rows || 0) > 0 && typeof reviewPdfFilters?.markDirty === 'function') {
+        reviewPdfFilters.markDirty();
+    }
     render();
 }
 
@@ -2535,6 +2539,9 @@ async function deleteCurrentCandidate() {
     deletedCandidatesStack.push({ candidate: r, removedAssignments });
 
     removeCandidateFromUi(r.colnect_id);
+    if (typeof reviewPdfFilters?.markDirty === 'function') {
+        reviewPdfFilters.markDirty();
+    }
     setMatchStatus(j.message || 'Soft-deleted candidate');
     render();
 }

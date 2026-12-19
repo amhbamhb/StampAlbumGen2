@@ -34,7 +34,7 @@
 //! }
 //! ```
 
-use image::{GenericImageView, ImageReader};
+use image::ImageReader;
 use std::path::Path;
 
 // Embedded reference image data - compiled into the binary at build time
@@ -63,16 +63,21 @@ static EMBEDDED_REFERENCE_IMAGE: &[u8] = include_bytes!("B4-s.jpg");
 /// // Result: Some((0.026, 0.013)) for B4-s.jpg
 /// ```
 pub fn calc_mm_per_pixel_embedded(real_width_mm: f32, real_height_mm: f32) -> Option<(f32, f32)> {
-    // Use embedded reference image directly
-    match image::load_from_memory(EMBEDDED_REFERENCE_IMAGE) {
-        Ok(img) => {
-            let (px_width, px_height) = img.dimensions();
-            let mm_per_pixel_w = real_width_mm / px_width as f32;
-            let mm_per_pixel_h = real_height_mm / px_height as f32;
-            Some((mm_per_pixel_w, mm_per_pixel_h))
-        }
-        Err(_) => None,
+    use std::sync::OnceLock;
+    static EMBEDDED_DIMS: OnceLock<Option<(u32, u32)>> = OnceLock::new();
+    let (px_width, px_height) = (*EMBEDDED_DIMS.get_or_init(|| {
+        ImageReader::new(std::io::Cursor::new(EMBEDDED_REFERENCE_IMAGE))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()
+    }))?;
+    if px_width == 0 || px_height == 0 {
+        return None;
     }
+    let mm_per_pixel_w = real_width_mm / px_width as f32;
+    let mm_per_pixel_h = real_height_mm / px_height as f32;
+    Some((mm_per_pixel_w, mm_per_pixel_h))
 }
 
 /// Estimates real-world dimensions (mm) for an image using mm-per-pixel ratio
@@ -104,7 +109,8 @@ pub fn estimate_real_dimensions(
     }
 }
 
-/// Returns (width, height) in pixels for the given image path
+/// Returns (width, height) in pixels for the given image path using fast
+/// header-only metadata parsing (no full pixel decode) with magic-byte format detection.
 ///
 /// # Arguments
 ///
@@ -112,13 +118,16 @@ pub fn estimate_real_dimensions(
 ///
 /// # Returns
 ///
-/// Option containing (width, height) in pixels or None if loading fails
+/// Option containing (width, height) in pixels or None if image loading fails
 pub fn get_image_dimensions<P: AsRef<Path>>(path: P) -> Option<(u32, u32)> {
-    match ImageReader::open(path) {
-        Ok(reader) => match reader.decode() {
-            Ok(img) => Some(img.dimensions()),
-            Err(_) => None,
-        },
-        Err(_) => None,
-    }
+    ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
 }
+
+#[cfg(test)]
+#[path = "image_utils_tests.rs"]
+mod tests;

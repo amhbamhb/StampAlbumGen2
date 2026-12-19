@@ -833,6 +833,17 @@ pub fn convert_txt_to_stampalbum(
 ) -> Result<StampAlbumConversionReport> {
     let source =
         fs::read_to_string(input).map_err(|e| format!("Cannot read {}: {e}", input.display()))?;
+    convert_txt_str_to_stampalbum(input, &source, output)
+}
+
+/// Convert already-loaded AlbumEasy `.txt` source text to `.stampalbum` without
+/// re-reading `input` from disk. `input` is used solely for provenance comments
+/// and report metadata.
+pub fn convert_txt_str_to_stampalbum(
+    input: &Path,
+    source: &str,
+    output: &Path,
+) -> Result<StampAlbumConversionReport> {
     let mut unsupported_names = Vec::new();
     let mut supported_commands = 0usize;
     let mut lines = Vec::new();

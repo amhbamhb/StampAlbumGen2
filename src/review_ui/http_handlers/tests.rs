@@ -814,3 +814,63 @@ fn album_format_status_enables_upgrade_when_native_todo_command_is_now_supported
     );
     assert!(status.can_export_txt);
 }
+
+#[test]
+fn inspect_album_format_status_short_circuits_validation_when_no_legacy_txt_or_known_valid() {
+    use super::pdf_convert::inspect_album_format_status_with_known_valid;
+
+    // 1. No legacy .txt sibling: status must NOT trigger Native PDF validation even if
+    //    the .stampalbum would fail validation (repair branch is unreachable without .txt).
+    let dir_only = tempfile::tempdir().expect("tempdir");
+    let sa_only = dir_only.path().join("NativeOnly.stampalbum");
+    fs::write(&sa_only, "STAMPALBUM 1\nROW_START_FS (HN 6)\n").expect("write sa");
+    let status_only = inspect_album_format_status(dir_only.path(), "NativeOnly");
+    assert!(status_only.using_stampalbum);
+    assert!(!status_only.can_convert_to_stampalbum);
+    assert!(status_only.can_export_txt);
+
+    // 2. Legacy .txt sibling exists, but caller passes known_valid_stampalbum == sa_path
+    //    (e.g., immediately after Native PDF render succeeded): skip redundant re-validation.
+    let dir_both = tempfile::tempdir().expect("tempdir");
+    let txt_both = dir_both.path().join("Both.txt");
+    let sa_both = dir_both.path().join("Both.stampalbum");
+    fs::write(&txt_both, "PAGE_START\n").expect("write txt");
+    fs::write(&sa_both, "STAMPALBUM 1\nROW_START_FS (HN 6)\n").expect("write sa");
+
+    let status_cached =
+        inspect_album_format_status_with_known_valid(dir_both.path(), "Both", Some(&sa_both));
+    assert!(status_cached.using_stampalbum);
+    assert!(status_cached.can_export_txt);
+
+    // Without known_valid_stampalbum, the repair detector still catches the malformed file.
+    let status_uncached = inspect_album_format_status(dir_both.path(), "Both");
+    assert!(!status_uncached.using_stampalbum);
+    assert!(status_uncached.can_convert_to_stampalbum);
+}
+
+#[test]
+fn inspect_album_format_status_handles_multibyte_utf8_at_byte_12_without_panicking() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sa_path = dir.path().join("Switzerland.stampalbum");
+    // Multi-byte UTF-8 characters (e.g. 'ü' at bytes 11..13) in both non-comment
+    // Wikipedia text-block content and comment lines must never panic when scanning
+    // for `# NATIVE-TODO:` markers.
+    fs::write(
+        &sa_path,
+        concat!(
+            "STAMPALBUM 1\n",
+            "NATIVE_PAGE_START\n",
+            "NATIVE_TEXT_BLOCK_START ()\n",
+            "Canton of Zürich issued famous early stamps.\n",
+            "12345678901ü trailing text\n",
+            "# 12345678901ü comment with umlaut crossing byte 12\n",
+            "##  native-todo: STAMP_ADD_HEXAGON (30 26 \"\" \"\" \"\" \"\")\n",
+            "NATIVE_TEXT_BLOCK_END\n",
+        ),
+    )
+    .expect("write utf8 stampalbum");
+
+    let status = inspect_album_format_status(dir.path(), "Switzerland");
+    assert!(status.using_stampalbum);
+    assert!(status.can_export_txt);
+}

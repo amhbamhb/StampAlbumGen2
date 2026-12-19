@@ -161,10 +161,19 @@ async function generatePdfNowReview(opts) {
 
     window.__reviewPdfRequestInFlight = true;
     appendPdfActionLog(`--- Starting Generate PDF Now (renderer: ${pdfGenerationDefaults.pdfRenderer}) ---`);
-    appendPdfActionLog('Refreshing country PDF filters...');
-    setPdfUiState(true, 'Refreshing country PDF filters...');
+    const needsFilterRefresh = typeof reviewPdfFilters.ensureReady === 'function'
+        ? (!reviewPdfFilters.ready || reviewPdfFilters.dirty)
+        : true;
+    if (needsFilterRefresh) {
+        appendPdfActionLog('Refreshing country PDF filters...');
+        setPdfUiState(true, 'Refreshing country PDF filters...');
+    }
     try {
-        await reviewPdfFilters.refresh();
+        if (typeof reviewPdfFilters.ensureReady === 'function') {
+            await reviewPdfFilters.ensureReady();
+        } else {
+            await reviewPdfFilters.refresh();
+        }
         reviewPdfFilters.assertReady();
     } catch (error) {
         window.__reviewPdfRequestInFlight = false;

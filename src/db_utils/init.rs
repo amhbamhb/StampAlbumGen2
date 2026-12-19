@@ -170,6 +170,16 @@ fn apply_schema_and_migrations(conn: &Connection, is_new_db: bool) -> Result<()>
         [],
     )?;
 
+    // Composite and year indexes accelerate series/year filtering and per-stamp lookups
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_stamps_series_year_sg ON stamps (series, year, sg_number)",
+        [],
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_stamps_year ON stamps (year)",
+        [],
+    )?;
+
     // Create colnect_stamps table
     conn.execute(
         "CREATE TABLE IF NOT EXISTS colnect_stamps (

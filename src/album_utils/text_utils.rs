@@ -1,67 +1,82 @@
-use regex::Regex;
-
-/// Cleans problematic Unicode and formatting from text for AlbumEasy output
+/// Cleans problematic Unicode and formatting from text for AlbumEasy output.
+///
+/// Preserves exact legacy behavior in a single O(n) pass with zero regex
+/// compilation or `.unwrap()` calls:
+/// - Strips UTF-8 encoding artifacts `'â'` / `'Â'`
+/// - Converts Unicode fractions (`½`, `¼`, ...) to ASCII (`1/2`, `1/4`, ...),
+///   inserting a space when immediately preceded by a digit (e.g. `11⅝` -> `11 5/8`)
+/// - Replaces `"` with `'`
+/// - Collapses runs of Unicode whitespace (`\n`, `\r`, `\t`, spaces) to a single `' '`
+///   and trims leading/trailing whitespace
+/// - Replaces remaining non-ASCII characters (except `£`, `€`, `$`, `¥`) with `' '`
 pub fn clean_text(s: &str) -> String {
-    // Remove 'Â' or 'â' before fractions/currency (UTF-8 encoding artifacts)
-    let re = Regex::new(r"[Ââ]([½¼¾⅓⅔⅛⅜⅝⅞£€$¥])").unwrap();
-    let mut s = re.replace_all(s, "$1").to_string();
-
-    // Replace stray 'Â' or 'â' with nothing
-    s = s.replace('â', "");
-    s = s.replace('Â', "");
-
-    // REVERSE LOGIC: Convert Unicode fractions BACK to ASCII for AlbumEasy compatibility
-    // First, handle fractions that need spacing (e.g., 11⅝ → 11 5/8)
-    let fraction_chars = ["½", "¼", "¾", "⅓", "⅔", "⅛", "⅜", "⅝", "⅞"];
-    let fraction_replacements = [
-        "1/2", "1/4", "3/4", "1/3", "2/3", "1/8", "3/8", "5/8", "7/8",
-    ];
-
-    for (fraction_char, replacement) in fraction_chars.iter().zip(fraction_replacements.iter()) {
-        // Use regex to add space between number and fraction (e.g., 11⅝ → 11 5/8)
-        let pattern = format!(r"(\d)({})", fraction_char);
-        let re = Regex::new(&pattern).unwrap();
-        s = re
-            .replace_all(&s, format!("$1 {}", replacement))
-            .to_string();
+    if s.is_empty() {
+        return String::new();
     }
 
-    // Handle standalone fractions (not preceded by numbers)
-    s = s.replace("½", "1/2");
-    s = s.replace("¼", "1/4");
-    s = s.replace("¾", "3/4");
-    s = s.replace("⅓", "1/3");
-    s = s.replace("⅔", "2/3");
-    s = s.replace("⅛", "1/8");
-    s = s.replace("⅜", "3/8");
-    s = s.replace("⅝", "5/8");
-    s = s.replace("⅞", "7/8");
+    let mut out = String::with_capacity(s.len());
+    let mut seen_non_ws = false;
+    let mut pending_space = false;
+    let mut prev_was_digit = false;
 
-    // Replace double quotes
-    s = s.replace('"', "'");
+    for c in s.chars() {
+        // Strip UTF-8 encoding artifacts ('Â' / 'â') before fraction/currency handling.
+        if matches!(c, 'â' | 'Â') {
+            continue;
+        }
 
-    // Replace newlines and tabs with spaces
-    s = s.replace('\n', " ");
-    s = s.replace('\r', " ");
-    s = s.replace('\t', " ");
-
-    // Replace multiple spaces with single space
-    let re_spaces = Regex::new(r"\s+").unwrap();
-    s = re_spaces.replace_all(&s, " ").to_string();
-
-    // Trim whitespace
-    s = s.trim().to_string();
-
-    // Replace non-ASCII except allowed symbols with space
-    s.chars()
-        .map(|c| match c {
-            '£' | '€' | '$' | '¥' | '½' | '¼' | '¾' | '⅓' | '⅔' | '⅛' | '⅜' | '⅝' | '⅞' => {
-                c
+        // Convert Unicode fractions to ASCII, adding a space after a preceding digit.
+        let frac = match c {
+            '½' => Some("1/2"),
+            '¼' => Some("1/4"),
+            '¾' => Some("3/4"),
+            '⅓' => Some("1/3"),
+            '⅔' => Some("2/3"),
+            '⅛' => Some("1/8"),
+            '⅜' => Some("3/8"),
+            '⅝' => Some("5/8"),
+            '⅞' => Some("7/8"),
+            _ => None,
+        };
+        if let Some(rep) = frac {
+            if pending_space {
+                out.push(' ');
+                pending_space = false;
             }
-            _ if c.is_ascii() => c,
-            _ => ' ',
-        })
-        .collect()
+            seen_non_ws = true;
+            if prev_was_digit {
+                out.push(' ');
+            }
+            out.push_str(rep);
+            prev_was_digit = true;
+            continue;
+        }
+
+        // Collapse all Unicode whitespace runs to a single space (and trim ends).
+        if c.is_whitespace() {
+            if seen_non_ws {
+                pending_space = true;
+            }
+            prev_was_digit = false;
+            continue;
+        }
+
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        seen_non_ws = true;
+        prev_was_digit = c.is_ascii_digit();
+
+        match c {
+            '"' => out.push('\''),
+            '£' | '€' | '$' | '¥' => out.push(c),
+            _ if c.is_ascii() => out.push(c),
+            _ => out.push(' '),
+        }
+    }
+
+    out
 }
 
 /// Sanitizes a filename by replacing filesystem-incompatible characters
@@ -85,3 +100,7 @@ pub fn sanitize_filename(filename: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "text_utils_tests.rs"]
+mod tests;

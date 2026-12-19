@@ -7,12 +7,12 @@ use super::{
 };
 use crate::album_globals::generator::{
     emit::{EmitContext, emit_stamp_with_policy, resolve_stamp_heading_label},
-    helpers::{PlaceholderCallOptions, RowSpacingMode, ensure_placeholder_for_stamp_and_update_db},
+    helpers::{PlaceholderCallOptions, RowSpacingMode, ensure_placeholder_for_stamp_deferred},
     layout,
     preview::build_series_header_commands,
     stamp_text::{
         StampText, build_stamp_text_with_policy, field_visibility_for_stamp, resolve_vis,
-        series_field_visibility, stamp_content_height_with_policy, stamp_content_width_with_policy,
+        series_field_visibility, stamp_content_height_from_text, stamp_content_width_with_policy,
     },
 };
 use crate::album_globals::structs::Stamp;
@@ -47,6 +47,7 @@ impl PageGenerationContext<'_> {
         &mut self,
         series: &str,
         stamp_rows: &[Vec<Stamp>],
+        row_texts: &[Vec<(f64, StampText)>],
         series_avg: (Option<f64>, Option<f64>),
         config: &Config,
     ) {
@@ -54,34 +55,74 @@ impl PageGenerationContext<'_> {
         let mut header_written = false;
         let mut header_pending: Option<PendingHeader> = None;
         let mut row_idx = 0;
+        let mut cached_row_idx: Option<usize> = None;
+        let mut cached_max_row_height = 0.0f64;
 
         while row_idx < stamp_rows.len() {
             if !header_written {
-                header_pending =
-                    Some(self.prepare_series_header(series, stamp_rows, row_idx, config));
+                header_pending = Some(self.prepare_series_header(
+                    series,
+                    stamp_rows,
+                    row_idx,
+                    &row_texts[row_idx],
+                    config,
+                ));
             }
 
             let stamps_in_row = &stamp_rows[row_idx];
-            let mut max_row_height = 0.0f64;
-            for stamp in stamps_in_row {
-                let width = stamp
-                    .est_width_mm
-                    .unwrap_or(series_avg_w_mm.unwrap_or(self.reference_width_mm))
-                    + self.extra_width_mm
-                    + self.stamp_box_adjust;
-                let height = stamp
-                    .est_height_mm
-                    .unwrap_or(series_avg_h_mm.unwrap_or(self.reference_height_mm))
-                    + self.extra_height_mm
-                    + self.stamp_box_adjust;
-                max_row_height = max_row_height.max(stamp_content_height_with_policy(
-                    stamp,
-                    config,
-                    width,
-                    height,
-                    self.stamp_text_policy.as_ref(),
-                ));
-            }
+            let prebuilt_in_row = &row_texts[row_idx];
+            let max_row_height = if cached_row_idx == Some(row_idx) {
+                cached_max_row_height
+            } else {
+                let mut m = 0.0f64;
+                for (si, stamp) in stamps_in_row.iter().enumerate() {
+                    let width = stamp
+                        .est_width_mm
+                        .unwrap_or(series_avg_w_mm.unwrap_or(self.reference_width_mm))
+                        + self.extra_width_mm
+                        + self.stamp_box_adjust;
+                    let height = stamp
+                        .est_height_mm
+                        .unwrap_or(series_avg_h_mm.unwrap_or(self.reference_height_mm))
+                        + self.extra_height_mm
+                        + self.stamp_box_adjust;
+                    let can_reuse = prebuilt_in_row.get(si).is_some_and(|(delta, _)| {
+                        *delta == 0.0
+                            && stamp.est_width_mm.is_some()
+                            && stamp.est_height_mm.is_some()
+                    });
+                    let h_mm = if can_reuse {
+                        stamp_content_height_from_text(
+                            stamp,
+                            config,
+                            width,
+                            height,
+                            &prebuilt_in_row[si].1,
+                            self.stamp_text_policy.as_ref(),
+                        )
+                    } else {
+                        let built = build_stamp_text_with_policy(
+                            stamp,
+                            config,
+                            width,
+                            height,
+                            self.stamp_text_policy.as_ref(),
+                        );
+                        stamp_content_height_from_text(
+                            stamp,
+                            config,
+                            width,
+                            height,
+                            &built,
+                            self.stamp_text_policy.as_ref(),
+                        )
+                    };
+                    m = m.max(h_mm);
+                }
+                cached_row_idx = Some(row_idx);
+                cached_max_row_height = m;
+                m
+            };
             let vertical_safety = config
                 .packing_vertical_safety_mm
                 .unwrap_or(self.cfg_defaults.packing_vertical_safety_mm.unwrap_or(3.0))
@@ -205,7 +246,17 @@ impl PageGenerationContext<'_> {
             };
             let _ = layout::emit_row_start(&mut self.output, row_mode, config);
 
-            for stamp in stamps_in_row {
+            for (si, stamp) in stamps_in_row.iter().enumerate() {
+                let prebuilt = prebuilt_in_row.get(si).and_then(|(delta, text)| {
+                    if *delta == 0.0
+                        && stamp.est_width_mm.is_some()
+                        && stamp.est_height_mm.is_some()
+                    {
+                        Some(text)
+                    } else {
+                        None
+                    }
+                });
                 self.emit_single_stamp(
                     series,
                     stamp,
@@ -213,6 +264,7 @@ impl PageGenerationContext<'_> {
                     series_avg,
                     total_row_height,
                     config,
+                    prebuilt,
                 );
             }
 
@@ -227,6 +279,7 @@ impl PageGenerationContext<'_> {
         series: &str,
         stamp_rows: &[Vec<Stamp>],
         row_idx: usize,
+        prebuilt_in_row: &[(f64, StampText)],
         config: &Config,
     ) -> PendingHeader {
         let series_vis = series_field_visibility(stamp_rows);
@@ -257,20 +310,43 @@ impl PageGenerationContext<'_> {
         let extra_height_mm = self.extra_height_mm;
         let stamp_box_adjust = self.stamp_box_adjust;
         let mut max_row_height = 0.0f64;
-        for stamp in stamps_in_row {
+        for (si, stamp) in stamps_in_row.iter().enumerate() {
             let width = stamp.est_width_mm.unwrap_or(self.reference_width_mm)
                 + extra_width_mm
                 + stamp_box_adjust;
             let height = stamp.est_height_mm.unwrap_or(self.reference_height_mm)
                 + extra_height_mm
                 + stamp_box_adjust;
-            max_row_height = max_row_height.max(stamp_content_height_with_policy(
-                stamp,
-                config,
-                width,
-                height,
-                self.stamp_text_policy.as_ref(),
-            ));
+            let h_mm = if prebuilt_in_row
+                .get(si)
+                .is_some_and(|(delta, _)| *delta == 0.0)
+            {
+                stamp_content_height_from_text(
+                    stamp,
+                    config,
+                    width,
+                    height,
+                    &prebuilt_in_row[si].1,
+                    self.stamp_text_policy.as_ref(),
+                )
+            } else {
+                let built = build_stamp_text_with_policy(
+                    stamp,
+                    config,
+                    width,
+                    height,
+                    self.stamp_text_policy.as_ref(),
+                );
+                stamp_content_height_from_text(
+                    stamp,
+                    config,
+                    width,
+                    height,
+                    &built,
+                    self.stamp_text_policy.as_ref(),
+                )
+            };
+            max_row_height = max_row_height.max(h_mm);
         }
         let vertical_safety = config
             .packing_vertical_safety_mm
@@ -316,6 +392,9 @@ impl PageGenerationContext<'_> {
     }
 
     fn emit_row_meta_diagnostics(&mut self, stamps_in_row: &[Stamp], config: &Config) {
+        if !config.show_stamps_per_row.unwrap_or(false) {
+            return;
+        }
         let mut row_w = 0.0f64;
         let margin = config.packing_horizontal_safety_mm.unwrap_or(5.0) as f64;
         let stamp_box_adjust_row = config.stamp_box_adjust.unwrap_or(0.0) as f64;
@@ -359,6 +438,7 @@ impl PageGenerationContext<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_single_stamp(
         &mut self,
         series: &str,
@@ -367,11 +447,12 @@ impl PageGenerationContext<'_> {
         series_avg: (Option<f64>, Option<f64>),
         total_row_height: f64,
         config: &Config,
+        prebuilt_text: Option<&StampText>,
     ) {
         let (series_avg_w_mm, series_avg_h_mm) = series_avg;
         let image_path = stamp.image_path.trim();
         let full_image_path =
-            crate::file_utils::resolve_album_image_path(self.album_name, image_path)
+            crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
                 .to_string_lossy()
                 .to_string();
 
@@ -385,15 +466,26 @@ impl PageGenerationContext<'_> {
         let clearance_height_mm = self.extra_height_mm + self.stamp_box_adjust;
         let est_width_mm = physical_width_mm + self.extra_width_mm;
         let est_height_mm = physical_height_mm + self.extra_height_mm;
-        let emit_width = (est_width_mm + self.stamp_box_adjust).max(0.1);
-        let emit_height = (est_height_mm + self.stamp_box_adjust).max(0.1);
-        let text = build_stamp_text_with_policy(
-            stamp,
-            config,
-            emit_width,
-            emit_height,
-            self.stamp_text_policy.as_ref(),
-        );
+        let raw_emit_width = est_width_mm + self.stamp_box_adjust;
+        let raw_emit_height = est_height_mm + self.stamp_box_adjust;
+        let emit_width = raw_emit_width.max(0.1);
+        let emit_height = raw_emit_height.max(0.1);
+        let owned_text;
+        let text: &StampText = if let Some(cached) = prebuilt_text
+            && raw_emit_width >= 0.1
+            && raw_emit_height >= 0.1
+        {
+            cached
+        } else {
+            owned_text = build_stamp_text_with_policy(
+                stamp,
+                config,
+                emit_width,
+                emit_height,
+                self.stamp_text_policy.as_ref(),
+            );
+            &owned_text
+        };
 
         let sgnum = if let Some(catalog_number) = stamp.attrs.get("catalog_number") {
             clean_text(catalog_number)
@@ -438,9 +530,27 @@ impl PageGenerationContext<'_> {
             clean_text(series).replace('"', "'")
         );
 
-        if !image_path.is_empty() && Path::new(&full_image_path).exists() {
+        let is_stale_placeholder = if image_path.starts_with("images/no_image_") {
+            let year_str = stamp.attrs.get("year").map(String::as_str).unwrap_or("");
+            let year_clean = clean_text(year_str);
+            let prepass_catalog = stamp
+                .attrs
+                .get("scott_number")
+                .or_else(|| stamp.attrs.get("sg_number"))
+                .map(String::as_str)
+                .unwrap_or("");
+            let expected_from_sgnum =
+                crate::placeholder_image::placeholder_rel_path(&sgnum, &year_clean);
+            let expected_from_prepass =
+                crate::placeholder_image::placeholder_rel_path(prepass_catalog, year_str);
+            image_path != expected_from_sgnum && image_path != expected_from_prepass
+        } else {
+            false
+        };
+
+        if !image_path.is_empty() && !is_stale_placeholder && Path::new(&full_image_path).exists() {
             if self.is_us1847 {
-                self.emit_us1847_stamp(emit_width, emit_height, image_path, &sgnum, &text);
+                self.emit_us1847_stamp(emit_width, emit_height, image_path, &sgnum, text);
             } else {
                 self.emit_standard_stamp(
                     config,
@@ -454,7 +564,7 @@ impl PageGenerationContext<'_> {
                         physical_height_mm,
                         clearance_width_mm,
                         clearance_height_mm,
-                        text: &text,
+                        text,
                         heading_label: &heading_label,
                         sgnum: &sgnum,
                         show_stamp_perforation,
@@ -485,7 +595,7 @@ impl PageGenerationContext<'_> {
                         physical_height_mm,
                         clearance_width_mm,
                         clearance_height_mm,
-                        text: &text,
+                        text,
                         heading_label: &heading_label,
                         sgnum: &sgnum,
                         show_stamp_perforation,
@@ -505,7 +615,7 @@ impl PageGenerationContext<'_> {
                         physical_height_mm,
                         clearance_width_mm,
                         clearance_height_mm,
-                        text: &text,
+                        text,
                         heading_label: &heading_label,
                         sgnum: &sgnum,
                         show_stamp_perforation,
@@ -539,31 +649,39 @@ impl PageGenerationContext<'_> {
             .map(|v| crate::catalog::normalize_catalog_type(v))
             .filter(|v| !v.trim().is_empty());
 
-        let db_catalog_code = stamp
-            .attrs
-            .get("year")
-            .and_then(|v| v.trim().parse::<i32>().ok())
-            .and_then(|year| {
-                let sg_db = stamp.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("");
-                if sg_db.is_empty() {
-                    return None;
-                }
-                self.conn
-                    .query_row(
-                        "SELECT COALESCE(catalog_code, '')
-                         FROM stamps
-                         WHERE series = ?1
-                           AND year = ?2
-                           AND sg_number = ?3
-                         ORDER BY CASE WHEN image_path = ?4 THEN 0 ELSE 1 END, rowid DESC
-                         LIMIT 1",
-                        [series, &year.to_string(), sg_db, image_path],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .ok()
-                    .map(|v| crate::catalog::normalize_catalog_type(&v))
-                    .filter(|v| !v.trim().is_empty())
-            });
+        let db_catalog_code = if stamp.attrs.get("_db_catalog_code_loaded").is_some() {
+            stamp
+                .attrs
+                .get("db_catalog_code")
+                .map(|v| crate::catalog::normalize_catalog_type(v))
+                .filter(|v| !v.trim().is_empty())
+        } else {
+            stamp
+                .attrs
+                .get("year")
+                .and_then(|v| v.trim().parse::<i32>().ok())
+                .and_then(|year| {
+                    let sg_db = stamp.attrs.get("sg_number").map(|v| v.trim()).unwrap_or("");
+                    if sg_db.is_empty() {
+                        return None;
+                    }
+                    self.conn
+                        .query_row(
+                            "SELECT COALESCE(catalog_code, '')
+                             FROM stamps
+                             WHERE series = ?1
+                               AND year = ?2
+                               AND sg_number = ?3
+                             ORDER BY CASE WHEN image_path = ?4 THEN 0 ELSE 1 END, rowid DESC
+                             LIMIT 1",
+                            [series, &year.to_string(), sg_db, image_path],
+                            |row| row.get::<_, String>(0),
+                        )
+                        .ok()
+                        .map(|v| crate::catalog::normalize_catalog_type(&v))
+                        .filter(|v| !v.trim().is_empty())
+                })
+        };
 
         db_catalog_code.or(explicit_code).unwrap_or(default_code)
     }
@@ -715,8 +833,12 @@ impl PageGenerationContext<'_> {
                     neigh_count += 1;
                 } else {
                     let neigh_img = neigh.image_path.trim();
-                    let neigh_full =
-                        format!("Albums/{}/{}", self.album_name.replace(' ', "-"), neigh_img);
+                    let neigh_full = crate::file_utils::resolve_image_path_in_album_dir(
+                        &self.album_dir,
+                        neigh_img,
+                    )
+                    .to_string_lossy()
+                    .to_string();
                     if let Some((wmm, hmm)) = estimate_real_dimensions(
                         &neigh_full,
                         self.mm_per_pixel_w,
@@ -748,7 +870,22 @@ impl PageGenerationContext<'_> {
             mm_per_pixel_w: Some(self.mm_per_pixel_w),
             mm_per_pixel_h: Some(self.mm_per_pixel_h),
         };
-        ensure_placeholder_for_stamp_and_update_db(self.conn, &ph_call_opts, Some(&mut self.output))
-            .map(|(rel_path, _, _)| rel_path)
+        let always_overwrite = self.config.placeholder_always_overwrite.unwrap_or(false);
+        ensure_placeholder_for_stamp_deferred(
+            &ph_call_opts,
+            Some(&mut self.output),
+            always_overwrite,
+        )
+        .map(|(rel_path, px_w, px_h)| {
+            if px_w > 0 && px_h > 0 {
+                self.pending_image_dim_updates.push((
+                    series.to_string(),
+                    sgnum.to_string(),
+                    px_w,
+                    px_h,
+                ));
+            }
+            rel_path
+        })
     }
 }

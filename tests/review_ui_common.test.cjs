@@ -351,6 +351,69 @@ test("createRuntimeLogController pauses interval when collapsed or tab hidden an
   );
 });
 
+test("createRuntimeLogController skips overlapping refresh calls while a slow fetch is in flight", async () => {
+  const { document, createNode } = makeDom();
+  const cb = createNode("input");
+  cb.id = "showRuntimeLog";
+  cb.checked = true;
+  const bodyEl = createNode("div");
+  bodyEl.id = "runtimeLogBody";
+  const box = createNode("textarea");
+  box.id = "runtimeLog";
+  box.scrollTop = 0;
+  box.clientHeight = 100;
+  box.scrollHeight = 100;
+
+  let fetchCount = 0;
+  let releaseFirstFetch = null;
+  const ctx = vm.createContext({
+    document,
+    window: { addEventListener() {}, location: { reload() {} } },
+    navigator: {},
+    localStorage: { setItem() {}, getItem() { return null; } },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    setTimeout,
+    clearTimeout,
+    fetch: () => {
+      fetchCount += 1;
+      const callNum = fetchCount;
+      return new Promise((resolve) => {
+        const finish = () =>
+          resolve({
+            ok: true,
+            async json() {
+              return { ok: true, lines: [`line-${callNum}`] };
+            },
+          });
+        if (callNum === 1) releaseFirstFetch = finish;
+        else finish();
+      });
+    },
+  });
+  vm.runInContext(reviewCommonJs, ctx);
+
+  const ctrl = ctx.createRuntimeLogController({
+    checkboxId: "showRuntimeLog",
+    bodyId: "runtimeLogBody",
+    textareaId: "runtimeLog",
+    storageKey: "test.inflight",
+  });
+
+  const p1 = ctrl.refresh();
+  const p2 = ctrl.refresh();
+  const p3 = ctrl.refresh();
+  assert.equal(fetchCount, 1, "overlapping ticks must not issue concurrent /runtime-log fetches");
+  releaseFirstFetch();
+  await Promise.all([p1, p2, p3]);
+  assert.equal(box.value, "line-1");
+
+  // Once the first request settles, the next refresh proceeds normally.
+  await ctrl.refresh();
+  assert.equal(fetchCount, 2);
+  assert.equal(box.value, "line-2");
+});
+
 test("compare.js leftSearchText caches per object and invalidates cleanly on mutation", () => {
   const start = compareJs.indexOf("const leftSearchTextCache = new WeakMap();");
   const end = compareJs.indexOf("function setRightSearchStatus(", start);

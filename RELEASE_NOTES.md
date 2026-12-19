@@ -1,3 +1,29 @@
+# Stamp Album Generator v1.16.14 Release Notes
+
+## 🌟 What's New for Stamp Collectors
+
+### ⚡ Blazing-Fast PDF Generation — Up to 100×–200× Faster! (#204)
+
+Generating your stamp album PDFs is now **dramatically faster** across the board! Whether you are tweaking captions on a single year or rebuilding a full multi-decade country binder, clicking **Generate PDF Now** now feels nearly instantaneous—while producing the exact same millimeter-accurate pages as before.
+
+- **From ~20–37 Seconds Down to Under a Quarter of a Second:**
+  - **Netherlands (408 stamps, 71 pages):** Dropped from **18.9 seconds → 0.16 seconds** (**117× faster**!)
+  - **Large 540-stamp album (91 pages):** Dropped from **37.6 seconds → 0.19 seconds** (**199× faster**!)
+  - **Switzerland (618 stamps, 134 pages, 38 MB high-res PDF):** Dropped from **27.3 seconds → 1.44 seconds** (**18.9× faster overall**, with album layout preparation **412× faster** — from **25.9 s down to 0.06 s** — and ~38 MB less peak memory!)
+- **Instant Filter Choices & Smoother Review UI:** Country Emission/Format filter dropdowns load instantaneously, repeated **Generate PDF Now** clicks skip redundant work, and long renders no longer trigger false "Connection lost" banners.
+- **Smarter Local Caching:** National coat-of-arms PNGs and unchanged placeholder images are reused from disk automatically (while still refreshing automatically whenever a stamp number, year, or box size changes).
+- **Unicode Safety Fix:** Fixed a crash when scanning `.stampalbum` files containing accented European letters (such as `ü` in *Zürich* Wikipedia text blocks) right after PDF rendering.
+- **Want the full technical breakdown and per-stage benchmarks?** See [`docs/future_plans/GENERATE_PDF_PERF_INVESTIGATION_PLAN.md`](docs/future_plans/GENERATE_PDF_PERF_INVESTIGATION_PLAN.md).
+
+### Technical Details
+
+- Replaced 11 uncached `Regex::new()` compilations in `clean_text()` with a single-pass O(n) zero-regex scanner (`layout_emit` **81×–90×** faster immediately).
+- Eliminated thousands of per-stamp/per-series `config.toml` disk reloads, redundant `.stampalbum` validation passes, dead Bootstrap `.tmpimg` image decoding, and live CoA network refetches on cached PNGs.
+- Added additive SQLite indexes (`idx_stamps_series_year_sg`, `idx_stamps_year`) and collapsed ~2,000+ per-stamp/per-series SQLite queries into a <=3-query bulk loader (`db_fetch` **11×–47×** faster; `colnect_pdf_options` **>100×** faster).
+- Replaced O(R²) row partitioning with strict O(N) incremental layout & single-build `StampText` reuse, batched placeholder DB updates into a single SQLite `SAVEPOINT`, streamlined in-memory `.stampalbum` staging, added occurrence-counted Native PDF image caching, eliminated `image.clone()` in `save_pdf()`, and upgraded `MeasuredText::wrapped_to_width()` to O(W).
+
+---
+
 # Stamp Album Generator v1.16.0 Release Notes
 
 ## 🌟 What's New for Stamp Collectors

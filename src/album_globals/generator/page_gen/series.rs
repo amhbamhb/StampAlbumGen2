@@ -7,12 +7,14 @@ use crate::album_globals::generator::{
     commemorative_layout,
     dedupe::{is_real_image_path, json_escape, stamp_date_key, stamp_dedupe_fingerprints},
     helpers::{
-        PlaceholderCallOptions, StampDiag, emit_stamp_diag,
-        ensure_placeholder_for_stamp_and_update_db,
+        PlaceholderCallOptions, StampDiag, emit_stamp_diag, ensure_placeholder_for_stamp_deferred,
     },
     layout,
     sorting::sort_stamps_by_mode,
-    stamp_text::{stamp_content_height_with_policy, stamp_content_width_with_policy},
+    stamp_text::{
+        StampText, build_stamp_text_with_policy, stamp_content_height_from_text,
+        stamp_content_width_from_text,
+    },
 };
 use crate::album_globals::structs::Stamp;
 use crate::config::Config;
@@ -21,6 +23,8 @@ use crate::db_utils::text_blocks::{
 };
 use crate::image_utils::estimate_real_dimensions;
 use std::path::Path;
+
+pub(super) type RowStampTexts = Vec<Vec<(f64, StampText)>>;
 
 pub(super) fn style_box_delta(s: &Stamp) -> f64 {
     s.attrs
@@ -66,8 +70,8 @@ impl PageGenerationContext<'_> {
         }
 
         let deduped_regular_stamps = self.dedupe_regular_stamps(series, regular_stamps);
-        let (series_config, stamp_rows) =
-            self.partition_and_widen_series_rows(&deduped_regular_stamps);
+        let (series_config, stamp_rows, row_texts) =
+            self.partition_and_widen_series_rows(deduped_regular_stamps);
 
         let series_first_year = stamp_rows
             .first()
@@ -80,7 +84,7 @@ impl PageGenerationContext<'_> {
             self.emit_series_anchored_blocks(series, true, &series_config);
         }
 
-        self.emit_series_rows(series, &stamp_rows, series_avg, &series_config);
+        self.emit_series_rows(series, &stamp_rows, &row_texts, series_avg, &series_config);
 
         if !stamp_rows.is_empty() {
             self.emit_series_anchored_blocks(series, false, &series_config);
@@ -94,20 +98,25 @@ impl PageGenerationContext<'_> {
     ) -> (Option<f64>, Option<f64>) {
         let mut series_widths_mm: Vec<f64> = Vec::new();
         let mut series_heights_mm: Vec<f64> = Vec::new();
+        let mut cached_img_mm: Vec<Option<(f32, f32)>> = Vec::with_capacity(stamps_vec.len());
         for stamp in stamps_vec.iter() {
             let image_path = stamp.image_path.trim();
             let full_image_path =
-                crate::file_utils::resolve_album_image_path(self.album_name, image_path)
+                crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
                     .to_string_lossy()
                     .to_string();
             if let (Some(w_px), Some(h_px)) = (stamp.image_width_px, stamp.image_height_px) {
                 series_widths_mm.push((w_px as f64) * (self.mm_per_pixel_w as f64));
                 series_heights_mm.push((h_px as f64) * (self.mm_per_pixel_h as f64));
+                cached_img_mm.push(None);
             } else if let Some((w_mm, h_mm)) =
                 estimate_real_dimensions(&full_image_path, self.mm_per_pixel_w, self.mm_per_pixel_h)
             {
                 series_widths_mm.push(w_mm as f64);
                 series_heights_mm.push(h_mm as f64);
+                cached_img_mm.push(Some((w_mm, h_mm)));
+            } else {
+                cached_img_mm.push(None);
             }
         }
         let series_avg_w_mm = if !series_widths_mm.is_empty() {
@@ -121,7 +130,7 @@ impl PageGenerationContext<'_> {
             None
         };
 
-        for s in stamps_vec.iter_mut() {
+        for (idx, s) in stamps_vec.iter_mut().enumerate() {
             let colnect_w = s
                 .attrs
                 .get("colnect_width_mm")
@@ -137,11 +146,6 @@ impl PageGenerationContext<'_> {
                 s.est_height_mm = Some(h_mm);
                 est_source = "colnect";
             } else {
-                let image_path = s.image_path.trim();
-                let full_image_path =
-                    crate::file_utils::resolve_album_image_path(self.album_name, image_path)
-                        .to_string_lossy()
-                        .to_string();
                 if let (Some(w_px), Some(h_px)) = (s.image_width_px, s.image_height_px) {
                     let mut w_mm = (w_px as f64) * (self.mm_per_pixel_w as f64);
                     let mut h_mm = (h_px as f64) * (self.mm_per_pixel_h as f64);
@@ -153,11 +157,7 @@ impl PageGenerationContext<'_> {
                     s.est_width_mm = Some(w_mm);
                     s.est_height_mm = Some(h_mm);
                     est_source = "db_pixels";
-                } else if let Some((w_mm, h_mm)) = estimate_real_dimensions(
-                    &full_image_path,
-                    self.mm_per_pixel_w,
-                    self.mm_per_pixel_h,
-                ) {
+                } else if let Some((w_mm, h_mm)) = cached_img_mm[idx] {
                     let mut w = w_mm as f64;
                     let mut h = h_mm as f64;
                     if self.fit_box && h > self.target_stamp_height_mm {
@@ -205,7 +205,7 @@ impl PageGenerationContext<'_> {
 
             let image_path = s.image_path.trim();
             let full_image_path =
-                crate::file_utils::resolve_album_image_path(self.album_name, image_path)
+                crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
                     .to_string_lossy()
                     .to_string();
             if s.image_width_px.is_none()
@@ -230,14 +230,23 @@ impl PageGenerationContext<'_> {
                     mm_per_pixel_w: Some(self.mm_per_pixel_w),
                     mm_per_pixel_h: Some(self.mm_per_pixel_h),
                 };
-                if let Some((rel, px_w, px_h)) = ensure_placeholder_for_stamp_and_update_db(
-                    self.conn,
+                let always_overwrite = self.config.placeholder_always_overwrite.unwrap_or(false);
+                if let Some((rel, px_w, px_h)) = ensure_placeholder_for_stamp_deferred(
                     &ph_opts,
                     Some(&mut self.output),
+                    always_overwrite,
                 ) {
                     s.image_path = rel;
                     s.image_width_px = Some(px_w);
                     s.image_height_px = Some(px_h);
+                    if px_w > 0 && px_h > 0 {
+                        self.pending_image_dim_updates.push((
+                            series.to_string(),
+                            catalog_num.to_string(),
+                            px_w,
+                            px_h,
+                        ));
+                    }
                 }
             }
         }
@@ -373,104 +382,99 @@ impl PageGenerationContext<'_> {
         }
     }
 
-    fn partition_into_rows(
+    /// Partition `stamps` into rows in strict O(N) time by computing each stamp's
+    /// `StampText` and content width once and maintaining a running `cur_row_width`
+    /// plus incremental `all_fit` tracking (avoiding O(R²) row rescans and cloning).
+    fn partition_into_rows_indexed(
         &self,
         stamps: &[Stamp],
+        stamp_styles: &[(bool, f64)],
         cfg: &Config,
         max_stamps_per_row: usize,
         margin: f64,
         usable_width: f64,
-    ) -> (Vec<Vec<Stamp>>, bool) {
-        let mut rows: Vec<Vec<Stamp>> = Vec::new();
-        let mut cur_row: Vec<Stamp> = Vec::new();
-        for stamp in stamps {
-            if is_auto_expand(stamp) {
-                if !cur_row.is_empty() {
-                    rows.push(cur_row);
-                    cur_row = Vec::new();
-                }
-                rows.push(vec![stamp.clone()]);
-                continue;
-            }
-            let est_width_mm = stamp.est_width_mm.unwrap_or(self.reference_width_mm);
-            let row_width: f64 = cur_row
-                .iter()
-                .map(|s| {
-                    let est_w = s.est_width_mm.unwrap_or(self.reference_width_mm);
-                    let delta = style_box_delta(s);
-                    let emit_w = est_w + self.extra_width_mm + self.stamp_box_adjust + delta;
-                    let emit_h = s.est_height_mm.unwrap_or(self.reference_height_mm)
-                        + self.extra_height_mm
-                        + self.stamp_box_adjust
-                        + delta;
-                    let content_w = stamp_content_width_with_policy(
-                        s,
-                        cfg,
-                        emit_w,
-                        emit_h,
-                        self.stamp_text_policy.as_ref(),
-                    );
-                    content_w.max(emit_w) + margin
-                })
-                .sum();
-            let delta = style_box_delta(stamp);
-            let emit_w = est_width_mm + self.extra_width_mm + self.stamp_box_adjust + delta;
+    ) -> (Vec<Vec<usize>>, bool, Vec<StampText>) {
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        let mut cur_row: Vec<usize> = Vec::new();
+        let mut cur_row_width = 0.0f64;
+        let mut all_fit = true;
+        let mut texts: Vec<StampText> = Vec::with_capacity(stamps.len());
+
+        for (idx, stamp) in stamps.iter().enumerate() {
+            let (auto_expand, delta) = stamp_styles[idx];
+            let emit_w = stamp.est_width_mm.unwrap_or(self.reference_width_mm)
+                + self.extra_width_mm
+                + self.stamp_box_adjust
+                + delta;
             let emit_h = stamp.est_height_mm.unwrap_or(self.reference_height_mm)
                 + self.extra_height_mm
                 + self.stamp_box_adjust
                 + delta;
-            let content_w = stamp_content_width_with_policy(
+            let text = build_stamp_text_with_policy(
                 stamp,
                 cfg,
                 emit_w,
                 emit_h,
                 self.stamp_text_policy.as_ref(),
             );
-            let new_stamp_footprint = content_w.max(emit_w);
-            let new_stamp_total = new_stamp_footprint + margin;
+            let content_w = stamp_content_width_from_text(
+                stamp,
+                cfg,
+                emit_w,
+                &text,
+                self.stamp_text_policy.as_ref(),
+            );
+            texts.push(text);
+            let stamp_total = content_w.max(emit_w) + margin;
+
+            if auto_expand {
+                if !cur_row.is_empty() {
+                    if cur_row_width - margin > usable_width {
+                        all_fit = false;
+                    }
+                    rows.push(cur_row);
+                    cur_row = Vec::new();
+                    cur_row_width = 0.0;
+                }
+                if stamp_total - margin > usable_width {
+                    all_fit = false;
+                }
+                rows.push(vec![idx]);
+                continue;
+            }
+
             if cur_row.len() >= max_stamps_per_row
-                || (!cur_row.is_empty() && (row_width + new_stamp_total - margin > usable_width))
+                || (!cur_row.is_empty() && (cur_row_width + stamp_total - margin > usable_width))
             {
                 if !cur_row.is_empty() {
+                    if cur_row_width - margin > usable_width {
+                        all_fit = false;
+                    }
                     rows.push(cur_row);
                 }
                 cur_row = Vec::new();
+                cur_row_width = 0.0;
             }
-            cur_row.push(stamp.clone());
+            cur_row.push(idx);
+            cur_row_width += stamp_total;
         }
         if !cur_row.is_empty() {
-            rows.push(cur_row);
-        }
-        let mut all_fit = true;
-        for r in &rows {
-            let mut rw = 0.0;
-            for s in r {
-                let delta = style_box_delta(s);
-                let emit_w = s.est_width_mm.unwrap_or(self.reference_width_mm)
-                    + self.extra_width_mm
-                    + self.stamp_box_adjust
-                    + delta;
-                let emit_h = s.est_height_mm.unwrap_or(self.reference_height_mm)
-                    + self.extra_height_mm
-                    + self.stamp_box_adjust
-                    + delta;
-                let cw = stamp_content_width_with_policy(
-                    s,
-                    cfg,
-                    emit_w,
-                    emit_h,
-                    self.stamp_text_policy.as_ref(),
-                );
-                rw += cw.max(emit_w) + margin;
-            }
-            if rw - margin > usable_width {
+            if cur_row_width - margin > usable_width {
                 all_fit = false;
             }
+            rows.push(cur_row);
         }
-        (rows, all_fit)
+        (rows, all_fit, texts)
     }
 
-    fn calc_series_total_h(&self, rows: &[Vec<Stamp>], cfg: &Config) -> f64 {
+    fn calc_series_total_h(
+        &self,
+        row_indices: &[Vec<usize>],
+        stamps: &[Stamp],
+        stamp_styles: &[(bool, f64)],
+        texts: &[StampText],
+        cfg: &Config,
+    ) -> f64 {
         let mut total_h = 25.0;
         let vertical_safety = cfg
             .packing_vertical_safety_mm
@@ -479,10 +483,11 @@ impl PageGenerationContext<'_> {
         let row_start_es_h =
             cfg.row_start_es_vspace
                 .unwrap_or(self.cfg_defaults.row_start_es_vspace.unwrap_or(2.0)) as f64;
-        for (idx, r) in rows.iter().enumerate() {
+        for (idx, r) in row_indices.iter().enumerate() {
             let mut max_rh = 0.0f64;
-            for s in r {
-                let delta = style_box_delta(s);
+            for &si in r {
+                let s = &stamps[si];
+                let delta = stamp_styles[si].1;
                 let w = s.est_width_mm.unwrap_or(self.reference_width_mm)
                     + self.extra_width_mm
                     + self.stamp_box_adjust
@@ -491,11 +496,12 @@ impl PageGenerationContext<'_> {
                     + self.extra_height_mm
                     + self.stamp_box_adjust
                     + delta;
-                max_rh = max_rh.max(stamp_content_height_with_policy(
+                max_rh = max_rh.max(stamp_content_height_from_text(
                     s,
                     cfg,
                     w,
                     h,
+                    &texts[si],
                     self.stamp_text_policy.as_ref(),
                 ));
             }
@@ -509,7 +515,10 @@ impl PageGenerationContext<'_> {
         total_h
     }
 
-    fn partition_and_widen_series_rows(&self, stamps: &[Stamp]) -> (Config, Vec<Vec<Stamp>>) {
+    fn partition_and_widen_series_rows(
+        &self,
+        stamps: Vec<Stamp>,
+    ) -> (Config, Vec<Vec<Stamp>>, RowStampTexts) {
         let mut series_config = self.config.clone();
         let keep_together = series_config
             .keep_series_together_widen_captions
@@ -523,15 +532,28 @@ impl PageGenerationContext<'_> {
         let usable_width =
             page_width - left_margin - right_margin - pages_spacing_h - self.total_border;
 
-        let (mut stamp_rows, _) = self.partition_into_rows(
-            stamps,
+        // Parse per-stamp native style metadata once for the entire series.
+        let stamp_styles: Vec<(bool, f64)> = stamps
+            .iter()
+            .map(|s| (is_auto_expand(s), style_box_delta(s)))
+            .collect();
+
+        let (mut row_indices, _, mut winning_texts) = self.partition_into_rows_indexed(
+            &stamps,
+            &stamp_styles,
             &series_config,
             max_stamps_per_row,
             margin,
             usable_width,
         );
-        if keep_together && self.stamp_text_policy.is_none() && stamp_rows.len() > 1 {
-            let initial_h = self.calc_series_total_h(&stamp_rows, &series_config);
+        if keep_together && self.stamp_text_policy.is_none() && row_indices.len() > 1 {
+            let initial_h = self.calc_series_total_h(
+                &row_indices,
+                &stamps,
+                &stamp_styles,
+                &winning_texts,
+                &series_config,
+            );
             if initial_h > self.effective_usable {
                 let base_w = series_config.stamp_caption_max_width_mm.unwrap_or(45.0) as f64;
                 for candidate_w in [50.0, 55.0, 60.0, 65.0, 70.0] {
@@ -540,25 +562,51 @@ impl PageGenerationContext<'_> {
                     }
                     let mut trial_cfg = series_config.clone();
                     trial_cfg.stamp_caption_max_width_mm = Some(candidate_w as f32);
-                    let (widened_rows, fits_width) = self.partition_into_rows(
-                        stamps,
+                    let (widened_rows, fits_width, trial_texts) = self.partition_into_rows_indexed(
+                        &stamps,
+                        &stamp_styles,
                         &trial_cfg,
                         max_stamps_per_row,
                         margin,
                         usable_width,
                     );
-                    if fits_width && widened_rows.len() <= stamp_rows.len() {
-                        let widened_h = self.calc_series_total_h(&widened_rows, &trial_cfg);
+                    if fits_width && widened_rows.len() <= row_indices.len() {
+                        let widened_h = self.calc_series_total_h(
+                            &widened_rows,
+                            &stamps,
+                            &stamp_styles,
+                            &trial_texts,
+                            &trial_cfg,
+                        );
                         if widened_h <= self.effective_usable {
                             series_config.stamp_caption_max_width_mm = Some(candidate_w as f32);
-                            stamp_rows = widened_rows;
+                            row_indices = widened_rows;
+                            winning_texts = trial_texts;
                             break;
                         }
                     }
                 }
             }
         }
-        (series_config, stamp_rows)
+
+        // Move stamps and their already-built StampText into the winning rows without cloning.
+        let mut stamp_slots: Vec<Option<Stamp>> = stamps.into_iter().map(Some).collect();
+        let mut text_slots: Vec<Option<StampText>> = winning_texts.into_iter().map(Some).collect();
+        let mut stamp_rows: Vec<Vec<Stamp>> = Vec::with_capacity(row_indices.len());
+        let mut row_texts: Vec<Vec<(f64, StampText)>> = Vec::with_capacity(row_indices.len());
+        for indices in row_indices {
+            let mut s_row = Vec::with_capacity(indices.len());
+            let mut t_row = Vec::with_capacity(indices.len());
+            for si in indices {
+                if let (Some(stamp), Some(text)) = (stamp_slots[si].take(), text_slots[si].take()) {
+                    s_row.push(stamp);
+                    t_row.push((stamp_styles[si].1, text));
+                }
+            }
+            stamp_rows.push(s_row);
+            row_texts.push(t_row);
+        }
+        (series_config, stamp_rows, row_texts)
     }
 
     fn emit_year_anchored_standalone_blocks(
