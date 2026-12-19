@@ -80,26 +80,181 @@ fn load_stamps(
     Ok(prepared)
 }
 
-/// Look up current-country choices using the same metadata precedence as generation.
-pub fn colnect_pdf_options(conn: &Connection) -> rusqlite::Result<ColnectPdfOptions> {
-    let prepared = load_stamps(conn, None, None)?;
-    let collect = |key: &str| {
-        let mut values = BTreeMap::new();
-        for stamp in prepared.values().flatten() {
-            let value = stamp.attrs.get(key).map(|v| v.trim()).unwrap_or("");
-            let entry = values
-                .entry(normalized(value))
-                .or_insert_with(|| value.to_string());
-            // Stable display spelling even when source records differ only in case.
-            if value < entry.as_str() {
-                *entry = value.to_string();
+fn record_option_value(values: &mut BTreeMap<String, String>, raw: &str) {
+    let value = raw.trim();
+    let entry = values
+        .entry(normalized(value))
+        .or_insert_with(|| value.to_string());
+    // Stable display spelling even when source records differ only in case.
+    if value < entry.as_str() {
+        *entry = value.to_string();
+    }
+}
+
+struct ColnectOptionIndex {
+    by_id: HashMap<String, (String, String)>,
+    by_sg: HashMap<String, (String, String)>,
+    /// Lazily sorted by `sg_number.len()` ascending for SG variant prefix fallback
+    /// (e.g. `944` -> `944a`), matching `crate::colnect::db::get_colnect_info`.
+    by_sg_variants: Vec<(String, String, String)>,
+    variants_sorted: bool,
+}
+
+impl ColnectOptionIndex {
+    fn load(conn: &Connection) -> rusqlite::Result<Self> {
+        let mut stmt = conn.prepare(
+            "SELECT COALESCE(colnect_id, ''),
+                    COALESCE(sg_number, ''),
+                    COALESCE(emission, ''),
+                    COALESCE(format, '')
+             FROM colnect_stamps",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+
+        let mut by_id = HashMap::new();
+        let mut by_sg = HashMap::new();
+        let mut by_sg_variants = Vec::new();
+        for row in rows {
+            let (colnect_id, sg_number, emission, format) = row?;
+            if !colnect_id.is_empty() {
+                by_id
+                    .entry(colnect_id)
+                    .or_insert_with(|| (emission.clone(), format.clone()));
+            }
+            if !sg_number.is_empty() {
+                by_sg
+                    .entry(sg_number.clone())
+                    .or_insert_with(|| (emission.clone(), format.clone()));
+                by_sg_variants.push((sg_number, emission, format));
             }
         }
-        values.into_values().collect()
+
+        Ok(Self {
+            by_id,
+            by_sg,
+            by_sg_variants,
+            variants_sorted: false,
+        })
+    }
+
+    fn lookup(&mut self, colnect_id: &str, sg_number: &str) -> Option<(&str, &str)> {
+        if !colnect_id.trim().is_empty() {
+            return self
+                .by_id
+                .get(colnect_id)
+                .map(|(em, fmt)| (em.as_str(), fmt.as_str()));
+        }
+        if let Some((em, fmt)) = self.by_sg.get(sg_number) {
+            return Some((em.as_str(), fmt.as_str()));
+        }
+        if !self.variants_sorted {
+            self.by_sg_variants
+                .sort_by_key(|(sg, _, _)| sg.chars().count());
+            self.variants_sorted = true;
+        }
+        let mut checked = 0usize;
+        for (csg, em, fmt) in &self.by_sg_variants {
+            if csg.len() <= sg_number.len() || !csg.is_char_boundary(sg_number.len()) {
+                continue;
+            }
+            if !csg[..sg_number.len()].eq_ignore_ascii_case(sg_number) {
+                continue;
+            }
+            checked += 1;
+            let suffix = &csg[sg_number.len()..];
+            if suffix.starts_with(|c: char| !c.is_ascii_digit()) {
+                return Some((em.as_str(), fmt.as_str()));
+            }
+            if checked >= 20 {
+                break;
+            }
+        }
+        None
+    }
+}
+
+/// Look up current-country choices using the same metadata precedence as generation.
+///
+/// Uses a targeted SQL scan over `stamps` (plus a single bulk load of `colnect_stamps`
+/// only when at least one stamp needs fallback metadata), avoiding the full per-series /
+/// per-stamp hydration of `load_stamps()`.
+pub fn colnect_pdf_options(conn: &Connection) -> rusqlite::Result<ColnectPdfOptions> {
+    let has_colnect_table = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='colnect_stamps')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+
+    let mut stamp_rows = Vec::new();
+    let mut needs_colnect_fallback = false;
+    {
+        let mut stmt = conn.prepare(
+            "SELECT COALESCE(colnect_id, ''),
+                    COALESCE(sg_number, ''),
+                    COALESCE(colnect_emission, ''),
+                    COALESCE(colnect_format, '')
+             FROM stamps
+             WHERE series IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (colnect_id, sg_number, emission, format) = row?;
+            if emission.trim().is_empty() || format.trim().is_empty() {
+                needs_colnect_fallback = true;
+            }
+            stamp_rows.push((colnect_id, sg_number, emission, format));
+        }
+    }
+
+    // Preserve broken-reference-schema detection when `colnect_stamps` is present
+    // (mirrors `hydrate_catalog_codes` in full stamp loading).
+    if has_colnect_table && !stamp_rows.is_empty() {
+        let _ = conn.prepare("SELECT 1 FROM colnect_catalog_codes LIMIT 1")?;
+    }
+
+    let mut colnect_index = if has_colnect_table && needs_colnect_fallback {
+        Some(ColnectOptionIndex::load(conn)?)
+    } else {
+        None
     };
+
+    let mut emissions = BTreeMap::new();
+    let mut formats = BTreeMap::new();
+    for (colnect_id, sg_number, stored_emission, stored_format) in &stamp_rows {
+        let mut emission = stored_emission.trim();
+        let mut format = stored_format.trim();
+        if (emission.is_empty() || format.is_empty())
+            && let Some(index) = colnect_index.as_mut()
+            && let Some((fb_emission, fb_format)) = index.lookup(colnect_id, sg_number)
+        {
+            if emission.is_empty() && !fb_emission.trim().is_empty() {
+                emission = fb_emission.trim();
+            }
+            if format.is_empty() && !fb_format.trim().is_empty() {
+                format = fb_format.trim();
+            }
+        }
+        record_option_value(&mut emissions, emission);
+        record_option_value(&mut formats, format);
+    }
+
     Ok(ColnectPdfOptions {
-        emission: collect("colnect_emission"),
-        format: collect("colnect_format"),
+        emission: emissions.into_values().collect(),
+        format: formats.into_values().collect(),
     })
 }
 

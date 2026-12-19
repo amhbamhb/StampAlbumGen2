@@ -207,6 +207,7 @@ function createBackendHealthMonitor(options) {
 function createRuntimeLogController(options) {
     const intervalMs = options.intervalMs || 1200;
     let timer = null;
+    let inFlight = false;
     let listenersAttached = false;
 
     function isVisible() {
@@ -251,9 +252,11 @@ function createRuntimeLogController(options) {
     }
 
     async function refresh() {
+        if (inFlight) return;
         try {
             if (options.shouldSkip && options.shouldSkip()) return;
             if (!isVisible()) return;
+            inFlight = true;
             const r = await fetch('/runtime-log');
             const j = await r.json();
             const box = document.getElementById(options.textareaId);
@@ -268,7 +271,10 @@ function createRuntimeLogController(options) {
             if (options.onAfterRefresh) {
                 await options.onAfterRefresh();
             }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+            inFlight = false;
+        }
     }
 
     function start() {

@@ -341,3 +341,46 @@ test("generatePdfFromConvertModal forwards render_existing_stampalbum=true to /g
   assert.ok(capturedBody, "expected /generate-pdf-now POST body");
   assert.equal(capturedBody.render_existing_stampalbum, true);
 });
+
+test("generatePdfNowReview uses ensureReady() and avoids unconditional refresh() when filters are clean", async () => {
+  let refreshCalls = 0;
+  let ensureReadyCalls = 0;
+  const { ctx } = loadConvertContext(null, async (url) => {
+    if (url === "/generate-pdf-now") {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          message: "Generated PDF.",
+          generated_pdf_path: "/albums/Test/Test.pdf",
+          action_log: [],
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({}) };
+  });
+  ctx.reviewPdfFilters = {
+    ready: true,
+    dirty: false,
+    ensureReady: async () => {
+      ensureReadyCalls += 1;
+      return true;
+    },
+    refresh: async () => {
+      refreshCalls += 1;
+      return true;
+    },
+    assertReady: () => {},
+    setDisabled: () => {},
+    getSelection: () => ({ emission: [], format: [] }),
+  };
+  ctx.pdfGenerationDefaults = { pdfRenderer: "native_pdf" };
+  ctx.pdfSortMode = "year_series_date_catalog";
+  ctx.reviewLastGeneratedPdfPath = "";
+  ctx.updatePdfPreviewControls = () => {};
+  ctx.persistPdfUiState = () => {};
+
+  await ctx.generatePdfNowReview();
+  assert.equal(ensureReadyCalls, 1, "expected ensureReady() to be called");
+  assert.equal(refreshCalls, 0, "expected unconditional refresh() to be skipped while clean");
+});

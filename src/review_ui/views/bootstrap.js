@@ -50,7 +50,8 @@ const bootstrapHealthMonitor = createBackendHealthMonitor({
     pollMs: backendHealthPollMs,
     failureThreshold: backendHealthFailureThreshold,
     defaultMessage: '{backend_not_responding_message}',
-    shouldSkip: () => nativeDialogInFlight
+    shouldSkip: () => nativeDialogInFlight || bootstrapPdfRequestInFlight,
+    resetFailuresOnSkip: true
 });
 const bootstrapRuntimeLog = createRuntimeLogController({
     checkboxId: 'showRuntimeLog',
@@ -58,7 +59,7 @@ const bootstrapRuntimeLog = createRuntimeLogController({
     textareaId: 'runtimeLog',
     storageKey: runtimeLogVisibleStorageKey,
     statusId: 'status',
-    shouldSkip: () => nativeDialogInFlight
+    shouldSkip: () => nativeDialogInFlight || bootstrapPdfRequestInFlight
 });
 
 function reloadCurrentPage() {
@@ -1147,6 +1148,7 @@ async function generateAlbumPdfNow() {
     if (status) status.innerText = 'Generating album text and PDF for ' + country + yearDesc + '...';
     setBusy(true, 'Generating album and PDF for ' + country + yearDesc + '...');
     bootstrapPdfRequestInFlight = true;
+    bootstrapHealthMonitor.reset(true);
 
     try {
         const r = await fetch('/api/generate-pdf-now', {
@@ -1175,6 +1177,7 @@ async function generateAlbumPdfNow() {
         alert(msg);
     } finally {
         bootstrapPdfRequestInFlight = false;
+        bootstrapHealthMonitor.reset(true);
     }
 }
 

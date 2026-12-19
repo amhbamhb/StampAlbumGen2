@@ -4,6 +4,7 @@ class ReviewPdfFilters {
         this.selection = { emission: [], format: [] };
         this.options = { emission: [], format: [] };
         this.ready = false;
+        this.dirty = true;
         this.disabled = false;
         this.requestId = 0;
         this.storageWarning = '';
@@ -52,6 +53,7 @@ class ReviewPdfFilters {
             if (requestId !== this.requestId) return false;
             this.options = result.options;
             this.ready = true;
+            this.dirty = false;
             this.render();
             const unavailable = ['emission', 'format'].some(field =>
                 this.selection[field].some(selected => !this.options[field].some(value =>
@@ -62,9 +64,19 @@ class ReviewPdfFilters {
             return true;
         } catch (error) {
             if (requestId !== this.requestId) return false;
+            this.dirty = true;
             this.status(`Could not load PDF filter choices: ${error.message}. Use Refresh filter choices to retry.`);
             return false;
         }
+    }
+
+    markDirty() {
+        this.dirty = true;
+    }
+
+    async ensureReady() {
+        if (this.ready && !this.dirty) return true;
+        return this.refresh();
     }
 
     normalize(value) {

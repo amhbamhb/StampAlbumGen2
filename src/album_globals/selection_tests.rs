@@ -137,3 +137,64 @@ fn selection_allows_country_without_reference_tables() {
     assert!(options.emission.contains(&"Official".into()));
     assert!(!options.emission.contains(&"Revenue".into()));
 }
+
+#[test]
+fn fast_colnect_pdf_options_matches_full_load_stamps_across_edge_cases() {
+    let conn = fixture();
+    // Add a linked colnect_id row with partial stored metadata (stored emission wins,
+    // missing format falls back to colnect_stamps by colnect_id), plus an SG-variant row
+    // ("2001" matching "2001a" but NOT "20010").
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, type, image_path,
+         colnect_id, colnect_emission, colnect_format, uniq_key)
+         VALUES ('Testland', 'Mixed', 1978, '1099', 'Postage', '', 'cid-linked', 'Commemorative', '', '1099')",
+        [],
+    )
+    .expect("mixed stored/fallback stamp");
+    conn.execute(
+        "INSERT INTO colnect_stamps (colnect_id, sg_number, emission, format)
+         VALUES ('cid-linked', '8888', 'Ignored', 'Souvenir Sheet')",
+        [],
+    )
+    .expect("linked colnect row");
+    conn.execute(
+        "INSERT INTO stamps (country, series, year, sg_number, type, image_path,
+         colnect_emission, colnect_format, uniq_key)
+         VALUES ('Testland', 'Variants', 1979, '2001', 'Postage', '', '', '', '2001')",
+        [],
+    )
+    .expect("variant stamp");
+    conn.execute(
+        "INSERT INTO colnect_stamps (colnect_id, sg_number, emission, format)
+         VALUES ('cid-digit-trap', '20010', 'Wrong Digit Trap', 'Coil')",
+        [],
+    )
+    .expect("digit trap row");
+    conn.execute(
+        "INSERT INTO colnect_stamps (colnect_id, sg_number, emission, format)
+         VALUES ('cid-variant', '2001a', 'Air Mail', 'Se-tenant')",
+        [],
+    )
+    .expect("valid variant row");
+
+    let fast = colnect_pdf_options(&conn).expect("fast options");
+
+    // Compare directly against full `load_stamps` hydration.
+    let prepared = load_stamps(&conn, None, None).expect("full load_stamps");
+    let collect = |key: &str| {
+        let mut values = BTreeMap::new();
+        for stamp in prepared.values().flatten() {
+            record_option_value(
+                &mut values,
+                stamp.attrs.get(key).map(String::as_str).unwrap_or(""),
+            );
+        }
+        values.into_values().collect::<Vec<String>>()
+    };
+    assert_eq!(fast.emission, collect("colnect_emission"));
+    assert_eq!(fast.format, collect("colnect_format"));
+    assert!(fast.emission.contains(&"Air Mail".into()));
+    assert!(!fast.emission.contains(&"Wrong Digit Trap".into()));
+    assert!(fast.format.contains(&"Souvenir Sheet".into()));
+    assert!(fast.format.contains(&"Se-tenant".into()));
+}
