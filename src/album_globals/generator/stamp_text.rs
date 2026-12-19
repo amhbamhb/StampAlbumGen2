@@ -916,6 +916,24 @@ pub(super) fn stamp_content_height_with_policy(
 ) -> f64 {
     let text =
         build_stamp_text_with_policy(stamp, config, emit_width, emit_height, stamp_text_policy);
+    stamp_content_height_from_text(
+        stamp,
+        config,
+        emit_width,
+        emit_height,
+        &text,
+        stamp_text_policy,
+    )
+}
+
+pub(super) fn stamp_content_height_from_text(
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    emit_width: f64,
+    emit_height: f64,
+    text: &StampText,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> f64 {
     let font = config.row_start_es_font.as_deref().unwrap_or("HN");
     let font_size = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
     let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_width, config);
@@ -1012,6 +1030,16 @@ pub(super) fn stamp_content_width_with_policy(
 ) -> f64 {
     let text =
         build_stamp_text_with_policy(stamp, config, emit_width, emit_height, stamp_text_policy);
+    stamp_content_width_from_text(stamp, config, emit_width, &text, stamp_text_policy)
+}
+
+pub(super) fn stamp_content_width_from_text(
+    stamp: &Stamp,
+    config: &crate::config::Config,
+    emit_width: f64,
+    text: &StampText,
+    stamp_text_policy: Option<&crate::native_pdf::stamp_text::StampTextPolicy>,
+) -> f64 {
     let font = config.row_start_es_font.as_deref().unwrap_or("HN");
     let font_size = config.row_start_es_size.unwrap_or(6.0).max(1.0) as f64;
     let wrap_w = effective_policy_wrap_width_mm(stamp_text_policy, emit_width, config);

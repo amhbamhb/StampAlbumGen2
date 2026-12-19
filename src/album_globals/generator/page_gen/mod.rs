@@ -106,6 +106,7 @@ pub(super) struct PageGenerationContext<'a> {
     pub(super) seen_stamp_fingerprints: HashMap<String, bool>,
     pub(super) dedupe_audit: Vec<String>,
     pub(super) dedupe_dropped: usize,
+    pub(super) pending_image_dim_updates: Vec<(String, String, i32, i32)>,
     pub(super) text_blocks: TextBlockBuckets,
 }
 
@@ -305,6 +306,37 @@ fn write_computed_values_advisory(
     }
 }
 
+fn flush_pending_image_dim_updates(
+    conn: &Connection,
+    album_name: &str,
+    updates: &[(String, String, i32, i32)],
+) {
+    if updates.is_empty() {
+        return;
+    }
+    let in_sp = conn
+        .execute_batch("SAVEPOINT batch_placeholder_dims")
+        .is_ok();
+    for (series, catalog_num, px_w, px_h) in updates {
+        if let Err(e) = crate::db_utils::update_image_dimensions(
+            conn,
+            album_name,
+            series,
+            catalog_num,
+            Some(*px_w),
+            Some(*px_h),
+        ) {
+            error!(
+                "Failed to update DB image dims for {} sg {}: {}",
+                album_name, catalog_num, e
+            );
+        }
+    }
+    if in_sp {
+        let _ = conn.execute_batch("RELEASE SAVEPOINT batch_placeholder_dims");
+    }
+}
+
 fn finalize_output_file(
     output: &mut BufWriter<File>,
     tmp_path: &Path,
@@ -323,102 +355,8 @@ fn finalize_output_file(
         error!("{}", msg);
         return Err(msg);
     }
-    if let Err(e) = super::postprocess::center_tmp_pages(tmp_path, config, effective_usable) {
-        warn!("Page-centering post-process failed: {}", e);
-    }
-    match fs::read_to_string(tmp_path) {
-        Ok(contents) => {
-            let stamp_count = contents.lines().filter(|l| l.starts_with("STAMP")).count();
-            if stamp_count == 0 {
-                if crate::file_utils::get_overwrite_album_from_cli() {
-                    match crate::file_utils::backup_existing_file_timestamped(output_path) {
-                        Ok(Some(backup_path)) => info!(
-                            "Created backup of existing file at {} (requested overwrite)",
-                            backup_path.display()
-                        ),
-                        Ok(None) => {}
-                        Err(e) => {
-                            let msg = format!(
-                                "Failed to create backup before overwrite (requested) for {}: {}",
-                                output_path.display(),
-                                e
-                            );
-                            error!("{}", msg);
-                            return Err(msg);
-                        }
-                    }
-                }
-                info!(
-                    "No stamp lines produced for {} ({}). Leaving existing file intact.",
-                    album_name,
-                    output_path.display()
-                );
-                let _ = fs::remove_file(tmp_path);
-                Ok(())
-            } else if output_format == AlbumOutputFormat::StampAlbumOnly {
-                match crate::native_pdf::albumeasy::convert_txt_to_stampalbum(tmp_path, output_path)
-                {
-                    Ok(report) => {
-                        info!(
-                            "Successfully wrote native .stampalbum output to {} ({} stamps, {} commands)",
-                            output_path.display(),
-                            stamp_count,
-                            report.supported_commands
-                        );
-                        let _ = fs::remove_file(tmp_path);
-                        Ok(())
-                    }
-                    Err(e) => {
-                        let msg = format!(
-                            "Failed to finalize native .stampalbum output at {}: {} (staging output retained at {})",
-                            output_path.display(),
-                            e,
-                            tmp_path.display()
-                        );
-                        error!("{}", msg);
-                        Err(msg)
-                    }
-                }
-            } else {
-                match crate::file_utils::backup_existing_file_timestamped(output_path) {
-                    Ok(Some(backup_path)) => info!(
-                        "Created backup of existing file at {}",
-                        backup_path.display()
-                    ),
-                    Ok(None) => {}
-                    Err(e) => {
-                        let msg = format!(
-                            "Failed to create backup before overwriting {}: {} (staging output retained at {})",
-                            output_path.display(),
-                            e,
-                            tmp_path.display()
-                        );
-                        error!("{}", msg);
-                        return Err(msg);
-                    }
-                }
-                match fs::rename(tmp_path, output_path) {
-                    Ok(_) => {
-                        info!(
-                            "Successfully wrote album output to {} ({} stamps)",
-                            output_path.display(),
-                            stamp_count
-                        );
-                        Ok(())
-                    }
-                    Err(e) => {
-                        let msg = format!(
-                            "Failed to move temp output {} into place at {}: {}",
-                            tmp_path.display(),
-                            output_path.display(),
-                            e
-                        );
-                        error!("{}", msg);
-                        Err(msg)
-                    }
-                }
-            }
-        }
+    let raw_contents = match fs::read_to_string(tmp_path) {
+        Ok(c) => c,
         Err(e) => {
             let msg = format!(
                 "Failed to read generated temp file {}: {}",
@@ -426,7 +364,106 @@ fn finalize_output_file(
                 e
             );
             error!("{}", msg);
-            Err(msg)
+            return Err(msg);
+        }
+    };
+    let contents =
+        super::postprocess::center_pages_in_memory(&raw_contents, config, effective_usable);
+    let stamp_count = contents.lines().filter(|l| l.starts_with("STAMP")).count();
+    if stamp_count == 0 {
+        if crate::file_utils::get_overwrite_album_from_cli() {
+            match crate::file_utils::backup_existing_file_timestamped(output_path) {
+                Ok(Some(backup_path)) => info!(
+                    "Created backup of existing file at {} (requested overwrite)",
+                    backup_path.display()
+                ),
+                Ok(None) => {}
+                Err(e) => {
+                    let msg = format!(
+                        "Failed to create backup before overwrite (requested) for {}: {}",
+                        output_path.display(),
+                        e
+                    );
+                    error!("{}", msg);
+                    return Err(msg);
+                }
+            }
+        }
+        info!(
+            "No stamp lines produced for {} ({}). Leaving existing file intact.",
+            album_name,
+            output_path.display()
+        );
+        let _ = fs::remove_file(tmp_path);
+        Ok(())
+    } else if output_format == AlbumOutputFormat::StampAlbumOnly {
+        match crate::native_pdf::albumeasy::convert_txt_str_to_stampalbum(
+            tmp_path,
+            &contents,
+            output_path,
+        ) {
+            Ok(report) => {
+                info!(
+                    "Successfully wrote native .stampalbum output to {} ({} stamps, {} commands)",
+                    output_path.display(),
+                    stamp_count,
+                    report.supported_commands
+                );
+                let _ = fs::remove_file(tmp_path);
+                Ok(())
+            }
+            Err(e) => {
+                let _ = fs::write(tmp_path, &contents);
+                let msg = format!(
+                    "Failed to finalize native .stampalbum output at {}: {} (staging output retained at {})",
+                    output_path.display(),
+                    e,
+                    tmp_path.display()
+                );
+                error!("{}", msg);
+                Err(msg)
+            }
+        }
+    } else {
+        if let Err(e) = fs::write(tmp_path, &contents) {
+            warn!("Page-centering write to staging file failed: {}", e);
+        }
+        match crate::file_utils::backup_existing_file_timestamped(output_path) {
+            Ok(Some(backup_path)) => info!(
+                "Created backup of existing file at {}",
+                backup_path.display()
+            ),
+            Ok(None) => {}
+            Err(e) => {
+                let msg = format!(
+                    "Failed to create backup before overwriting {}: {} (staging output retained at {})",
+                    output_path.display(),
+                    e,
+                    tmp_path.display()
+                );
+                error!("{}", msg);
+                return Err(msg);
+            }
+        }
+        match fs::rename(tmp_path, output_path) {
+            Ok(_) => {
+                info!(
+                    "Successfully wrote album output to {} ({} stamps)",
+                    output_path.display(),
+                    stamp_count
+                );
+                Ok(())
+            }
+            Err(e) => {
+                let msg = format!(
+                    "Failed to move temp output {} into place at {}: {}",
+                    tmp_path.display(),
+                    output_path.display(),
+                    e
+                );
+                error!("{}", msg);
+                Err(msg)
+            }
         }
     }
 }
@@ -650,6 +687,7 @@ where
         seen_stamp_fingerprints: HashMap::new(),
         dedupe_audit: Vec::new(),
         dedupe_dropped: 0,
+        pending_image_dim_updates: Vec::new(),
         text_blocks,
     };
 
@@ -692,6 +730,7 @@ where
         layout_emit_elapsed += t_emit.elapsed();
     })
     .expect("for_each_series failed");
+    flush_pending_image_dim_updates(conn, album_name, &ctx.pending_image_dim_updates);
     let series_loop_ms = t_series_loop.elapsed().as_millis();
 
     // Emit any remaining standalone_page blocks (non-numeric or post-final-year) and appendix blocks

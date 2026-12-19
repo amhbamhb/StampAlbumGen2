@@ -1,17 +1,17 @@
+#[cfg(test)]
 use std::path::Path;
 
 const CENTERING_MARKER: &str = "# PAGE_CENTERING";
 
-/// Center stamp pages using the same measured heights used for pagination.
+/// Center stamp pages in memory using the same measured heights used for pagination.
 /// Explicit header and row spacing is preserved; only previously inserted
 /// centering space is replaced.
-pub fn center_tmp_pages(
-    tmp_path: &Path,
+pub fn center_pages_in_memory(
+    content: &str,
     config: &crate::config::Config,
     usable_height: f64,
-) -> std::io::Result<()> {
+) -> String {
     let max_vspace = config.max_page_vspace_mm.unwrap_or(60.0).max(0.0) as f64;
-    let content = std::fs::read_to_string(tmp_path)?;
     let mut output = Vec::new();
     let mut page = Vec::new();
     for line in content.lines() {
@@ -22,7 +22,21 @@ pub fn center_tmp_pages(
         page.push(line);
     }
     center_page(&page, config, usable_height, max_vspace, &mut output);
-    std::fs::write(tmp_path, output.join("\n") + "\n")
+    output.join("\n") + "\n"
+}
+
+/// Center stamp pages using the same measured heights used for pagination.
+/// Explicit header and row spacing is preserved; only previously inserted
+/// centering space is replaced.
+#[cfg(test)]
+pub fn center_tmp_pages(
+    tmp_path: &Path,
+    config: &crate::config::Config,
+    usable_height: f64,
+) -> std::io::Result<()> {
+    let content = std::fs::read_to_string(tmp_path)?;
+    let centered = center_pages_in_memory(&content, config, usable_height);
+    std::fs::write(tmp_path, centered)
 }
 
 fn center_page(

@@ -633,6 +633,13 @@ pub struct PlaceholderImageOptions<'a> {
 pub fn ensure_placeholder_image_for_stamp_with_hint(
     opts: &PlaceholderImageOptions,
 ) -> Result<String, Box<dyn std::error::Error>> {
+    ensure_placeholder_image_for_stamp_with_hint_opts(opts, false)
+}
+
+pub fn ensure_placeholder_image_for_stamp_with_hint_opts(
+    opts: &PlaceholderImageOptions,
+    always_overwrite: bool,
+) -> Result<String, Box<dyn std::error::Error>> {
     // Local aliases for backwards-compatibility with the existing implementation
     let album_name = opts.album_name;
     let catalog_number = opts.catalog_number;
@@ -677,16 +684,8 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
     };
 
     let mut need_create = true;
-    if placeholder_path.exists() {
-        if explicit_mapping {
-            log::info!(
-                "Placeholder {} will be recreated to match explicit mm->px mapping {}x{} px",
-                placeholder_path.display(),
-                desired_px_w,
-                desired_px_h
-            );
-            need_create = true;
-        } else if let Some((aw, ah)) = crate::image_utils::get_image_dimensions(&placeholder_path) {
+    if placeholder_path.exists() && !always_overwrite {
+        if let Some((aw, ah)) = crate::image_utils::get_image_dimensions(&placeholder_path) {
             if aw == desired_px_w && ah == desired_px_h {
                 need_create = false;
             } else {
@@ -700,6 +699,13 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
                 );
             }
         }
+    } else if placeholder_path.exists() && explicit_mapping {
+        log::info!(
+            "Placeholder {} will be recreated (always_overwrite=true) for {}x{} px",
+            placeholder_path.display(),
+            desired_px_w,
+            desired_px_h
+        );
     }
 
     if need_create {

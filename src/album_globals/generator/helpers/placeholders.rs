@@ -225,14 +225,14 @@ pub fn estimate_and_ensure_placeholders(
     Ok(())
 }
 
-/// Ensure a placeholder image exists for a single stamp and persist its
-/// pixel dimensions to the DB. Returns `Some((rel_path, px_w, px_h))` when
-/// a placeholder was created (or already exists and was returned by the
-/// placeholder generator); otherwise `None`.
-pub fn ensure_placeholder_for_stamp_and_update_db(
-    conn: &Connection,
+/// Ensure a placeholder image exists for a single stamp WITHOUT issuing an
+/// immediate per-stamp SQLite `UPDATE` (callers batch dimension updates into
+/// a single transaction). Emits the `# STAMP_DIAG_PLACEHOLDER` line when
+/// `writer` is provided.
+pub(crate) fn ensure_placeholder_for_stamp_deferred(
     opts: &PlaceholderCallOptions,
     mut writer: Option<&mut dyn Write>,
+    always_overwrite: bool,
 ) -> Option<(String, i32, i32)> {
     let ph_image_opts = crate::placeholder_image::PlaceholderImageOptions {
         album_name: opts.album_name,
@@ -245,7 +245,10 @@ pub fn ensure_placeholder_for_stamp_and_update_db(
         mm_per_px_w: opts.mm_per_pixel_w,
         mm_per_px_h: opts.mm_per_pixel_h,
     };
-    match crate::placeholder_image::ensure_placeholder_image_for_stamp_with_hint(&ph_image_opts) {
+    match crate::placeholder_image::ensure_placeholder_image_for_stamp_with_hint_opts(
+        &ph_image_opts,
+        always_overwrite,
+    ) {
         Ok(rel) => {
             let px_w = (opts.target_w_mm.unwrap_or(0.0)
                 / (opts.mm_per_pixel_w.unwrap_or(1.0) as f64))
@@ -253,26 +256,6 @@ pub fn ensure_placeholder_for_stamp_and_update_db(
             let px_h = (opts.target_h_mm.unwrap_or(0.0)
                 / (opts.mm_per_pixel_h.unwrap_or(1.0) as f64))
                 .round() as i32;
-            if px_w > 0
-                && px_h > 0
-                && let Err(e) = update_image_dimensions(
-                    conn,
-                    opts.album_name,
-                    opts.series_name.unwrap_or(""),
-                    opts.catalog_number,
-                    Some(px_w),
-                    Some(px_h),
-                )
-            {
-                log::error!(
-                    "Failed to update DB image dims for {} sg {}: {}",
-                    opts.album_name,
-                    opts.catalog_number,
-                    e
-                );
-            }
-            // If a writer was provided, emit the diagnostic line here so
-            // callers don't need to perform this side-effect themselves.
             if let Some(ref mut w) = writer.as_mut() {
                 let ph_sg = opts.catalog_number.replace('"', "'");
                 let ph_img = rel.replace('"', "'");
@@ -299,4 +282,35 @@ pub fn ensure_placeholder_for_stamp_and_update_db(
             None
         }
     }
+}
+
+/// Ensure a placeholder image exists for a single stamp and persist its
+/// pixel dimensions to the DB. Returns `Some((rel_path, px_w, px_h))` when
+/// a placeholder was created (or already exists and was returned by the
+/// placeholder generator); otherwise `None`.
+pub fn ensure_placeholder_for_stamp_and_update_db(
+    conn: &Connection,
+    opts: &PlaceholderCallOptions,
+    writer: Option<&mut dyn Write>,
+) -> Option<(String, i32, i32)> {
+    let (rel, px_w, px_h) = ensure_placeholder_for_stamp_deferred(opts, writer, false)?;
+    if px_w > 0
+        && px_h > 0
+        && let Err(e) = update_image_dimensions(
+            conn,
+            opts.album_name,
+            opts.series_name.unwrap_or(""),
+            opts.catalog_number,
+            Some(px_w),
+            Some(px_h),
+        )
+    {
+        log::error!(
+            "Failed to update DB image dims for {} sg {}: {}",
+            opts.album_name,
+            opts.catalog_number,
+            e
+        );
+    }
+    Some((rel, px_w, px_h))
 }

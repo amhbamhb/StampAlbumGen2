@@ -4,6 +4,7 @@ mod placeholders;
 mod stamp_loader;
 mod templates;
 
+pub(crate) use placeholders::ensure_placeholder_for_stamp_deferred;
 pub use placeholders::{
     PlaceholderCallOptions, PlaceholderOptions, ensure_placeholder_for_stamp_and_update_db,
     estimate_and_ensure_placeholders,
