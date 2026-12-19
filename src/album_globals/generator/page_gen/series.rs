@@ -94,6 +94,7 @@ impl PageGenerationContext<'_> {
     ) -> (Option<f64>, Option<f64>) {
         let mut series_widths_mm: Vec<f64> = Vec::new();
         let mut series_heights_mm: Vec<f64> = Vec::new();
+        let mut cached_img_mm: Vec<Option<(f32, f32)>> = Vec::with_capacity(stamps_vec.len());
         for stamp in stamps_vec.iter() {
             let image_path = stamp.image_path.trim();
             let full_image_path =
@@ -103,11 +104,15 @@ impl PageGenerationContext<'_> {
             if let (Some(w_px), Some(h_px)) = (stamp.image_width_px, stamp.image_height_px) {
                 series_widths_mm.push((w_px as f64) * (self.mm_per_pixel_w as f64));
                 series_heights_mm.push((h_px as f64) * (self.mm_per_pixel_h as f64));
+                cached_img_mm.push(None);
             } else if let Some((w_mm, h_mm)) =
                 estimate_real_dimensions(&full_image_path, self.mm_per_pixel_w, self.mm_per_pixel_h)
             {
                 series_widths_mm.push(w_mm as f64);
                 series_heights_mm.push(h_mm as f64);
+                cached_img_mm.push(Some((w_mm, h_mm)));
+            } else {
+                cached_img_mm.push(None);
             }
         }
         let series_avg_w_mm = if !series_widths_mm.is_empty() {
@@ -121,7 +126,7 @@ impl PageGenerationContext<'_> {
             None
         };
 
-        for s in stamps_vec.iter_mut() {
+        for (idx, s) in stamps_vec.iter_mut().enumerate() {
             let colnect_w = s
                 .attrs
                 .get("colnect_width_mm")
@@ -137,11 +142,6 @@ impl PageGenerationContext<'_> {
                 s.est_height_mm = Some(h_mm);
                 est_source = "colnect";
             } else {
-                let image_path = s.image_path.trim();
-                let full_image_path =
-                    crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
-                        .to_string_lossy()
-                        .to_string();
                 if let (Some(w_px), Some(h_px)) = (s.image_width_px, s.image_height_px) {
                     let mut w_mm = (w_px as f64) * (self.mm_per_pixel_w as f64);
                     let mut h_mm = (h_px as f64) * (self.mm_per_pixel_h as f64);
@@ -153,11 +153,7 @@ impl PageGenerationContext<'_> {
                     s.est_width_mm = Some(w_mm);
                     s.est_height_mm = Some(h_mm);
                     est_source = "db_pixels";
-                } else if let Some((w_mm, h_mm)) = estimate_real_dimensions(
-                    &full_image_path,
-                    self.mm_per_pixel_w,
-                    self.mm_per_pixel_h,
-                ) {
+                } else if let Some((w_mm, h_mm)) = cached_img_mm[idx] {
                     let mut w = w_mm as f64;
                     let mut h = h_mm as f64;
                     if self.fit_box && h > self.target_stamp_height_mm {

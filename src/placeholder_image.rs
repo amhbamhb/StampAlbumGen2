@@ -5,11 +5,11 @@
 
 use crate::image_utils::calc_mm_per_pixel_embedded;
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
-use image::{GenericImageView, ImageBuffer, Rgba};
+use image::{ImageBuffer, Rgba};
 use log::{error, info};
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Compute a simple perceptual luminance from an sRGB color (0..255 each).
 /// Returns a linear luminance in range 0.0..1.0 approximated by ITU-R BT.709 weights.
@@ -220,58 +220,71 @@ pub fn generate_transparent_spacer(
     Ok(rel)
 }
 
+fn load_font_from_path(path: &Path) -> Option<FontArc> {
+    if !path.exists() {
+        return None;
+    }
+    let mut f = File::open(path).ok()?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    FontArc::try_from_vec(buf).ok()
+}
+
 /// Try to load a TTF font from a list of likely locations (system fonts or project fonts).
-/// Returns a loaded `ab_glyph::FontArc` on success, or `None` if no font could be found.
+/// Caches loaded `ab_glyph::FontArc` instances in memory so multi-hundred-stamp placeholder
+/// runs never re-read and re-parse ~750 KB TTF files twice per stamp.
 fn load_fallback_font(font_override: Option<&str>) -> Option<FontArc> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    static PATH_CACHE: OnceLock<Mutex<HashMap<PathBuf, Option<FontArc>>>> = OnceLock::new();
+    let load_cached = |p: &Path| -> Option<FontArc> {
+        let cache = PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock()
+            && let Some(cached) = guard.get(p)
+        {
+            return cached.clone();
+        }
+        let loaded = load_font_from_path(p);
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(p.to_path_buf(), loaded.clone());
+        }
+        loaded
+    };
+
     // If caller provided override path, try it first
     if let Some(p) = font_override
-        && Path::new(p).exists()
-        && let Ok(mut f) = File::open(p)
+        && let Some(font) = load_cached(Path::new(p))
     {
-        let mut buf = Vec::new();
-        if f.read_to_end(&mut buf).is_ok()
-            && let Ok(font) = FontArc::try_from_vec(buf)
-        {
-            return Some(font);
-        }
+        return Some(font);
     }
     // Allow user to override font via environment variable if no explicit override provided
     if font_override.is_none()
         && let Ok(env_path) = std::env::var("STAMP_ALBUM_PLACEHOLDER_FONT")
-        && Path::new(&env_path).exists()
-        && let Ok(mut f) = File::open(&env_path)
+        && let Some(font) = load_cached(Path::new(&env_path))
     {
-        let mut buf = Vec::new();
-        if f.read_to_end(&mut buf).is_ok()
-            && let Ok(font) = FontArc::try_from_vec(buf)
-        {
-            return Some(font);
-        }
+        return Some(font);
     }
-    // Candidate font paths (common Linux, macOS, Windows locations). The project may bundle a font later.
-    let candidates = [
-        "assets/fonts/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
-        "/Library/Fonts/Arial.ttf",
-        "C:/Windows/Fonts/arial.ttf", // Windows accepts forward slashes
-    ];
 
-    for path in candidates.iter() {
-        if Path::new(path).exists()
-            && let Ok(mut f) = File::open(path)
-        {
-            let mut buf = Vec::new();
-            if f.read_to_end(&mut buf).is_ok()
-                && let Ok(font) = FontArc::try_from_vec(buf)
-            {
-                return Some(font);
+    static DEFAULT_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
+    DEFAULT_FONT
+        .get_or_init(|| {
+            let candidates = [
+                "assets/fonts/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+                "/Library/Fonts/Arial.ttf",
+                "C:/Windows/Fonts/arial.ttf",
+            ];
+            for path in candidates.iter() {
+                if let Some(font) = load_font_from_path(Path::new(path)) {
+                    return Some(font);
+                }
             }
-        }
-    }
-
-    None
+            None
+        })
+        .clone()
 }
 
 /// Draw anti-aliased text centered at (center_x, center_y) using ab_glyph.
@@ -663,26 +676,9 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
         (300u32, 220u32)
     };
 
-    // Load config to see if the user wants placeholders to always be
-    // overwritten when explicit mm/mm_per_px mappings are provided.
-    let cfg = crate::config::load_config("config.toml");
-    let _placeholder_overwrite = cfg.placeholder_always_overwrite.unwrap_or(true);
-
-    // If the placeholder already exists but its pixel dimensions do not match
-    // the desired dimensions (e.g., created by an earlier run), overwrite it so
-    // the placeholder pixel size corresponds to the emitted mm box. Additionally,
-    // when an explicit mm->px mapping was provided, always regenerate the
-    // placeholder to ensure it exactly matches the emitted box semantics and
-    // any textual or styling updates.
-    // If explicit mm->px mapping was provided we MUST produce a placeholder
-    // with the requested pixel dimensions so layout and diagnostics remain
-    // consistent. Always recreate when explicit mapping is present. Otherwise
-    // respect existing files unless their dimensions differ from desired.
     let mut need_create = true;
     if placeholder_path.exists() {
         if explicit_mapping {
-            // Always recreate to guarantee exact pixel dimensions for the
-            // explicit mapping case (user requested it in generator).
             log::info!(
                 "Placeholder {} will be recreated to match explicit mm->px mapping {}x{} px",
                 placeholder_path.display(),
@@ -690,23 +686,18 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
                 desired_px_h
             );
             need_create = true;
-        } else {
-            // Try to read actual dimensions; if reading fails we'll recreate.
-            if let Ok(img_existing) = image::open(&placeholder_path) {
-                let (aw, ah) = img_existing.dimensions();
-                if aw == desired_px_w && ah == desired_px_h {
-                    need_create = false;
-                } else {
-                    // log the mismatch and proceed to recreate
-                    log::info!(
-                        "Placeholder {} exists with size {}x{} px but desired is {}x{} px; recreating",
-                        placeholder_path.display(),
-                        aw,
-                        ah,
-                        desired_px_w,
-                        desired_px_h
-                    );
-                }
+        } else if let Some((aw, ah)) = crate::image_utils::get_image_dimensions(&placeholder_path) {
+            if aw == desired_px_w && ah == desired_px_h {
+                need_create = false;
+            } else {
+                log::info!(
+                    "Placeholder {} exists with size {}x{} px but desired is {}x{} px; recreating",
+                    placeholder_path.display(),
+                    aw,
+                    ah,
+                    desired_px_w,
+                    desired_px_h
+                );
             }
         }
     }
@@ -778,14 +769,10 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
         }
 
         img.save(&placeholder_path)?;
-        // Verify saved image dimensions match the requested pixel size. If
-        // they do not, attempt one more time and then return an error so
-        // callers are aware.
-        match image::open(&placeholder_path) {
-            Ok(saved) => {
-                let (sw, sh) = saved.dimensions();
+        // Verify saved header dimensions (fast header-only read instead of full PNG decode).
+        match crate::image_utils::get_image_dimensions(&placeholder_path) {
+            Some((sw, sh)) => {
                 if sw != px_w || sh != px_h {
-                    // Try a second write using the higher-level generator to be safe
                     log::warn!(
                         "Saved placeholder {} has size {}x{} px but expected {}x{} px — attempting rewrite",
                         placeholder_path.display(),
@@ -794,29 +781,35 @@ pub fn ensure_placeholder_image_for_stamp_with_hint(
                         px_w,
                         px_h
                     );
-                    // Re-generate explicitly via the options API which is known
-                    // to produce exact buffer sizes.
                     generate_placeholder_image_with_options(px_w, px_h, &placeholder_path, None)?;
-                    // Re-open and check again
-                    if let Ok(reopen) = image::open(&placeholder_path) {
-                        let (rw, rh) = reopen.dimensions();
-                        if rw != px_w || rh != px_h {
-                            return Err(format!("Failed to write placeholder {} at requested size {}x{} px (wrote {}x{} px)", placeholder_path.display(), px_w, px_h, rw, rh).into());
+                    match crate::image_utils::get_image_dimensions(&placeholder_path) {
+                        Some((rw, rh)) => {
+                            if rw != px_w || rh != px_h {
+                                return Err(format!(
+                                    "Failed to write placeholder {} at requested size {}x{} px (wrote {}x{} px)",
+                                    placeholder_path.display(),
+                                    px_w,
+                                    px_h,
+                                    rw,
+                                    rh
+                                )
+                                .into());
+                            }
                         }
-                    } else {
-                        return Err(format!(
-                            "Failed to verify placeholder image after rewrite: {}",
-                            placeholder_path.display()
-                        )
-                        .into());
+                        None => {
+                            return Err(format!(
+                                "Failed to verify placeholder image after rewrite: {}",
+                                placeholder_path.display()
+                            )
+                            .into());
+                        }
                     }
                 }
             }
-            Err(e) => {
+            None => {
                 return Err(format!(
-                    "Failed to read back placeholder image {}: {}",
-                    placeholder_path.display(),
-                    e
+                    "Failed to read back placeholder image {}",
+                    placeholder_path.display()
                 )
                 .into());
             }

@@ -316,6 +316,9 @@ impl PageGenerationContext<'_> {
     }
 
     fn emit_row_meta_diagnostics(&mut self, stamps_in_row: &[Stamp], config: &Config) {
+        if !config.show_stamps_per_row.unwrap_or(false) {
+            return;
+        }
         let mut row_w = 0.0f64;
         let margin = config.packing_horizontal_safety_mm.unwrap_or(5.0) as f64;
         let stamp_box_adjust_row = config.stamp_box_adjust.unwrap_or(0.0) as f64;
