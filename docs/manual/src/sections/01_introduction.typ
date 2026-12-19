@@ -46,6 +46,22 @@ Welcome to *Stamp Album Generator 2*! Whether you are organizing a lifelong worl
 #v(4pt)
 #align(center)[
   #block(
+    fill: rgb("#FFFBEB"),
+    stroke: 1pt + rgb("#D97706"),
+    inset: 12pt,
+    radius: 4pt,
+    width: 95%,
+    [
+      #text(weight: "bold", size: 11.5pt, fill: rgb("#92400E"))[⚡ NEW! Blazing-Fast PDF Generation — Up to 100×–200× Faster!] \
+      #v(4pt)
+      Generating full multi-decade albums is now dramatically faster! Typical country albums that used to take *19–37 seconds* now finish in *under a quarter of a second*—for example, a 71-page Netherlands album dropped from *18.9 seconds down to 0.16 seconds (117× faster)*, a 91-page 540-stamp album dropped from *37.6 seconds down to 0.19 seconds (199× faster)*, and a 134-page, 38 MB Switzerland album prepares its entire layout *412× faster* (from *25.9 seconds to 0.06 seconds*) while using ~38 MB less memory—all with the exact same crisp page layout! For curious readers who want the full before-and-after benchmark breakdown, see the technical performance report on GitHub: #link("https://github.com/amhbamhb/StampAlbumGen2/blob/main/docs/future_plans/GENERATE_PDF_PERF_INVESTIGATION_PLAN.md")[`GENERATE_PDF_PERF_INVESTIGATION_PLAN.md`].
+    ],
+  )
+]
+
+#v(4pt)
+#align(center)[
+  #block(
     fill: rgb("#F0FDF4"),
     stroke: 1pt + rgb("#16A34A"),
     inset: 12pt,
