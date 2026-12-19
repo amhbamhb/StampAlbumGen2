@@ -648,8 +648,23 @@ pub(in crate::review_ui) fn serve_bootstrap_requests(
                                         format!("Generated album output and PDF for {}", c.country)
                                     };
                                     let t_post_status_start = std::time::Instant::now();
+                                    let known_valid_sa = if artifacts.generated_pdf_path.is_some()
+                                        && artifacts
+                                            .output_txt_path
+                                            .extension()
+                                            .and_then(|e| e.to_str())
+                                            .is_some_and(|e| e.eq_ignore_ascii_case("stampalbum"))
+                                    {
+                                        Some(artifacts.output_txt_path.as_path())
+                                    } else {
+                                        None
+                                    };
                                     let format_status =
-                                        super::inspect_album_format_status(&album_dir, &c.country);
+                                        super::pdf_convert::inspect_album_format_status_with_known_valid(
+                                            &album_dir,
+                                            &c.country,
+                                            known_valid_sa,
+                                        );
                                     let post_status_ms = t_post_status_start.elapsed().as_millis();
                                     let total_ms = t_total.elapsed().as_millis();
                                     let timing_line = format!(

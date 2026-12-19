@@ -108,20 +108,42 @@ pub(super) fn find_latest_album_stampalbum(album_dir: &Path, album_name: &str) -
     .find(|p| p.is_file())
 }
 
-fn count_native_todo_markers(path: &Path) -> usize {
-    let Ok(contents) = std::fs::read_to_string(path) else {
-        return 0;
+fn inspect_native_todo_markers(path: &Path, check_recoverable: bool) -> (usize, usize) {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(path) else {
+        return (0, 0);
     };
-    contents
-        .lines()
-        .filter(|line| {
-            line.trim_start()
-                .trim_start_matches('#')
-                .trim_start()
-                .to_ascii_uppercase()
-                .starts_with("NATIVE-TODO:")
-        })
-        .count()
+    let mut total = 0usize;
+    let mut recoverable = 0usize;
+    for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+        let trimmed = line.trim_start();
+        let rest_opt = trimmed
+            .strip_prefix("# NATIVE-TODO:")
+            .or_else(|| trimmed.strip_prefix("#NATIVE-TODO:"))
+            .or_else(|| {
+                let after_hash = trimmed.trim_start_matches('#').trim_start();
+                if after_hash.len() >= 12 && after_hash[..12].eq_ignore_ascii_case("NATIVE-TODO:") {
+                    Some(&after_hash[12..])
+                } else {
+                    None
+                }
+            });
+        let Some(rest) = rest_opt else {
+            continue;
+        };
+        total += 1;
+        if check_recoverable {
+            let code = rest.trim();
+            let head = code
+                .split(|c: char| c.is_whitespace() || c == '(')
+                .next()
+                .unwrap_or("");
+            if !head.is_empty() && crate::native_pdf::albumeasy::is_supported_command(head) {
+                recoverable += 1;
+            }
+        }
+    }
+    (total, recoverable)
 }
 
 fn is_valid_stampalbum_file(album_dir: &Path, sa_path: &Path) -> bool {
@@ -133,13 +155,18 @@ fn is_valid_stampalbum_file(album_dir: &Path, sa_path: &Path) -> bool {
 }
 
 fn is_converted_legacy_stampalbum(sa_path: &Path) -> bool {
-    let Ok(content) = std::fs::read_to_string(sa_path) else {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(sa_path) else {
         return false;
     };
-    content.lines().take(8).any(|line| {
-        let trimmed = line.trim_start_matches('\u{feff}').trim();
-        trimmed.starts_with("# Converted from ") && trimmed.ends_with(" for native_pdf")
-    })
+    std::io::BufReader::new(file)
+        .lines()
+        .take(8)
+        .map_while(Result::ok)
+        .any(|line| {
+            let trimmed = line.trim_start_matches('\u{feff}').trim();
+            trimmed.starts_with("# Converted from ") && trimmed.ends_with(" for native_pdf")
+        })
 }
 
 fn db_is_not_newer_than(db_path: &str, sa_path: &Path) -> bool {
@@ -176,32 +203,14 @@ fn filename_year_span(path: &Path) -> Option<(i32, i32)> {
     }
 }
 
-fn count_recoverable_native_todo_commands(path: &Path) -> usize {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return 0;
-    };
-    text.lines()
-        .filter(|line| {
-            let trimmed = line.trim_start();
-            let Some(rest) = trimmed
-                .strip_prefix("# NATIVE-TODO:")
-                .or_else(|| trimmed.strip_prefix("#NATIVE-TODO:"))
-            else {
-                return false;
-            };
-            let code = rest.trim();
-            let head = code
-                .split(|c: char| c.is_whitespace() || c == '(')
-                .next()
-                .unwrap_or("");
-            !head.is_empty() && crate::native_pdf::albumeasy::is_supported_command(head)
-        })
-        .count()
-}
-
 fn saved_sort_order_in_stampalbum(sa_path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(sa_path).ok()?;
-    for line in text.lines().take(60) {
+    use std::io::BufRead;
+    let file = std::fs::File::open(sa_path).ok()?;
+    for line in std::io::BufReader::new(file)
+        .lines()
+        .take(60)
+        .map_while(Result::ok)
+    {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("# Config:") {
             for token in rest.split_whitespace() {
@@ -228,16 +237,16 @@ pub(super) fn active_converted_stampalbum_for_direct_render(
     req: &ReviewGeneratePdfRequest,
 ) -> Option<PathBuf> {
     let sa_path = find_latest_album_stampalbum(album_dir, album_name)?;
-    if !is_valid_stampalbum_file(album_dir, &sa_path) {
-        return None;
-    }
     if req.render_existing_stampalbum {
-        return Some(sa_path);
+        return is_valid_stampalbum_file(album_dir, &sa_path).then_some(sa_path);
+    }
+    // Check all cheap metadata preconditions BEFORE running full Native PDF validation
+    // so non-legacy .stampalbum files, edited DBs, filtered requests, or changed
+    // sort/year selections never pay for a redundant parse+layout pass.
+    if !req.filters.is_all() {
+        return None;
     }
     if !is_converted_legacy_stampalbum(&sa_path) {
-        return None;
-    }
-    if !req.filters.is_all() {
         return None;
     }
     if !db_is_not_newer_than(db_path, &sa_path) {
@@ -265,12 +274,23 @@ pub(super) fn active_converted_stampalbum_for_direct_render(
             return None;
         }
     }
+    if !is_valid_stampalbum_file(album_dir, &sa_path) {
+        return None;
+    }
     Some(sa_path)
 }
 
 pub(in crate::review_ui) fn inspect_album_format_status(
     album_dir: &Path,
     album_name: &str,
+) -> AlbumFormatStatus {
+    inspect_album_format_status_with_known_valid(album_dir, album_name, None)
+}
+
+pub(super) fn inspect_album_format_status_with_known_valid(
+    album_dir: &Path,
+    album_name: &str,
+    known_valid_stampalbum: Option<&Path>,
 ) -> AlbumFormatStatus {
     let latest_stampalbum = find_latest_album_stampalbum(album_dir, album_name);
     let latest_legacy_txt = find_latest_album_txt_for_conversion(album_dir, album_name);
@@ -283,10 +303,16 @@ pub(in crate::review_ui) fn inspect_album_format_status(
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
 
     if let Some(ref sa_path) = latest_stampalbum {
-        let native_todo_count = count_native_todo_markers(sa_path);
+        let has_legacy_txt = legacy_txt_file.is_some();
+        let (native_todo_count, recoverable_todos) =
+            inspect_native_todo_markers(sa_path, has_legacy_txt);
         let sa_name = stampalbum_file.as_deref().unwrap_or("album.stampalbum");
-        if !is_valid_stampalbum_file(album_dir, sa_path)
-            && let Some(ref txt_name) = legacy_txt_file
+        let already_validated = known_valid_stampalbum.is_some_and(|known| known == sa_path);
+        // Short-circuit: only run full Native PDF validation when a legacy .txt sibling
+        // exists for repair AND this exact .stampalbum was not just validated/rendered.
+        if let Some(ref txt_name) = legacy_txt_file
+            && !already_validated
+            && !is_valid_stampalbum_file(album_dir, sa_path)
         {
             let detail = format!(
                 "Existing {sa_name} failed Native PDF validation. Click Convert to .stampalbum to repair or re-convert it from {txt_name}."
@@ -303,11 +329,6 @@ pub(in crate::review_ui) fn inspect_album_format_status(
                 status_detail: detail,
             };
         }
-        let recoverable_todos = if legacy_txt_file.is_some() && native_todo_count > 0 {
-            count_recoverable_native_todo_commands(sa_path)
-        } else {
-            0
-        };
         let status_detail = if recoverable_todos > 0 {
             let txt_name = legacy_txt_file.as_deref().unwrap_or("album.txt");
             format!(
@@ -495,12 +516,16 @@ pub(super) fn handle_pdf_convert_request(
             &input.default_sort_mode,
             &req,
         );
-        let stampalbum_only =
-            inspect_album_format_status(&album_dir, &input.album_name).using_stampalbum;
+        let stampalbum_only = if direct_converted_source.is_some() {
+            true
+        } else {
+            inspect_album_format_status(&album_dir, &input.album_name).using_stampalbum
+        };
         let preflight_status_ms = t_preflight_start.elapsed().as_millis();
         let t_gen_start = std::time::Instant::now();
         let mut generated_output_path = None;
         let mut generated_pdf_path = None;
+        let mut rendered_valid_stampalbum: Option<PathBuf> = None;
         let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if let Some(ref sa_path) = direct_converted_source {
                 log_runtime_event(&format!(
@@ -550,6 +575,14 @@ pub(super) fn handle_pdf_convert_request(
                     generated_output_path = Some(artifacts.output_txt_path.display().to_string());
                 }
                 if let Some(pdf_path) = artifacts.generated_pdf_path {
+                    if artifacts
+                        .output_txt_path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("stampalbum"))
+                    {
+                        rendered_valid_stampalbum = Some(artifacts.output_txt_path.clone());
+                    }
                     let opened_pdf = if req_open_pdf {
                         open_local_path(&pdf_path)
                     } else {
@@ -597,7 +630,11 @@ pub(super) fn handle_pdf_convert_request(
         let generate_and_render_ms = t_gen_start.elapsed().as_millis();
 
         let t_post_status_start = std::time::Instant::now();
-        let format_status = inspect_album_format_status(&album_dir, &input.album_name);
+        let format_status = inspect_album_format_status_with_known_valid(
+            &album_dir,
+            &input.album_name,
+            rendered_valid_stampalbum.as_deref(),
+        );
         let post_status_ms = t_post_status_start.elapsed().as_millis();
         let total_ms = t_total.elapsed().as_millis();
         let timing_line = format!(
