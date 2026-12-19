@@ -8,6 +8,7 @@ mod review;
 mod shared;
 
 pub(super) use bootstrap::serve_bootstrap_requests;
+pub(in crate::review_ui) use pdf_convert::inspect_album_format_status;
 pub(super) use review::serve_review_requests;
 #[cfg(test)]
 use shared::REVIEW_UI_HTML_CSP;
@@ -15,7 +16,7 @@ pub use shared::is_allowed_image_file;
 pub(in crate::review_ui) use shared::respond_secure;
 
 #[cfg(test)]
-use pdf_convert::find_latest_album_txt_for_conversion;
+use pdf_convert::{find_latest_album_stampalbum, find_latest_album_txt_for_conversion};
 
 pub(in crate::review_ui) struct ReviewHandlersStateRequests {
     pub(in crate::review_ui) conn: Connection,

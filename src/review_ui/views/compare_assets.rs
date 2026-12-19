@@ -192,6 +192,24 @@ pub(super) fn render_convert_stampalbum_modal_html() -> String {
         <div id='convertModalSummaryMsg' class='convertModalSummaryMsg'></div>
         <div id='convertModalFiles' class='convertModalFiles'></div>
         <div id='convertModalStats' class='convertModalStats'></div>
+        <div id='convertSourceEditorWrap' class='convertSourceEditorWrap initiallyHidden'>
+            <div class='convertSourceEditorHead'>
+                <div>
+                    <strong>Edit Source .txt Directly</strong>
+                    <span id='convertSourceEditorMeta' class='convertSourceEditorMeta'></span>
+                </div>
+                <div class='convertSourceEditorActions'>
+                    <button type='button' id='convertSourceSaveReconvertBtn' class='btn-create-theme' onclick='saveAndReconvertSourceTxt()'>Save &amp; Re-Convert</button>
+                    <button type='button' class='btn-subtle' onclick='closeConvertSourceEditor()'>Close Editor</button>
+                </div>
+            </div>
+            <div class='convertSourceEditorHint'>A timestamped backup of your original <code>.txt</code> is created automatically before saving any edits.</div>
+            <div id='convertSourceEditorStatus' class='convertSourceEditorStatus initiallyHidden'></div>
+            <div class='convertSourceEditorBody'>
+                <pre id='convertSourceLineNumbers' class='convertSourceLineNumbers' aria-hidden='true'>1</pre>
+                <textarea id='convertSourceTextarea' class='convertSourceTextarea' spellcheck='false' wrap='off' oninput='syncConvertSourceLineNumbers()' onscroll='syncConvertSourceEditorScroll()'></textarea>
+            </div>
+        </div>
         <div class='convertModalSection'>
             <div class='convertModalSectionHead'>
                 <h4>Validation &amp; Suggestions</h4>
@@ -204,16 +222,71 @@ pub(super) fn render_convert_stampalbum_modal_html() -> String {
                 <h4>Changes Made</h4>
                 <span id='convertModalChangesCount' class='convertSectionCount'>0</span>
             </div>
+            <div class='convertChangesIntro'>These updates were handled automatically during conversion. Items marked <strong>No Action Needed</strong> are safe format upgrades or old <code>#</code> comments kept for reference — they do not change your printed album pages.</div>
             <div id='convertModalChanges' class='convertModalList'></div>
         </div>
         <div class='convertModalFooter'>
             <div class='convertModalFooterLeft'>
+                <button type='button' id='convertModalEditSourceBtn' class='btn-config initiallyHidden' onclick='openConvertSourceEditor(null)'>Edit Source .txt&#8230;</button>
+                <button type='button' class='btn-refresh' onclick='openCountryFolderFromModal()'>Open Folder</button>
                 <button type='button' id='convertModalCopyBtn' class='btn-refresh' onclick='copyConvertSummaryReport()'>Copy Report</button>
                 <button type='button' class='btn-refresh' onclick='closeConvertStampalbumModal(); togglePdfActionLogPanel(true);'>Show Action Log</button>
             </div>
             <div class='convertModalFooterRight'>
                 <button type='button' id='convertModalGeneratePdfBtn' class='btn-pdf' onclick='generatePdfFromConvertModal()'>Generate PDF Now</button>
                 <button type='button' class='btn-subtle' onclick='closeConvertStampalbumModal()'>Close</button>
+            </div>
+        </div>
+    </div>
+</div>"#.to_string()
+}
+
+pub(super) fn render_export_txt_modal_html() -> String {
+    r#"<div id='exportTxtModalBackdrop' class='modal-backdrop' onclick='if (event.target === this) closeExportTxtModal()'>
+    <div id='exportTxtModal' class='modal convertModal' role='dialog' aria-modal='true' aria-labelledby='exportTxtModalTitle'>
+        <div class='convertModalHeader'>
+            <div class='convertModalTitleWrap'>
+                <h3 id='exportTxtModalTitle' class='convertModalTitle'>Export Legacy AlbumEasy .txt</h3>
+                <span id='exportTxtStatusBadge' class='convertStatusPill ok'>Stays on .stampalbum</span>
+            </div>
+            <button type='button' class='btn-subtle convertModalCloseBtn' onclick='closeExportTxtModal()' aria-label='Close'>&times;</button>
+        </div>
+        <div id='exportTxtFeedbackBanner' class='exportTxtFeedbackBanner initiallyHidden' role='status' aria-live='polite'></div>
+        <div id='exportTxtPreExportWrap'>
+            <div class='exportTxtWarningBox'>
+                <strong>One-way legacy compatibility export:</strong>
+                <ul>
+                    <li>Exports the <strong>current <code>.stampalbum</code> file</strong> to a legacy AlbumEasy <code>.txt</code> copy.</li>
+                    <li><strong>Native <code>.stampalbum</code> values and styling will be omitted</strong> (per-stamp styles, image rotations, native text blocks, custom border styles, hex colors, and in-frame/side labels) — the exported <code>.txt</code> album <strong>will not look the same</strong>.</li>
+                    <li><strong>This country will continue using <code>.stampalbum</code> going forward</strong> (it cannot be converted back to legacy <code>.txt</code> mode). Any existing <code>.txt</code> file is backed up automatically before writing.</li>
+                </ul>
+            </div>
+            <label for='exportTxtAckCheckbox' class='exportTxtAckLabel'>
+                <input id='exportTxtAckCheckbox' type='checkbox' onchange='onExportTxtAckChange()' />
+                <span>I understand that native <code>.stampalbum</code> values will be omitted, the exported <code>.txt</code> will not look the same, and this country will continue using <code>.stampalbum</code>.</span>
+            </label>
+        </div>
+        <div id='exportTxtResultWrap' class='initiallyHidden'>
+            <div id='exportTxtSummaryMsg' class='convertModalSummaryMsg'></div>
+            <div id='exportTxtFiles' class='convertModalFiles'></div>
+            <div id='exportTxtStats' class='convertModalStats'></div>
+            <div class='convertModalSection'>
+                <div class='convertModalSectionHead'>
+                    <h4>Omitted Native Features &amp; Changes</h4>
+                    <span id='exportTxtChangesCount' class='convertSectionCount'>0</span>
+                </div>
+                <div id='exportTxtChanges' class='convertModalList'></div>
+            </div>
+        </div>
+        <div class='convertModalFooter'>
+            <div class='convertModalFooterLeft'>
+                <button type='button' id='exportTxtOpenFolderBtn' class='btn-refresh initiallyHidden' onclick='openCountryFolderFromModal()'>Open Country Folder</button>
+                <button type='button' id='exportTxtCopyBtn' class='btn-refresh initiallyHidden' onclick='copyExportTxtSummaryReport()'>Copy Report</button>
+                <button type='button' class='btn-refresh' onclick='closeExportTxtModal(); togglePdfActionLogPanel(true);'>Show Action Log</button>
+            </div>
+            <div class='convertModalFooterRight'>
+                <button type='button' id='exportTxtConfirmBtn' class='btn-create-theme' disabled onclick='runExportStampalbumToTxt()'>Export .txt</button>
+                <button type='button' class='btn-subtle' onclick='closeExportTxtModal()'>Close</button>
             </div>
         </div>
     </div>

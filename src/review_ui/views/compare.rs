@@ -9,8 +9,8 @@ use super::compare_assets::{
     compare_head_css, render_add_modal_html, render_compare_action_rows_html,
     render_compare_filters_html, render_compare_panels_html, render_compare_top_html,
     render_convert_stampalbum_modal_html, render_db_backup_restore_modal_html,
-    render_db_upgrade_dialog_html, render_op_busy_modal_html, render_stamp_style_modal_html,
-    render_text_blocks_modal_html,
+    render_db_upgrade_dialog_html, render_export_txt_modal_html, render_op_busy_modal_html,
+    render_stamp_style_modal_html, render_text_blocks_modal_html,
 };
 
 use crate::review_ui::views::shared::ReconnectBannerParams;
@@ -52,6 +52,7 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
     let compare_add_modal_html = render_add_modal_html();
     let compare_op_busy_modal_html = render_op_busy_modal_html();
     let compare_convert_modal_html = render_convert_stampalbum_modal_html();
+    let compare_export_txt_modal_html = render_export_txt_modal_html();
     let compare_stamp_style_modal_html = render_stamp_style_modal_html();
     let compare_text_blocks_modal_html = render_text_blocks_modal_html();
     let compare_db_upgrade_dialog_html = render_db_upgrade_dialog_html();
@@ -169,7 +170,9 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
         onclick='generatePdfNowReview()' title='Generate the album PDF using the configured renderer (Native PDF or AlbumEasy).'
         >Generate PDF Now</button>
             <button id='reviewPdfPreviewBtn' class='btn-info' type='button' onclick='previewLastPdfReview()'>Preview Last PDF</button>
-            <button id='reviewConvertStampalbumBtn' class='btn-create-theme' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>
+            <span id='reviewStampalbumStatusBadge' class='badge stampalbumStatusBadge using-stampalbum' title='Active album file format for this country.'>Using .stampalbum</span>
+            <button id='reviewConvertStampalbumBtn' class='btn-create-theme' type='button' onclick='convertToStampalbumReview()' title='Convert this album&apos;s legacy .txt file into .stampalbum format for Native PDF (preserves the original .txt file).'>Convert to .stampalbum</button>
+            <button id='reviewExportTxtBtn' class='btn-subtle' type='button' onclick='openExportTxtModal()' title='Export a legacy AlbumEasy .txt copy from the current .stampalbum (native .stampalbum values will be omitted; this country continues using .stampalbum).'>Export .txt&#8230;</button>
             <button id='reviewTextBlocksBtn' class='btn-info' type='button' onclick='openTextBlocksModal()' title='Create and manage rich Markdown country intros, era divider pages, multi-column notes, series notes, and appendices.'>Text Blocks&#8230; <span id='reviewTextBlocksBadge' class='badge'>0</span></button>
             <button id='reviewPdfActionLogBtn' class='btn-refresh' type='button' onclick='togglePdfActionLogPanel()' title='Show or hide the live step-by-step Action Output for PDF generation and conversion.'>Action Log</button>";
     let stampworld_start_end_year =
@@ -395,6 +398,10 @@ pub(super) fn render_html(payload: &MatcherPayload) -> String {
         .replace("{compare_add_modal_html}", &compare_add_modal_html)
         .replace("{compare_op_busy_modal_html}", &compare_op_busy_modal_html)
         .replace("{compare_convert_modal_html}", &compare_convert_modal_html)
+        .replace(
+            "{compare_export_txt_modal_html}",
+            &compare_export_txt_modal_html,
+        )
         .replace(
             "{compare_stamp_style_modal_html}",
             &compare_stamp_style_modal_html,

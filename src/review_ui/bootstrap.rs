@@ -272,6 +272,19 @@ pub(super) fn create_bootstrap_country_or_theme(
     }
 
     let display_country = slug.replace('-', " ");
+    // New countries and themes always start in .stampalbum-only (native_pdf) mode.
+    if let Err(err) = pin_album_pdf_renderer_native(
+        &country_dir,
+        &display_country,
+        "config.toml",
+        "StampAlbumGenerator2HelpManual.pdf",
+        "config_template.toml",
+    ) {
+        log_runtime_event(&format!(
+            "Bootstrap: warning: could not pin native_pdf renderer for '{}': {}",
+            display_country, err
+        ));
+    }
     Ok(BootstrapCreateCountryResponse {
         ok: true,
         message: format!("Country/Theme '{}' is ready.", display_country),

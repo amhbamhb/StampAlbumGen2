@@ -243,3 +243,28 @@ fn wait_for_generated_pdf_detects_delayed_new_write() {
         "expected delayed PDF write to be detected within timeout"
     );
 }
+
+#[test]
+fn direct_stampalbum_artifact_renders_native_pdf_without_creating_txt() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sa_path = dir.path().join("DirectOnly.stampalbum");
+    fs::write(
+        &sa_path,
+        "STAMPALBUM 1\nNATIVE_PAGE_SIZE (215.9 279.4)\nNATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)\nNATIVE_PAGE_SPACING (6.0 6.0)\nNATIVE_PAGE_START\nPAGE_TEXT_CENTRE (HB 14 \"Direct StampAlbum Test\")\n",
+    )
+    .expect("write stampalbum");
+
+    let artifacts = super::pdf_runner::generated_artifacts_from_path(sa_path.clone(), Some(true));
+    assert_eq!(artifacts.output_txt_path, sa_path);
+    assert_eq!(artifacts.pdf_failure_reason, None);
+    let pdf_path = artifacts
+        .generated_pdf_path
+        .expect("expected PDF from direct .stampalbum");
+    assert!(pdf_path.exists());
+    let bytes = fs::read(&pdf_path).expect("read pdf");
+    assert!(bytes.starts_with(b"%PDF-"));
+    assert!(
+        !dir.path().join("DirectOnly.txt").exists(),
+        "direct .stampalbum rendering must not create a .txt file"
+    );
+}
