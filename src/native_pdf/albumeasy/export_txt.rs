@@ -46,25 +46,33 @@ pub fn is_exported_legacy_txt_file(path: &Path) -> bool {
     false
 }
 
-/// Returns `true` if a single color argument token is a hex literal (`#RGB`,
-/// `#RGBA`, `#RRGGBB`, or `#RRGGBBAA`), which Native PDF supports (both quoted
-/// and unquoted) but legacy AlbumEasy `.txt` does not.
-fn token_is_hex_color(raw: &str) -> bool {
+/// Returns `true` if a single color argument token uses a Native PDF–only colour
+/// representation (`#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA`, `rgb(...)`/`rgba(...)`,
+/// or, when `allow_bare_hex` is `true`, a bare 6-digit hex code like `FF0000`)
+/// that legacy AlbumEasy `.txt` does not accept.
+fn token_is_native_only_color(raw: &str, allow_bare_hex: bool) -> bool {
     let s = raw.trim();
-    let Some(hex) = s.strip_prefix('#') else {
-        return false;
-    };
-    matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
+    if let Some(hex) = s.strip_prefix('#') {
+        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
+    }
+    let lower = s.to_ascii_lowercase();
+    if (lower.starts_with("rgb(") || lower.starts_with("rgba(")) && lower.ends_with(')') {
+        return true;
+    }
+    if allow_bare_hex
+        && s.len() == 6
+        && s.chars().all(|c| c.is_ascii_hexdigit())
+        && !s.chars().all(|c| c.is_ascii_digit())
+    {
+        return true;
+    }
+    false
 }
 
-/// Returns true if the command arguments contain a hex color literal (`#...`),
-/// whether unquoted (e.g. `COLOR_ALBUM_BORDER (#1E4A7A)`) or quoted
-/// (e.g. `COLOR_ALBUM_BORDER ("#1E4A7A")`), which Native PDF supports but
-/// legacy AlbumEasy `.txt` does not.
-fn args_contain_hex_color(code_part: &str) -> bool {
-    let Some(open_idx) = code_part.find('(') else {
-        return false;
-    };
+/// Tokenizes the parenthesized argument list of a command line, returning
+/// `(unquoted_value, raw_token_text)` pairs.
+fn extract_parenthesized_args(code_part: &str) -> Option<Vec<(String, String)>> {
+    let open_idx = code_part.find('(')?;
     let rest = &code_part[open_idx + 1..];
     // Find the closing `)` outside quotes so trailing inline comments are ignored.
     let mut in_quotes = false;
@@ -90,7 +98,7 @@ fn args_contain_hex_color(code_part: &str) -> bool {
     }
     let inside = &rest[..close_idx];
 
-    // Tokenize parenthesized arguments respecting quoted strings and check each token.
+    let mut args = Vec::new();
     let mut chars = inside.chars().peekable();
     while let Some(&ch) = chars.peek() {
         if ch.is_whitespace() || ch == '\\' {
@@ -100,8 +108,10 @@ fn args_contain_hex_color(code_part: &str) -> bool {
         if ch == '"' {
             chars.next();
             let mut val = String::new();
+            let mut raw = String::from("\"");
             let mut esc = false;
             for c in chars.by_ref() {
+                raw.push(c);
                 if esc {
                     val.push(c);
                     esc = false;
@@ -113,24 +123,96 @@ fn args_contain_hex_color(code_part: &str) -> bool {
                     val.push(c);
                 }
             }
-            if token_is_hex_color(&val) {
-                return true;
-            }
+            args.push((val, raw));
         } else {
             let mut val = String::new();
+            let mut depth = 0usize;
             while let Some(&c) = chars.peek() {
-                if c.is_whitespace() || c == ')' || c == '\\' {
+                if depth == 0 && (c.is_whitespace() || c == ')' || c == '\\') {
                     break;
+                }
+                if c == '(' {
+                    depth += 1;
+                } else if c == ')' {
+                    depth = depth.saturating_sub(1);
                 }
                 val.push(c);
                 chars.next();
             }
-            if token_is_hex_color(&val) {
-                return true;
+            if !val.is_empty() {
+                args.push((val.clone(), val));
             }
         }
     }
-    false
+    Some(args)
+}
+
+/// Returns true if the command's colour argument(s) contain a Native PDF–only colour
+/// format (`#hex`, bare 6-digit hex like `FF0000`, or `rgb(...)`/`rgba(...)`),
+/// without misclassifying numeric border dimensions as bare hex.
+fn command_has_native_only_color(cmd_upper: &str, code_part: &str) -> bool {
+    let Some(args) = extract_parenthesized_args(code_part) else {
+        return false;
+    };
+    let is_border_or_mixed = matches!(
+        cmd_upper,
+        "NATIVE_PAGE_BORDER"
+            | "NATIVE_PAGES_BORDER"
+            | "ALBUM_PAGES_BORDER"
+            | "ALBUM_PAGES_BORDER2"
+            | "ALBUM_PAGES_BORDER3"
+            | "NATIVE_PAGE_CROP_MARKS"
+            | "NATIVE_PAGES_CROP_MARKS"
+            | "ALBUM_PAGES_CROP_MARKS"
+            | "STAMP_INNER_BORDER"
+            | "NATIVE_STAMP_INNER_BORDER"
+    );
+    if is_border_or_mixed {
+        // For page borders (4 numeric dims + optional 5th color), inner borders (2 dims + optional style/color),
+        // or crop marks (numeric lengths + optional color), check only non-numeric / trailing color arguments.
+        let color_candidates: Vec<&str> = match cmd_upper {
+            "NATIVE_PAGE_BORDER"
+            | "NATIVE_PAGES_BORDER"
+            | "ALBUM_PAGES_BORDER"
+            | "ALBUM_PAGES_BORDER2"
+            | "ALBUM_PAGES_BORDER3" => args.get(4).map(|(v, _)| v.as_str()).into_iter().collect(),
+            "STAMP_INNER_BORDER" | "NATIVE_STAMP_INNER_BORDER" => {
+                args.iter().skip(2).map(|(v, _)| v.as_str()).collect()
+            }
+            _ => args.iter().skip(1).map(|(v, _)| v.as_str()).collect(),
+        };
+        color_candidates
+            .into_iter()
+            .any(|v| token_is_native_only_color(v, true))
+    } else {
+        // Pure colour commands (COLOR_*, COLOUR_*, NATIVE_BORDER_COLOR, NATIVE_STAMP_BACKGROUND, etc.):
+        // check every argument token for #hex, rgb(...), or bare hex.
+        args.iter()
+            .any(|(v, _)| token_is_native_only_color(v, true))
+    }
+}
+
+/// If `NATIVE_PAGE_BORDER` / `NATIVE_PAGES_BORDER` carries a 5th inline color argument
+/// (e.g. `NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0 black)`), splits it into two valid legacy
+/// AlbumEasy commands: `COLOR_ALBUM_BORDER (black)` + `ALBUM_PAGES_BORDER (0.1 0.5 0.1 1.0)`.
+fn split_inline_page_border_color(cmd_upper: &str, code_part: &str) -> Option<(String, String)> {
+    if !matches!(cmd_upper, "NATIVE_PAGE_BORDER" | "NATIVE_PAGES_BORDER") {
+        return None;
+    }
+    let args = extract_parenthesized_args(code_part)?;
+    if args.len() != 5 {
+        return None;
+    }
+    let dims = args[..4]
+        .iter()
+        .map(|(_, raw)| raw.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let color_token = args[4].1.trim();
+    Some((
+        format!("COLOR_ALBUM_BORDER ({color_token})"),
+        format!("ALBUM_PAGES_BORDER ({dims})"),
+    ))
 }
 
 fn is_color_command(upper: &str) -> bool {
@@ -363,7 +445,8 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
             code.to_string()
         };
 
-        if is_color_command(&cmd_name) && args_contain_hex_color(&full_stmt_code) {
+        if is_color_command(&cmd_name) && command_has_native_only_color(&cmd_name, &full_stmt_code)
+        {
             let commented = format!("# [OMITTED-NATIVE] {raw}");
             omitted_native_commands += 1;
             record_omitted_name(&cmd_name);
@@ -373,10 +456,31 @@ pub fn export_stampalbum_to_txt(input: &Path, output: &Path) -> Result<TxtExport
                 before: Some((*raw).to_string()),
                 after: commented.clone(),
                 note: format!(
-                    "Omitted {cmd_name} with hex color (AlbumEasy .txt only supports named colors)"
+                    "Omitted {cmd_name} with Native PDF-only color format (AlbumEasy .txt only supports named colors)"
                 ),
             });
             out_lines.push(commented);
+            if ends_with_line_continuation(raw) {
+                in_omitted_continuation = true;
+            }
+            continue;
+        }
+
+        if let Some((color_cmd, border_cmd)) =
+            split_inline_page_border_color(&cmd_name, &full_stmt_code)
+        {
+            mapped_commands += 1;
+            changes.push(ConversionChange {
+                line: line_no,
+                kind: "mapped_to_albumeasy".to_string(),
+                before: Some((*raw).to_string()),
+                after: format!("{color_cmd} ; {border_cmd}"),
+                note: format!(
+                    "Split {cmd_name} inline color into legacy COLOR_ALBUM_BORDER + 4-argument ALBUM_PAGES_BORDER"
+                ),
+            });
+            out_lines.push(color_cmd);
+            out_lines.push(border_cmd);
             if ends_with_line_continuation(raw) {
                 in_omitted_continuation = true;
             }

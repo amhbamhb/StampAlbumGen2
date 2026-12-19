@@ -105,7 +105,7 @@ When you first open `http://127.0.0.1:7878` in your web browser, you arrive at t
 - *Open Review:* Opens the interactive, side-by-side stamp matching and mount sizing workspace for the chosen country.
 - *Refresh:* Re-scans your local database and album directories, instantly refreshing counts and candidate lists without needing to restart the application.
 - *Edit Config:* Opens the global baseline configuration editor. Changes made here establish the default baseline settings (such as page margins, font selections, and mount clearances) used whenever a new country or album is created. Setting your personal preferences here ensures every new collection follows your standards without having to reconfigure each country individually.
-- *Generate PDF Now:* Builds a complete, publication-grade vector PDF album directly with the built-in *Native PDF* engine (default) and saves both `.stampalbum` and `.txt` layout files with a single click.
+- *Generate PDF Now:* Builds a complete, publication-grade vector PDF album directly with the built-in *Native PDF* engine (default) and saves your `.stampalbum` layout file with a single click (classic AlbumEasy `.txt` export remains available on demand anytime).
 - *Import Colnect - User Created Files:* Runs an in-place import of your custom or downloaded Colnect CSV spreadsheets from the active country's Colnect folder (e.g. your *Norway* folder) directly into the database, instantly making those stamps available for review, matching, and sizing.
 - *Help Manual:* Opens this comprehensive, illustrated guide directly in your computer's default PDF viewer.
 - *Update Notification Badge:* StampAlbumGen2 automatically checks for new releases on startup, and once every 6 hours if kept running continuously. When a newer version is available, a friendly badge appears (e.g. *✨ Update to v1.15.11 Available*). Clicking it displays release highlights and enables a one-click automatic download, verification, and restart.
@@ -716,8 +716,8 @@ The *Album & PDF Generation* panel is where your matched stamps turn into crisp,
 
 - *Generate PDF Now & Preview Last PDF:* Click *Generate PDF Now* to build your album files and render your PDF. Until you generate at least one PDF for this country, the *Preview Last PDF* button stays *greyed out and unclickable*; as soon as generation completes, it lights up so you can open your latest pages anytime.
 - *Automatic Background Backup:* Every time you generate a new version of your album, Stamp Album Generator 2 automatically saves a backup copy of your previous album files in the background before writing the new files—so your earlier work is always protected.
-- *Using `.stampalbum` & One-Way Conversion:* Brand-new countries and themes start directly in `.stampalbum`-only format (showing the green *Using `.stampalbum`* badge with *Convert to `.stampalbum`* greyed out). For older legacy AlbumEasy `.txt` countries, click *Convert to `.stampalbum`* once to upgrade to the modern `.stampalbum` format while preserving your original `.txt` file; once conversion succeeds, *Convert to `.stampalbum`* greys out automatically, the *Using `.stampalbum`* indicator turns active, and all future *Generate PDF Now* runs generate and render `.stampalbum` directly without reverting to `.txt`.
-- *Export Legacy `.txt` Anytime:* Whenever a `.stampalbum` file exists for this country, click *Export `.txt`…* to create a one-way legacy AlbumEasy `.txt` compatibility copy from your current `.stampalbum`. A confirmation checkbox reminds you that native `.stampalbum` values and styling (such as per-stamp styles, image rotations, native Markdown text blocks, custom border styles, hex colors, and in-frame/side labels) are omitted so the exported `.txt` will not look identical—and any existing `.txt` file is automatically backed up first. Exporting `.txt` never converts your country back to legacy `.txt` mode; your country continues using `.stampalbum` going forward.
+- *Using `.stampalbum` & One-Way Conversion:* Brand-new countries and themes start directly in `.stampalbum`-only format (showing the green *Using `.stampalbum`* badge with *Convert to `.stampalbum`* greyed out). For older legacy AlbumEasy `.txt` countries, click *Convert to `.stampalbum`* once to upgrade to the modern `.stampalbum` format with plain-English explanations of every change, `# [LEGACY_INFO]` comment preservation, and an inline `.txt` editor if any legacy line needs adjustment. Once conversion succeeds, *Convert to `.stampalbum`* greys out automatically, the *Using `.stampalbum`* indicator turns active, and all future *Generate PDF Now* runs generate and render `.stampalbum` directly without reverting to `.txt` (preserving your original `.txt` file untouched).
+- *Export Legacy `.txt` Anytime:* Whenever a `.stampalbum` file exists for this country, click *Export `.txt`…* to create a one-way legacy AlbumEasy `.txt` compatibility copy from your current `.stampalbum`. A confirmation checkbox reminds you that native `.stampalbum` values and styling (such as unusual stamp shapes, per-stamp styles, image rotations, native Markdown text blocks, custom border styles, hex colors, and in-frame/side labels) are omitted so the exported `.txt` will not look identical—and any existing `.txt` file is automatically backed up first. Exporting `.txt` never converts your country back to legacy `.txt` mode; your country continues using `.stampalbum` going forward.
 - *Action Log:* Click *Action Log* (for example `Action Log (78)`) to view step-by-step details of this panel—including image checks, layout counts, renderer timings, and any helpful messages or warnings.
 - *Always Open PDF After Generation:* Tick this checkbox if you prefer every freshly generated PDF to open automatically in a separate browser tab as soon as it finishes.
 - *Bottom Progress & Completion Bar:* Tracks live generation progress and turns green with a clear message (`Album text and PDF generation completed. Use Preview Last PDF to open it.`) the moment your updated PDF is ready to view.
@@ -970,24 +970,65 @@ When using Stamp Album Generator 2's built-in *Native PDF* engine, you are never
 === 2.6.1 Opening the Editor, Live Mini-Preview & Copy / Paste / Reset
 
 #ui_box(
-  "Figure 2.10a: Stamp Style — Native PDF Editor (Tab 1: Frame & Background)",
-  "Figure 2.10a: The Stamp Style modal opened on Row #49 (10 Gulden Queen Juliana), showing the Live Mini-Preview, green fit-check meter, Copy/Paste/Reset buttons, and Tab 1 Frame & Background controls.",
+  "Figure 2.10a: Stamp Style — Native PDF Editor (Tab 1: Stamp Mount Shape, Frame & Background)",
+  "Figure 2.10a: The Stamp Style modal opened on Row #1 (South Korea #3344, 2019 Stamp Design Contest), showing the live vector Hexagon preview, Quick Rotate bar, live dimensions readout, green fit-check meter, Copy/Paste/Reset buttons, and Tab 1 Stamp Mount Shape & Frame controls.",
   image_path: "../images/fig2_10a_stamp_style_tab1.png",
-  width_val: 78%,
+  width_val: 76%,
 )
 
 #block[
 #set text(size: 9.4pt)
 #set par(leading: 0.56em)
-- *Left Column — Always-On Live Mini-Preview & Fit Check:* As you adjust any setting across Tabs 1–3, the left pane updates immediately with your stamp's background, border, labels, grayscale mode, and `config.toml` caption. Directly underneath, the *Fit Check* badge compares your stamp's box size (`25.6×38.7 mm`) against your usable page frame (`193×256 mm`) and turns green, amber, or red if text or padding gets too tight.
-- *`Copy Style`, `Paste Style` & `Reset to Defaults`:* Built a look you love for key values or varieties? Click *Copy Style*, move to another stamp, and click *Paste Style*. Click *Reset to Defaults* anytime to clear all overrides and return to your album's global defaults.
-- *Native PDF Feature Only (Safe `.txt` Compatibility):* Per-stamp styles are saved in SQLite (`stamps.native_style_json`) and rendered automatically in `.stampalbum` / *Native PDF* albums. Classic AlbumEasy `.txt` exports store them harmlessly as comments (never causing errors). On older databases, the first save offers the safe backup-and-upgrade dialog from Section 2.3.2.4.
+- *Left Column — Always-On Live Mini-Preview, Quick Rotate & Fit Check:* As you adjust any setting across Tabs 1–3, the left pane updates immediately with your stamp's mount shape, background fill, outer and inner borders, rotation angle, labels, grayscale mode, and `config.toml` caption. Directly underneath, the *Rotate* toolbar (`↺ 90°`, `↻ 90°`, `180°`, `45°`, `0°`), live *Stamp & Frame Box* millimeter readout, and *Fit Check* badge verify that your stamp fits cleanly inside your usable page frame (`193×256 mm`) and turn green, amber, or red if text or padding gets too tight.
+- *`Copy Style`, `Paste Style` & `Reset to Defaults`:* Built a look you love for key values, hexagonal issues, or varieties? Click *Copy Style*, move to another stamp, and click *Paste Style*. Click *Reset to Defaults* anytime to clear all overrides and return to your album's global defaults.
+- *Native PDF Feature Only (`.stampalbum` Format):* Per-stamp styles are saved in SQLite (`stamps.native_style_json`) and rendered automatically in `.stampalbum` / *Native PDF* albums. If you later use *Export `.txt`…* for classic AlbumEasy, custom per-stamp styles and unusual shapes are omitted or written harmlessly as comments while your `.stampalbum` layout keeps all Native PDF styling intact. On older databases, the first save offers the safe backup-and-upgrade dialog from Section 2.3.2.4.
 ]
 
 #pagebreak()
-=== 2.6.2 Tab 1: Frame, Background, Color Picker & Box Sizing
+=== 2.6.2 Tab 1: Stamp Mount Shapes, Background, Color Picker & Box Sizing
 
-Tab 1 (*1. Frame & Background*) controls the stamp frame's background tint, outer border, optional decorative inner border, box size adjustment, and dedicated showcase row placement.
+Tab 1 (*1. Frame & Background*) controls the stamp mount's *shape*, background tint, outer border, optional decorative inner border, box size adjustment, and dedicated showcase row placement.
+
+- *Unusual Stamp Shapes (`Mount Frame Shape`):* Choose from *23 philatelic mount shapes* using either the grouped *Mount Frame Shape* dropdown or the one-click quick-pick chips (`Rect`, `Hex Flat`, `Hex Pointy`, `Triangle`, `Diamond`, `Trapezoid`, `Oval/Circle`, `Octagon`, `Arch`, `Heart`). The *Live Mini-Preview* updates immediately, and Native PDF automatically clips the stamp illustration cleanly inside the selected shape while drawing matching vector outer and concentric inner borders.
+
+#block(
+  breakable: false,
+  width: 100%,
+  fill: rgb("#F8FAFC"),
+  stroke: 0.6pt + rgb("#CBD5E1"),
+  radius: 5pt,
+  inset: 8pt,
+  [
+    #text(size: 9.8pt, weight: "bold", fill: rgb("#1B365D"))[Visual Guide to All 23 Supported Stamp Mount Shapes (Native PDF)]
+    #v(5pt)
+    #align(center)[
+      #box(
+        stroke: 0.5pt + rgb("#CBD5E1"),
+        radius: 4pt,
+        clip: true,
+        fill: rgb("#FFFFFF"),
+        inset: 3pt,
+        [#image("../images/fig2_10m_stamp_shapes_page1.png", height: 2.35in)],
+      )
+    ]
+    #v(2pt)
+    #align(center)[#text(size: 7.5pt, fill: rgb("#475569"), style: "italic")[Figure 2.10m: Classic, Polygons & Triangles — Rectangle, Rounded Rect, Oval/Circle, Diamond, Hexagon (Flat & Pointed), Pentagon (Pointed & Flat), Octagon (Flat & Pointed), Triangle Up & Down.]]
+    #v(6pt)
+    #align(center)[
+      #box(
+        stroke: 0.5pt + rgb("#CBD5E1"),
+        radius: 4pt,
+        clip: true,
+        fill: rgb("#FFFFFF"),
+        inset: 3pt,
+        [#image("../images/fig2_10n_stamp_shapes_page2.png", height: 2.25in)],
+      )
+    ]
+    #v(2pt)
+    #align(center)[#text(size: 7.8pt, fill: rgb("#475569"), style: "italic")[Figure 2.10n: Trapezoids, Parallelograms, Right Triangles & Novelty — Trapezoid & Inverted, Parallelogram Right & Left, all 4 Right Triangles, Arch/Dome, Shield/Crest, and Heart.]]
+  ],
+)
+#v(6pt)
 
 #block(
   breakable: false,

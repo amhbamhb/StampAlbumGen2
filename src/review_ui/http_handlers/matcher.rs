@@ -34,6 +34,35 @@ pub(super) fn handle_matcher_request(
             let _ = respond_secure(request, Response::empty(StatusCode(403)));
             return None;
         }
+        if let Some(matte_bg_raw) = parse_query_param(&req_url, "matte_bg")
+            && !matte_bg_raw.trim().is_empty()
+            && let Ok(colour) = crate::native_pdf::colour::NamedColour::parse(&matte_bg_raw)
+            && let Ok(decoded) = image::open(&p)
+        {
+            let grayscale = parse_query_param(&req_url, "grayscale")
+                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+            let [rf, gf, bf] = colour.rgb();
+            let target_rgb = [
+                (rf * 255.0).round().clamp(0.0, 255.0) as u8,
+                (gf * 255.0).round().clamp(0.0, 255.0) as u8,
+                (bf * 255.0).round().clamp(0.0, 255.0) as u8,
+            ];
+            let processed = crate::native_pdf::stamp_image::prepare_shaped_matte_and_grayscale(
+                decoded, grayscale, target_rgb,
+            );
+            let mut png_bytes = std::io::Cursor::new(Vec::new());
+            if processed
+                .write_to(&mut png_bytes, image::ImageFormat::Png)
+                .is_ok()
+            {
+                let mut resp = Response::from_data(png_bytes.into_inner());
+                if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"image/png"[..]) {
+                    resp = resp.with_header(h);
+                }
+                let _ = respond_secure(request, resp);
+                return None;
+            }
+        }
         match fs::File::open(&p) {
             Ok(f) => {
                 let mut resp = Response::from_file(f);

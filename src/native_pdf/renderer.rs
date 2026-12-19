@@ -472,6 +472,7 @@ fn write_stamp_pages(
             Ok(PreparedPdfPage {
                 layout: page.layout.clone(),
                 stamps: images,
+                image_clips: Vec::new(),
                 background_image,
                 geometries,
                 text_items: page.items.clone(),
@@ -479,6 +480,7 @@ fn write_stamp_pages(
                 additional_text: Vec::new(),
                 frame_styles,
                 frame_backgrounds,
+                shaped_backgrounds: Vec::new(),
                 inner_borders,
                 rules: Vec::new(),
             })
@@ -499,6 +501,7 @@ struct RenderMode<'a> {
 struct PreparedPdfPage {
     layout: PageLayout,
     stamps: Vec<PreparedStampImage>,
+    image_clips: Vec<Option<Vec<(f64, f64)>>>,
     background_image: Option<(Image, super::document::Bounds)>,
     geometries: Vec<StampBoxGeometry>,
     text_items: Vec<StampPageFragment>,
@@ -506,6 +509,7 @@ struct PreparedPdfPage {
     additional_text: Vec<super::stamp_text::PositionedStampText>,
     frame_styles: Vec<(super::document::Bounds, f64, NamedColour)>,
     frame_backgrounds: Vec<(super::document::Bounds, NamedColour)>,
+    shaped_backgrounds: Vec<(Vec<(f64, f64)>, NamedColour)>,
     inner_borders: Vec<super::stamp_inner_border::InnerBorderPaths>,
     rules: Vec<PdfRuleSegment>,
 }
@@ -544,6 +548,7 @@ fn write_proof(
             Ok(PreparedPdfPage {
                 layout,
                 stamps,
+                image_clips: Vec::new(),
                 background_image: None,
                 geometries: geometries.to_vec(),
                 text_items: text_items
@@ -562,6 +567,7 @@ fn write_proof(
                 additional_text: Vec::new(),
                 frame_styles: Vec::new(),
                 frame_backgrounds: Vec::new(),
+                shaped_backgrounds: Vec::new(),
                 inner_borders: Vec::new(),
                 rules: Vec::new(),
             })
@@ -596,6 +602,7 @@ fn save_pdf(
         PreparedPdfPage {
             layout,
             stamps,
+            image_clips,
             background_image,
             geometries,
             text_items,
@@ -603,6 +610,7 @@ fn save_pdf(
             additional_text,
             frame_styles,
             frame_backgrounds,
+            shaped_backgrounds,
             inner_borders,
             rules,
         },
@@ -824,6 +832,20 @@ fn save_pdf(
                 )
                 .fill();
         }
+        for (poly, colour) in shaped_backgrounds {
+            if poly.len() >= 3 {
+                let [red, green, blue] = colour.rgb();
+                let graphics = page.graphics();
+                graphics
+                    .save_state()
+                    .set_fill_color(Color::rgb(red, green, blue));
+                graphics.move_to(mm_to_points(poly[0].0), mm_to_points(poly[0].1));
+                for &(x, y) in &poly[1..] {
+                    graphics.line_to(mm_to_points(x), mm_to_points(y));
+                }
+                graphics.close_path().fill().restore_state();
+            }
+        }
         for (image_index, stamp) in stamps.iter().enumerate() {
             let name = if stamps.len() == 1 {
                 "native_stamp_image".to_string()
@@ -833,14 +855,37 @@ fn save_pdf(
             if let Some(image) = &stamp.image {
                 page.add_image(&name, image.clone());
                 let bounds = stamp.image_bounds;
-                page.draw_image(
-                    &name,
-                    mm_to_points(bounds.left),
-                    mm_to_points(bounds.bottom),
-                    mm_to_points(bounds.right - bounds.left),
-                    mm_to_points(bounds.top - bounds.bottom),
-                )
-                .map_err(|error| format!("Cannot draw native stamp image: {error}"))?;
+                let clip_poly = image_clips
+                    .get(image_index)
+                    .and_then(|c| c.as_ref())
+                    .filter(|p| p.len() >= 3);
+                if let Some(poly) = clip_poly {
+                    let graphics = page.graphics();
+                    graphics.save_state();
+                    graphics.move_to(mm_to_points(poly[0].0), mm_to_points(poly[0].1));
+                    for &(x, y) in &poly[1..] {
+                        graphics.line_to(mm_to_points(x), mm_to_points(y));
+                    }
+                    graphics.close_path().clip().end_path();
+                    page.draw_image(
+                        &name,
+                        mm_to_points(bounds.left),
+                        mm_to_points(bounds.bottom),
+                        mm_to_points(bounds.right - bounds.left),
+                        mm_to_points(bounds.top - bounds.bottom),
+                    )
+                    .map_err(|error| format!("Cannot draw native stamp image: {error}"))?;
+                    page.graphics().restore_state();
+                } else {
+                    page.draw_image(
+                        &name,
+                        mm_to_points(bounds.left),
+                        mm_to_points(bounds.bottom),
+                        mm_to_points(bounds.right - bounds.left),
+                        mm_to_points(bounds.top - bounds.bottom),
+                    )
+                    .map_err(|error| format!("Cannot draw native stamp image: {error}"))?;
+                }
             }
             for (text, kind) in [
                 (stamp.heading.as_ref(), "stamp heading"),
@@ -945,13 +990,25 @@ fn save_pdf(
                     inner.style.dash_points(),
                     0.0,
                 ));
-            for path in inner.stroke_paths() {
-                if let Some(&(x, y)) = path.first() {
-                    graphics.move_to(mm_to_points(x), mm_to_points(y));
-                    for &(x, y) in &path[1..] {
+            if inner.uses_full_closed_polygon()
+                && let Some(poly) = &inner.closed_polygon
+            {
+                if poly.len() >= 3 {
+                    graphics.move_to(mm_to_points(poly[0].0), mm_to_points(poly[0].1));
+                    for &(x, y) in &poly[1..] {
                         graphics.line_to(mm_to_points(x), mm_to_points(y));
                     }
-                    graphics.stroke();
+                    graphics.close_path().stroke();
+                }
+            } else {
+                for path in inner.stroke_paths() {
+                    if let Some(&(x, y)) = path.first() {
+                        graphics.move_to(mm_to_points(x), mm_to_points(y));
+                        for &(x, y) in &path[1..] {
+                            graphics.line_to(mm_to_points(x), mm_to_points(y));
+                        }
+                        graphics.stroke();
+                    }
                 }
             }
             graphics.restore_state();
@@ -1010,9 +1067,11 @@ pub(crate) struct ImportedPdfPage {
     pub settings: PageSettings,
     pub layout: PageLayout,
     pub images: Vec<StampImageSettings>,
+    pub image_clips: Vec<Option<Vec<(f64, f64)>>>,
     pub text: Vec<super::stamp_text::PositionedStampText>,
     pub frames: Vec<(super::document::Bounds, f64, NamedColour)>,
     pub backgrounds: Vec<(super::document::Bounds, NamedColour)>,
+    pub shaped_backgrounds: Vec<(Vec<(f64, f64)>, NamedColour)>,
     pub inner_borders: Vec<super::stamp_inner_border::InnerBorderPaths>,
     pub rules: Vec<PdfRuleSegment>,
     pub had_native_flow_override: bool,
@@ -1038,6 +1097,7 @@ pub(crate) fn write_imported_album_pdf(
             Ok(PreparedPdfPage {
                 layout: page.layout,
                 stamps,
+                image_clips: page.image_clips,
                 background_image: None,
                 geometries: Vec::new(),
                 text_items: Vec::new(),
@@ -1045,6 +1105,7 @@ pub(crate) fn write_imported_album_pdf(
                 additional_text: page.text,
                 frame_styles: page.frames,
                 frame_backgrounds: page.backgrounds,
+                shaped_backgrounds: page.shaped_backgrounds,
                 inner_borders: page.inner_borders,
                 rules: page.rules,
             })

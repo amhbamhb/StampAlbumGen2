@@ -13,6 +13,7 @@ function defaultStampLabelStyle() {
 
 function defaultStampNativeStyle() {
     return {
+        stamp_shape: '',
         background_color: '',
         border_color: '',
         border_style: '',
@@ -111,9 +112,402 @@ function parseStampNativeStyle(raw) {
     }
 }
 
+function setStampStyleShape(shapeToken) {
+    const sel = document.getElementById('ssStampShape');
+    if (sel) sel.value = String(shapeToken || '');
+    onStampStyleFieldInput();
+}
+
+function stampShapeDisplayLabel(token) {
+    const labels = {
+        ROUNDED_RECT: 'Rounded Rectangle',
+        HEXAGON: 'Hexagon (Flat Top)',
+        HEXAGON_POINTY: 'Hexagon (Pointed Top)',
+        TRIANGLE: 'Triangle (Upright)',
+        TRIANGLE_INV: 'Triangle (Inverted)',
+        DIAMOND: 'Diamond',
+        TRAPEZOID: 'Trapezoid (Narrow Top)',
+        TRAPEZOID_INV: 'Trapezoid (Narrow Bottom)',
+        PARALLELOGRAM_R: 'Parallelogram (Right)',
+        PARALLELOGRAM_L: 'Parallelogram (Left)',
+        OVAL: 'Oval / Circle',
+        PENTAGON: 'Pentagon (Pointed)',
+        PENTAGON_FLAT: 'Pentagon (Flat)',
+        OCTAGON: 'Octagon (Flat)',
+        OCTAGON_POINTY: 'Octagon (Pointed)',
+        ARCH: 'Arch / Dome Top',
+        SHIELD: 'Shield / Crest',
+        HEART: 'Heart',
+        RT_TRIANGLE_CU_L: 'Right Triangle (Up-Left)',
+        RT_TRIANGLE_CU_R: 'Right Triangle (Up-Right)',
+        RT_TRIANGLE_CD_L: 'Right Triangle (Down-Left)',
+        RT_TRIANGLE_CD_R: 'Right Triangle (Down-Right)',
+    };
+    const u = String(token || '').trim().toUpperCase();
+    return labels[u] || '';
+}
+
+function stampShapePolygonPx(token, x0, y0, w, h) {
+    const u = String(token || '').trim().toUpperCase();
+    if (!u || u === 'RECTANGLE' || w <= 0 || h <= 0) return null;
+    const x1 = x0 + w;
+    const y1 = y0 + h;
+    const cx = x0 + w / 2;
+    const cy = y0 + h / 2;
+    const normalizeRaw = (raw) => {
+        const minX = Math.min(...raw.map(p => p[0]));
+        const maxX = Math.max(...raw.map(p => p[0]));
+        const minY = Math.min(...raw.map(p => p[1]));
+        const maxY = Math.max(...raw.map(p => p[1]));
+        const spanX = Math.max(1e-9, maxX - minX);
+        const spanY = Math.max(1e-9, maxY - minY);
+        return raw.map(([x, y]) => [
+            x0 + ((x - minX) / spanX) * w,
+            y0 + ((y - minY) / spanY) * h,
+        ]);
+    };
+    const regularPoly = (sides, startAngle) => {
+        const raw = [];
+        for (let i = 0; i < sides; i++) {
+            const a = startAngle + (2 * Math.PI * i) / sides;
+            raw.push([Math.cos(a), Math.sin(a)]);
+        }
+        return normalizeRaw(raw);
+    };
+    const cutX = w / (2 + Math.SQRT2);
+    const cutY = h / (2 + Math.SQRT2);
+    switch (u) {
+        case 'ROUNDED_RECT': {
+            const minDim = Math.min(w, h);
+            const maxRad = Math.max(0, minDim * 0.45);
+            const rad = Math.max(Math.min(2, maxRad), Math.min(minDim * 0.14, maxRad));
+            const steps = 6;
+            const pts = [];
+            const corners = [
+                [x1 - rad, y0 + rad, -Math.PI / 2, 0],
+                [x1 - rad, y1 - rad, 0, Math.PI / 2],
+                [x0 + rad, y1 - rad, Math.PI / 2, Math.PI],
+                [x0 + rad, y0 + rad, Math.PI, 1.5 * Math.PI],
+            ];
+            for (const [ccx, ccy, a0, a1] of corners) {
+                for (let s = 0; s <= steps; s++) {
+                    const a = a0 + ((a1 - a0) * s) / steps;
+                    pts.push([ccx + rad * Math.cos(a), ccy + rad * Math.sin(a)]);
+                }
+            }
+            return { kind: 'polygon', points: pts, insetKind: 'ROUNDED_RECT' };
+        }
+        case 'HEXAGON': {
+            const dx = w * 0.25;
+            return { kind: 'polygon', points: [[x0, cy], [x0 + dx, y0], [x1 - dx, y0], [x1, cy], [x1 - dx, y1], [x0 + dx, y1]] };
+        }
+        case 'HEXAGON_POINTY': {
+            const dy = h * 0.25;
+            return { kind: 'polygon', points: [[cx, y0], [x1, y0 + dy], [x1, y1 - dy], [cx, y1], [x0, y1 - dy], [x0, y0 + dy]] };
+        }
+        case 'TRIANGLE':
+            return { kind: 'polygon', points: [[cx, y0], [x1, y1], [x0, y1]] };
+        case 'TRIANGLE_INV':
+            return { kind: 'polygon', points: [[x0, y0], [x1, y0], [cx, y1]] };
+        case 'DIAMOND':
+            return { kind: 'polygon', points: [[cx, y0], [x1, cy], [cx, y1], [x0, cy]] };
+        case 'TRAPEZOID': {
+            const dx = w * 0.18;
+            return { kind: 'polygon', points: [[x0 + dx, y0], [x1 - dx, y0], [x1, y1], [x0, y1]] };
+        }
+        case 'TRAPEZOID_INV': {
+            const dx = w * 0.18;
+            return { kind: 'polygon', points: [[x0, y0], [x1, y0], [x1 - dx, y1], [x0 + dx, y1]] };
+        }
+        case 'PARALLELOGRAM_R': {
+            const dx = w * 0.18;
+            return { kind: 'polygon', points: [[x0 + dx, y0], [x1, y0], [x1 - dx, y1], [x0, y1]] };
+        }
+        case 'PARALLELOGRAM_L': {
+            const dx = w * 0.18;
+            return { kind: 'polygon', points: [[x0, y0], [x1 - dx, y0], [x1, y1], [x0 + dx, y1]] };
+        }
+        case 'OVAL':
+            return { kind: 'ellipse', cx, cy, rx: w / 2, ry: h / 2, insetKind: 'OVAL' };
+        case 'PENTAGON':
+            return { kind: 'polygon', points: regularPoly(5, -Math.PI / 2) };
+        case 'PENTAGON_FLAT':
+            return { kind: 'polygon', points: regularPoly(5, Math.PI / 2) };
+        case 'OCTAGON':
+            return {
+                kind: 'polygon',
+                points: [
+                    [x0 + cutX, y0], [x1 - cutX, y0], [x1, y0 + cutY], [x1, y1 - cutY],
+                    [x1 - cutX, y1], [x0 + cutX, y1], [x0, y1 - cutY], [x0, y0 + cutY],
+                ],
+            };
+        case 'OCTAGON_POINTY':
+            return { kind: 'polygon', points: regularPoly(8, -Math.PI / 2) };
+        case 'ARCH': {
+            const rx = w / 2;
+            const ry = Math.min(h * 0.42, rx);
+            const springY = y0 + ry;
+            const pts = [[x0, y1]];
+            const steps = 24;
+            for (let s = 0; s <= steps; s++) {
+                const a = Math.PI + (Math.PI * s) / steps;
+                pts.push([cx + rx * Math.cos(a), springY + ry * Math.sin(a)]);
+            }
+            pts.push([x1, y1]);
+            return { kind: 'polygon', points: pts, insetKind: 'ARCH' };
+        }
+        case 'SHIELD': {
+            const pts = [[x0, y0], [x1, y0]];
+            const steps = 10;
+            const curveH = h * 0.52;
+            for (let s = 0; s <= steps; s++) {
+                const t = 1 - s / steps;
+                const x = cx + (w / 2) * (1 - (1 - t) * (1 - t));
+                const y = y1 - curveH * (t * t * 0.35 + t * 0.65);
+                pts.push([x, y]);
+            }
+            for (let s = 1; s <= steps; s++) {
+                const t = s / steps;
+                const x = cx - (w / 2) * (1 - (1 - t) * (1 - t));
+                const y = y1 - curveH * (t * t * 0.35 + t * 0.65);
+                pts.push([x, y]);
+            }
+            return { kind: 'polygon', points: pts, insetKind: 'SMOOTH' };
+        }
+        case 'HEART': {
+            const raw = [];
+            const steps = 48;
+            for (let i = 0; i < steps; i++) {
+                const a = (2 * Math.PI * i) / steps;
+                const x = 16 * Math.pow(Math.sin(a), 3);
+                const y = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a));
+                raw.push([x, y]);
+            }
+            return { kind: 'polygon', points: normalizeRaw(raw), insetKind: 'SMOOTH' };
+        }
+        case 'RT_TRIANGLE_CU_L':
+            return { kind: 'polygon', points: [[x0, y0], [x1, y1], [x0, y1]] };
+        case 'RT_TRIANGLE_CU_R':
+            return { kind: 'polygon', points: [[x1, y0], [x1, y1], [x0, y1]] };
+        case 'RT_TRIANGLE_CD_L':
+            return { kind: 'polygon', points: [[x0, y0], [x1, y0], [x0, y1]] };
+        case 'RT_TRIANGLE_CD_R':
+            return { kind: 'polygon', points: [[x0, y0], [x1, y0], [x1, y1]] };
+        default:
+            return null;
+    }
+}
+
+function stampShapeGeometry100(token) {
+    return stampShapePolygonPx(token, 0, 0, 100, 100);
+}
+
+// Shifts every edge of a convex polygon inward by `insetPx` (mirrors Rust `inset_convex_ccw_polygon`).
+function insetConvexPolygonPx(pts, insetPx) {
+    const n = Array.isArray(pts) ? pts.length : 0;
+    if (n < 3 || !Number.isFinite(insetPx) || insetPx < 0) return null;
+    if (insetPx === 0) return pts.map(p => [p[0], p[1]]);
+    let area2 = 0;
+    for (let i = 0; i < n; i++) {
+        const [x1, y1] = pts[i];
+        const [x2, y2] = pts[(i + 1) % n];
+        area2 += x1 * y2 - x2 * y1;
+    }
+    const sign = area2 >= 0 ? 1 : -1;
+    const lines = [];
+    for (let i = 0; i < n; i++) {
+        const [x1, y1] = pts[i];
+        const [x2, y2] = pts[(i + 1) % n];
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-6) return null;
+        const nx = sign * (-dy / len);
+        const ny = sign * (dx / len);
+        lines.push([[x1 + nx * insetPx, y1 + ny * insetPx], [dx, dy]]);
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        const [p1, d1] = lines[(i + n - 1) % n];
+        const [p2, d2] = lines[i];
+        const cross = d1[0] * d2[1] - d1[1] * d2[0];
+        if (Math.abs(cross) < 1e-6) return null;
+        const t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / cross;
+        const ix = p1[0] + t * d1[0];
+        const iy = p1[1] + t * d1[1];
+        if (!Number.isFinite(ix) || !Number.isFinite(iy)) return null;
+        out.push([ix, iy]);
+    }
+    let newArea2 = 0;
+    for (let i = 0; i < n; i++) {
+        const [x1, y1] = out[i];
+        const [x2, y2] = out[(i + 1) % n];
+        newArea2 += x1 * y2 - x2 * y1;
+    }
+    if (newArea2 * area2 <= 0 || Math.abs(newArea2) < 1e-4) return null;
+    for (let i = 0; i < n; i++) {
+        const odx = pts[(i + 1) % n][0] - pts[i][0];
+        const ody = pts[(i + 1) % n][1] - pts[i][1];
+        const ndx = out[(i + 1) % n][0] - out[i][0];
+        const ndy = out[(i + 1) % n][1] - out[i][1];
+        if (odx * ndx + ody * ndy <= 0) return null;
+    }
+    return out;
+}
+
+// Offsets a smooth/possibly concave closed polygon inward along clamped vertex-normal
+// bisectors (mirrors Rust `inset_smooth_closed_polygon`).
+function insetSmoothPolygonPx(pts, insetPx) {
+    if (!Array.isArray(pts) || pts.length < 3 || !Number.isFinite(insetPx) || insetPx < 0) return null;
+    if (insetPx === 0) return pts.map(p => [p[0], p[1]]);
+    const clean = [];
+    for (const p of pts) {
+        const prev = clean[clean.length - 1];
+        if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 1e-4) {
+            clean.push([p[0], p[1]]);
+        }
+    }
+    if (clean.length >= 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) <= 1e-4) {
+        clean.pop();
+    }
+    const n = clean.length;
+    if (n < 3) return null;
+    let area2 = 0;
+    for (let i = 0; i < n; i++) {
+        const [x1, y1] = clean[i];
+        const [x2, y2] = clean[(i + 1) % n];
+        area2 += x1 * y2 - x2 * y1;
+    }
+    if (Math.abs(area2) < 1e-4) return null;
+    const sign = area2 >= 0 ? 1 : -1;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        const prev = clean[(i + n - 1) % n];
+        const curr = clean[i];
+        const next = clean[(i + 1) % n];
+        const d1x = curr[0] - prev[0];
+        const d1y = curr[1] - prev[1];
+        const d2x = next[0] - curr[0];
+        const d2y = next[1] - curr[1];
+        const l1 = Math.hypot(d1x, d1y);
+        const l2 = Math.hypot(d2x, d2y);
+        if (l1 < 1e-6 || l2 < 1e-6) return null;
+        const n1x = sign * (-d1y / l1);
+        const n1y = sign * (d1x / l1);
+        const n2x = sign * (-d2y / l2);
+        const n2y = sign * (d2x / l2);
+        let bx = n1x + n2x;
+        let by = n1y + n2y;
+        const blen = Math.hypot(bx, by);
+        if (blen < 1e-6) {
+            bx = n1x;
+            by = n1y;
+        } else {
+            bx /= blen;
+            by /= blen;
+        }
+        const denom = Math.max(0.5, bx * n1x + by * n1y);
+        const miter = Math.min(2.0, 1.0 / denom);
+        const ix = curr[0] + bx * insetPx * miter;
+        const iy = curr[1] + by * insetPx * miter;
+        if (!Number.isFinite(ix) || !Number.isFinite(iy)) return null;
+        out.push([ix, iy]);
+    }
+    let newArea2 = 0;
+    for (let i = 0; i < n; i++) {
+        const [x1, y1] = out[i];
+        const [x2, y2] = out[(i + 1) % n];
+        newArea2 += x1 * y2 - x2 * y1;
+    }
+    if (newArea2 * area2 <= 0 || Math.abs(newArea2) < 1e-4) return null;
+    return out;
+}
+
+function stampShapeInsetGeomPx(token, boxW, boxH, insetPx) {
+    if (insetPx <= 0) return stampShapePolygonPx(token, 0, 0, boxW, boxH);
+    const outer = stampShapePolygonPx(token, 0, 0, boxW, boxH);
+    if (!outer) return null;
+    if (outer.insetKind === 'OVAL') {
+        const iw = boxW - 2 * insetPx;
+        const ih = boxH - 2 * insetPx;
+        if (iw <= 4 || ih <= 4) return null;
+        return { kind: 'ellipse', cx: boxW / 2, cy: boxH / 2, rx: iw / 2, ry: ih / 2 };
+    }
+    if (outer.insetKind === 'ROUNDED_RECT') {
+        const iw = boxW - 2 * insetPx;
+        const ih = boxH - 2 * insetPx;
+        if (iw <= 4 || ih <= 4) return null;
+        const outerMin = Math.min(boxW, boxH);
+        const outerMaxRad = Math.max(0, outerMin * 0.45);
+        const outerRad = Math.max(Math.min(2, outerMaxRad), Math.min(outerMin * 0.14, outerMaxRad));
+        const innerMaxRad = Math.max(0, Math.min(iw, ih) * 0.45);
+        const rad = Math.max(0, Math.min(outerRad - insetPx, innerMaxRad));
+        const x0 = insetPx;
+        const y0 = insetPx;
+        const x1 = insetPx + iw;
+        const y1 = insetPx + ih;
+        if (rad <= 0.5) {
+            return { kind: 'polygon', points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
+        }
+        const steps = 6;
+        const pts = [];
+        const corners = [
+            [x1 - rad, y0 + rad, -Math.PI / 2, 0],
+            [x1 - rad, y1 - rad, 0, Math.PI / 2],
+            [x0 + rad, y1 - rad, Math.PI / 2, Math.PI],
+            [x0 + rad, y0 + rad, Math.PI, 1.5 * Math.PI],
+        ];
+        for (const [ccx, ccy, a0, a1] of corners) {
+            for (let s = 0; s <= steps; s++) {
+                const a = a0 + ((a1 - a0) * s) / steps;
+                pts.push([ccx + rad * Math.cos(a), ccy + rad * Math.sin(a)]);
+            }
+        }
+        return { kind: 'polygon', points: pts };
+    }
+    if (outer.insetKind === 'ARCH') {
+        const cx = boxW / 2;
+        const outerRx = boxW / 2;
+        const outerRy = Math.min(boxH * 0.42, outerRx);
+        const springY = outerRy;
+        const irx = outerRx - insetPx;
+        const iry = outerRy - insetPx;
+        const x0 = insetPx;
+        const x1 = boxW - insetPx;
+        const y1 = boxH - insetPx;
+        if (irx <= 2 || iry <= 2 || y1 <= springY + 1) return null;
+        const pts = [[x0, y1]];
+        const steps = 24;
+        for (let s = 0; s <= steps; s++) {
+            const a = Math.PI + (Math.PI * s) / steps;
+            pts.push([cx + irx * Math.cos(a), springY + iry * Math.sin(a)]);
+        }
+        pts.push([x1, y1]);
+        return { kind: 'polygon', points: pts };
+    }
+    if (outer.insetKind === 'SMOOTH') {
+        const pts = insetSmoothPolygonPx(outer.points, insetPx);
+        return pts ? { kind: 'polygon', points: pts } : null;
+    }
+    const pts = insetConvexPolygonPx(outer.points, insetPx);
+    return pts ? { kind: 'polygon', points: pts } : null;
+}
+
+function stampShapeSvgDashArray(styleToken) {
+    const u = String(styleToken || '').toUpperCase();
+    if (u === 'DASHED') return '6 4';
+    if (u === 'DOTTED') return '2 3';
+    if (u === 'DOT_DASH') return '6 3 2 3';
+    return '';
+}
+
 function summarizeStampStylePills(style) {
     const s = style || defaultStampNativeStyle();
     const pills = [];
+    const shapeLbl = stampShapeDisplayLabel(s.stamp_shape);
+    if (shapeLbl) {
+        pills.push({ text: `Shape: ${shapeLbl}` });
+    }
     if (String(s.background_color || '').trim()) {
         pills.push({ text: `BG: ${s.background_color}`, swatch: s.background_color });
     }
@@ -276,6 +670,7 @@ function readStampStyleForm() {
 
     const innerEnabled = checked('ssInnerBorderEnabled');
     return {
+        stamp_shape: val('ssStampShape'),
         background_color: val('ssBackgroundColor'),
         border_color: val('ssBorderColor'),
         border_style: val('ssBorderStyle'),
@@ -319,6 +714,7 @@ function populateStampStyleForm(style) {
         if (el) el.checked = !!v;
     };
 
+    setVal('ssStampShape', s.stamp_shape || '');
     setVal('ssBackgroundColor', s.background_color || '');
     setVal('ssBorderColor', s.border_color || '');
     const normBorderStyle = (v) => {
@@ -421,73 +817,221 @@ function updateStampStylePreview() {
     if (innerWrap) innerWrap.classList.toggle('is-disabled', !s.inner_border_enabled);
 
     const box = document.getElementById('stampStylePrevBox');
+    const shapeSvg = document.getElementById('stampStylePrevShapeSvg');
     const inner = document.getElementById('stampStylePrevInner');
     const img = document.getElementById('stampStylePrevImg');
     const noImg = document.getElementById('stampStylePrevNoImg');
 
+    const adj = Number(s.box_size_adjust_mm || 0);
+    const hasInsidePrevLabels = !!(String(s.label_above?.text || '').trim() || String(s.label_below?.text || '').trim());
+    const pv = stampStylePreviewData;
+    const curLeft = left.find(item => String(item.rowid) === String(stampStyleCurrentRowid)) || left[leftIdx];
+    const fallbackW = (curLeft && Number(curLeft.colnect_width) > 0) ? Number(curLeft.colnect_width) : 36;
+    const fallbackH = (curLeft && Number(curLeft.colnect_height) > 0) ? Number(curLeft.colnect_height) : 40;
+    const rawEstW = pv ? Number(pv.est_width_mm || fallbackW) : fallbackW;
+    const rawEstH = pv ? Number(pv.est_height_mm || fallbackH) : fallbackH;
+    const rotEst = rotatedStampDimsMm(rawEstW, rawEstH, s.image_rotation_deg, s.rotation_adjust_dimensions !== false);
+    const aspect = (rotEst.w > 0 && rotEst.h > 0) ? (rotEst.w / rotEst.h) : (132 / 148);
+    const maxSide = Math.max(110, Math.min(196, 152 + adj * 2));
+    let boxW;
+    let boxH;
+    if (aspect >= 1) {
+        boxW = Math.round(Math.max(96, Math.min(204, maxSide * 1.15)));
+        boxH = Math.round(Math.max(66, Math.min(188, boxW / aspect)));
+    } else {
+        boxH = Math.round(Math.max(104, Math.min(204, maxSide * 1.12)));
+        boxW = Math.round(Math.max(66, Math.min(188, boxH * aspect)));
+    }
+    const padH = s.padding_h != null ? Number(s.padding_h) : 2.0;
+    const padV = s.padding_v != null ? Number(s.padding_v) : 2.0;
+    const padPxH = padH <= 0 ? 0 : Math.max(2, Math.min(18, 3 + padH * 1.6));
+    const padPxV = padV <= 0 ? 0 : Math.max(2, Math.min(18, 3 + padV * 1.6));
+    const shapeGeom = stampShapePolygonPx(s.stamp_shape, 0, 0, boxW, boxH);
+    const bgCol = safeCssColor(s.background_color) || '#ffffff';
+
     if (box) {
-        const bgCol = s.background_color || '#ffffff';
-        box.style.background = bgCol;
-        if (s.no_frame || s.border_style === 'BLANK') {
-            box.style.border = '1px dashed rgba(148,163,184,0.45)';
+        box.style.width = `${boxW}px`;
+        box.style.height = `${boxH}px`;
+        box.classList.toggle('is-auto-expanded', !!s.feature_box_auto_expand && hasInsidePrevLabels);
+        if (shapeGeom) {
+            // Keep outer box unpadded so #stampStylePrevInner (background + clip-path)
+            // aligns 1:1 with #stampStylePrevShapeSvg across all vertices & sloped edges.
+            box.style.background = 'transparent';
+            box.style.border = '0 solid transparent';
+            box.style.padding = '0';
         } else {
-            const bCss = mapPdfBorderStyleToCss(s.border_style);
-            const bCol = s.border_color || '#111827';
-            if (bCss === 'corner') {
-                box.style.border = '1px dashed rgba(148,163,184,0.28)';
-                box.style.background = `${buildCornerMarksBackground(bCol)}, ${bgCol}`;
+            box.style.background = bgCol;
+            box.style.padding = `${padPxV.toFixed(1)}px ${padPxH.toFixed(1)}px`;
+            if (s.no_frame || s.border_style === 'BLANK') {
+                box.style.border = '1px dashed rgba(148,163,184,0.45)';
             } else {
-                box.style.border = `2px ${bCss} ${bCol}`;
+                const bCss = mapPdfBorderStyleToCss(s.border_style);
+                const bCol = s.border_color || '#111827';
+                if (bCss === 'corner') {
+                    box.style.border = '1px dashed rgba(148,163,184,0.28)';
+                    box.style.background = `${buildCornerMarksBackground(bCol)}, ${bgCol}`;
+                } else {
+                    box.style.border = `2px ${bCss} ${bCol}`;
+                }
             }
         }
-        const adj = Number(s.box_size_adjust_mm || 0);
-        const hasInsidePrevLabels = !!(String(s.label_above?.text || '').trim() || String(s.label_below?.text || '').trim());
-        box.classList.toggle('is-auto-expanded', !!s.feature_box_auto_expand && hasInsidePrevLabels);
-        const pv = stampStylePreviewData;
-        const curLeft = left.find(item => String(item.rowid) === String(stampStyleCurrentRowid)) || left[leftIdx];
-        const fallbackW = (curLeft && Number(curLeft.colnect_width) > 0) ? Number(curLeft.colnect_width) : 36;
-        const fallbackH = (curLeft && Number(curLeft.colnect_height) > 0) ? Number(curLeft.colnect_height) : 40;
-        const rawEstW = pv ? Number(pv.est_width_mm || fallbackW) : fallbackW;
-        const rawEstH = pv ? Number(pv.est_height_mm || fallbackH) : fallbackH;
-        const rotEst = rotatedStampDimsMm(rawEstW, rawEstH, s.image_rotation_deg, s.rotation_adjust_dimensions !== false);
-        const aspect = (rotEst.w > 0 && rotEst.h > 0) ? (rotEst.w / rotEst.h) : (132 / 148);
-        const maxSide = Math.max(110, Math.min(196, 152 + adj * 2));
-        let boxW;
-        let boxH;
-        if (aspect >= 1) {
-            boxW = Math.max(96, Math.min(204, maxSide * 1.15));
-            boxH = Math.max(66, Math.min(188, boxW / aspect));
-        } else {
-            boxH = Math.max(104, Math.min(204, maxSide * 1.12));
-            boxW = Math.max(66, Math.min(188, boxH * aspect));
-        }
-        box.style.width = `${boxW.toFixed(0)}px`;
-        box.style.height = `${boxH.toFixed(0)}px`;
-        const padH = s.padding_h != null ? Number(s.padding_h) : 2.0;
-        const padV = s.padding_v != null ? Number(s.padding_v) : 2.0;
-        const padPxH = Math.max(2, Math.min(18, 3 + padH * 1.6));
-        const padPxV = Math.max(2, Math.min(18, 3 + padV * 1.6));
-        box.style.padding = `${padPxV.toFixed(1)}px ${padPxH.toFixed(1)}px`;
     }
 
+    const ibOffPx = s.inner_border_enabled
+        ? Math.max(4, Math.min(18, Number(s.inner_border_offset_mm ?? 1.0) * 4.5))
+        : 0;
+    const innerGeom = (shapeGeom && s.inner_border_enabled)
+        ? stampShapeInsetGeomPx(s.stamp_shape, boxW, boxH, ibOffPx)
+        : null;
+    const inPadV = shapeGeom ? Math.max(padPxV, ibOffPx > 0 ? ibOffPx + 2 : 0) : 0;
+    const inPadH = shapeGeom ? Math.max(padPxH, ibOffPx > 0 ? ibOffPx + 2 : 0) : 0;
+
     if (inner) {
-        inner.style.background = 'transparent';
-        if (s.inner_border_enabled) {
-            const ibCss = mapPdfBorderStyleToCss(s.inner_border_style);
-            const ibColor = s.inner_border_color || s.border_color || '#334155';
-            if (ibCss === 'none') {
-                inner.style.border = '0 solid transparent';
-            } else if (ibCss === 'corner') {
-                inner.style.border = '0 solid transparent';
-                inner.style.background = buildCornerMarksBackground(ibColor);
-            } else {
-                inner.style.border = `1.5px ${ibCss} ${ibColor}`;
-            }
-            const offPx = Math.max(2, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3));
-            inner.style.padding = `${offPx.toFixed(1)}px`;
-        } else {
+        inner.style.background = shapeGeom ? bgCol : 'transparent';
+        if (shapeGeom) {
             inner.style.border = '0 solid transparent';
-            inner.style.padding = '2px';
+            inner.style.padding = `${inPadV.toFixed(1)}px ${inPadH.toFixed(1)}px`;
+            if (shapeGeom.kind === 'ellipse') {
+                inner.style.clipPath = 'ellipse(50% 50% at 50% 50%)';
+            } else {
+                const cssPts = shapeGeom.points
+                    .map(([x, y]) => `${x.toFixed(2)}px ${y.toFixed(2)}px`)
+                    .join(', ');
+                inner.style.clipPath = `polygon(${cssPts})`;
+            }
+        } else {
+            inner.style.clipPath = '';
+            if (s.inner_border_enabled) {
+                const ibCss = mapPdfBorderStyleToCss(s.inner_border_style);
+                const ibColor = s.inner_border_color || s.border_color || '#334155';
+                if (ibCss === 'none') {
+                    inner.style.border = '0 solid transparent';
+                } else if (ibCss === 'corner') {
+                    inner.style.border = '0 solid transparent';
+                    inner.style.background = buildCornerMarksBackground(ibColor);
+                } else {
+                    inner.style.border = `1.5px ${ibCss} ${ibColor}`;
+                }
+                const offPx = Math.max(2, Math.min(14, Number(s.inner_border_offset_mm ?? 1.0) * 3));
+                inner.style.padding = `${offPx.toFixed(1)}px`;
+            } else {
+                inner.style.border = '0 solid transparent';
+                inner.style.padding = '2px';
+            }
+        }
+    }
+
+    if (shapeSvg && typeof document.createElementNS === 'function') {
+        if (!shapeGeom) {
+            shapeSvg.style.display = 'none';
+            shapeSvg.replaceChildren();
+        } else {
+            const SVG_NS = 'http://www.w3.org/2000/svg';
+            shapeSvg.setAttribute('viewBox', `0 0 ${boxW} ${boxH}`);
+            shapeSvg.setAttribute('preserveAspectRatio', 'none');
+            const frag = document.createDocumentFragment();
+            const appendPolyline = (pts, strokeCol, strokeW) => {
+                const pl = document.createElementNS(SVG_NS, 'polyline');
+                pl.setAttribute('points', pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' '));
+                pl.setAttribute('fill', 'none');
+                pl.setAttribute('stroke', strokeCol);
+                pl.setAttribute('stroke-width', String(strokeW));
+                pl.setAttribute('stroke-linejoin', 'miter');
+                pl.setAttribute('stroke-linecap', 'butt');
+                frag.appendChild(pl);
+            };
+            const addShapeNode = (geom, strokeCol, strokeW, styleToken, explicitDashArr) => {
+                if (!geom) return;
+                const upperStyle = String(styleToken || '').toUpperCase();
+                if (upperStyle === 'CORNER') {
+                    if (geom.kind === 'ellipse') {
+                        const diagAngles = [-3 * Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, Math.PI / 4];
+                        const halfSpan = Math.PI / 12;
+                        for (const centerA of diagAngles) {
+                            const arcPts = [];
+                            for (let k = 0; k <= 6; k++) {
+                                const a = centerA - halfSpan + (2 * halfSpan * k) / 6;
+                                arcPts.push([geom.cx + geom.rx * Math.cos(a), geom.cy + geom.ry * Math.sin(a)]);
+                            }
+                            appendPolyline(arcPts, strokeCol, strokeW);
+                        }
+                        return;
+                    }
+                    const pts = geom.points || [];
+                    const n = pts.length;
+                    let added = 0;
+                    const legCap = 12;
+                    for (let i = 0; i < n; i++) {
+                        const prev = pts[(i + n - 1) % n];
+                        const curr = pts[i];
+                        const next = pts[(i + 1) % n];
+                        const v1x = prev[0] - curr[0];
+                        const v1y = prev[1] - curr[1];
+                        const v2x = next[0] - curr[0];
+                        const v2y = next[1] - curr[1];
+                        const l1 = Math.hypot(v1x, v1y);
+                        const l2 = Math.hypot(v2x, v2y);
+                        if (l1 < 1e-4 || l2 < 1e-4) continue;
+                        const cosA = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+                        if (n > 12 && cosA < -0.95) continue;
+                        const d1 = Math.min(l1 * 0.28, legCap);
+                        const d2 = Math.min(l2 * 0.28, legCap);
+                        appendPolyline([
+                            [curr[0] + (v1x / l1) * d1, curr[1] + (v1y / l1) * d1],
+                            curr,
+                            [curr[0] + (v2x / l2) * d2, curr[1] + (v2y / l2) * d2],
+                        ], strokeCol, strokeW);
+                        added++;
+                    }
+                    if (added === 0 && n >= 8) {
+                        const step = Math.max(1, Math.floor(n / 4));
+                        const span = Math.max(1, Math.floor(step / 4));
+                        for (const start of [Math.floor(n / 8), Math.floor((3 * n) / 8), Math.floor((5 * n) / 8), Math.floor((7 * n) / 8)]) {
+                            const arcPts = [];
+                            for (let off = 0; off <= span * 2; off++) {
+                                arcPts.push(pts[(start + n - span + off) % n]);
+                            }
+                            appendPolyline(arcPts, strokeCol, strokeW);
+                        }
+                    }
+                    return;
+                }
+                let el;
+                if (geom.kind === 'ellipse') {
+                    el = document.createElementNS(SVG_NS, 'ellipse');
+                    el.setAttribute('cx', String(geom.cx.toFixed(2)));
+                    el.setAttribute('cy', String(geom.cy.toFixed(2)));
+                    el.setAttribute('rx', String(geom.rx.toFixed(2)));
+                    el.setAttribute('ry', String(geom.ry.toFixed(2)));
+                } else {
+                    el = document.createElementNS(SVG_NS, 'polygon');
+                    const pts = geom.points
+                        .map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`)
+                        .join(' ');
+                    el.setAttribute('points', pts);
+                }
+                el.setAttribute('fill', 'none');
+                el.setAttribute('stroke', strokeCol);
+                el.setAttribute('stroke-width', String(strokeW));
+                el.setAttribute('stroke-linejoin', 'miter');
+                el.setAttribute('stroke-miterlimit', '6');
+                const dashArr = explicitDashArr !== undefined ? explicitDashArr : stampShapeSvgDashArray(styleToken);
+                if (dashArr) el.setAttribute('stroke-dasharray', dashArr);
+                frag.appendChild(el);
+            };
+
+            if (!s.no_frame && s.border_style !== 'BLANK') {
+                const bCol = safeCssColor(s.border_color) || '#111827';
+                addShapeNode(shapeGeom, bCol, 2, s.border_style);
+            } else {
+                addShapeNode(shapeGeom, 'rgba(148,163,184,0.55)', 1, '', '4 3');
+            }
+            if (s.inner_border_enabled && s.inner_border_style !== 'BLANK') {
+                const ibCol = safeCssColor(s.inner_border_color) || safeCssColor(s.border_color) || '#334155';
+                addShapeNode(innerGeom, ibCol, 1.4, s.inner_border_style);
+            }
+            shapeSvg.replaceChildren(frag);
+            shapeSvg.style.display = 'block';
         }
     }
 
@@ -554,16 +1098,38 @@ function updateStampStylePreview() {
     }
 
     const imgWrap = document.getElementById('stampStylePrevImgWrap');
+    if (imgWrap) {
+        if (shapeGeom && s.inner_border_enabled && innerGeom && !hasInsidePrevLabels) {
+            if (innerGeom.kind === 'ellipse') {
+                imgWrap.style.clipPath = `ellipse(${innerGeom.rx.toFixed(2)}px ${innerGeom.ry.toFixed(2)}px at ${(innerGeom.cx - inPadH).toFixed(2)}px ${(innerGeom.cy - inPadV).toFixed(2)}px)`;
+            } else {
+                const clipPts = innerGeom.points
+                    .map(([x, y]) => `${(x - inPadH).toFixed(2)}px ${(y - inPadV).toFixed(2)}px`)
+                    .join(', ');
+                imgWrap.style.clipPath = `polygon(${clipPts})`;
+            }
+        } else {
+            imgWrap.style.clipPath = '';
+        }
+    }
     const showImage = !s.hide_image && b(stampStyleCurrentImageSrc);
     if (img && noImg) {
         if (showImage) {
-            if (img.getAttribute('data-src') !== stampStyleCurrentImageSrc) {
-                img.setAttribute('data-src', stampStyleCurrentImageSrc);
-                img.src = stampStyleCurrentImageSrc;
+            let previewImgSrc = stampStyleCurrentImageSrc;
+            let serverGrayscaleApplied = false;
+            if (shapeGeom && previewImgSrc.startsWith('/image?')) {
+                const sep = previewImgSrc.includes('?') ? '&' : '?';
+                const gsParam = s.grayscale === true ? '&grayscale=1' : '';
+                previewImgSrc = `${previewImgSrc}${sep}matte_bg=${encodeURIComponent(bgCol)}${gsParam}`;
+                serverGrayscaleApplied = s.grayscale === true;
+            }
+            if (img.getAttribute('data-src') !== previewImgSrc) {
+                img.setAttribute('data-src', previewImgSrc);
+                img.src = previewImgSrc;
             }
             if (imgWrap) imgWrap.style.display = 'flex';
             img.style.display = 'block';
-            img.style.filter = s.grayscale === true ? 'grayscale(100%)' : 'none';
+            img.style.filter = (s.grayscale === true && !serverGrayscaleApplied) ? 'grayscale(100%)' : 'none';
             img.style.objectFit = s.aspect_ratio === 'FIT' ? 'fill' : 'contain';
             if (rotDeg === 0) {
                 img.style.transform = '';

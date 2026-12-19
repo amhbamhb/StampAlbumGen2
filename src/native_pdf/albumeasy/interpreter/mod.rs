@@ -20,6 +20,7 @@ use super::super::{
     stamp_heading::VerticalAlignment,
     stamp_image::{ImageAspectRatio, ImagePaddingUnit, StampImageOptions},
     stamp_inner_border::{BorderStyleState, InnerBorderStyle},
+    stamp_shape::StampShapeSpec,
     stamp_text::{FooterTextAlignment, StampTextPolicy},
 };
 use super::parser::{Command, count, input_commands, n};
@@ -90,6 +91,7 @@ pub(super) struct StampSettingsSnapshot {
     pub(super) footer_alignment: FooterTextAlignment,
     pub(super) footer_padding_mm: f64,
     pub(super) auto_expand: bool,
+    pub(super) stamp_shape: StampShapeSpec,
 }
 
 /// Encapsulates all runtime mutable state while interpreting album body commands.
@@ -128,6 +130,7 @@ pub(super) struct InterpreterState<'a> {
     pub(super) footer_alignment: FooterTextAlignment,
     pub(super) footer_padding_mm: f64,
     pub(super) vertical: VerticalAlignment,
+    pub(super) stamp_shape: StampShapeSpec,
 }
 
 impl<'a> InterpreterState<'a> {
@@ -173,6 +176,7 @@ impl<'a> InterpreterState<'a> {
                 visible: true,
                 rotation_deg: 0.0,
                 rotation_fill_rgb: None,
+                shaped_matte_fill_rgb: None,
             },
             frame: true,
             background: None,
@@ -189,6 +193,7 @@ impl<'a> InterpreterState<'a> {
             footer_alignment: FooterTextAlignment::Align,
             footer_padding_mm: 0.0,
             vertical: VerticalAlignment::Top,
+            stamp_shape: StampShapeSpec::default(),
         })
     }
 
@@ -226,9 +231,11 @@ impl<'a> InterpreterState<'a> {
             settings: self.page_settings.clone(),
             layout,
             images: Vec::new(),
+            image_clips: Vec::new(),
             text: Vec::new(),
             frames: Vec::new(),
             backgrounds: Vec::new(),
+            shaped_backgrounds: Vec::new(),
             inner_borders: Vec::new(),
             rules: Vec::new(),
             had_native_flow_override: false,
@@ -345,6 +352,16 @@ impl<'a> InterpreterState<'a> {
             "STAMP_ADD_BLANK" | "STAMP_ADD_BLANK_IMG" => self.handle_stamp_add_blank(c),
             "STAMP_ADD" => self.handle_stamp_add(c),
             "STAMP_ADD_IMG" => self.handle_stamp_add_img(c),
+            "STAMP_ADD_DIAMOND"
+            | "STAMP_ADD_OVAL"
+            | "STAMP_ADD_ROUND"
+            | "STAMP_ADD_PENTAGON"
+            | "STAMP_ADD_HEXAGON"
+            | "STAMP_ADD_OCTAGON"
+            | "STAMP_ADD_TRIANGLE"
+            | "STAMP_ADD_TRIANGLE_INV"
+            | "STAMP_ADD_RT_TRIANGLE" => self.handle_stamp_add_shaped(c),
+            "NATIVE_STAMP_SHAPE" => self.handle_native_stamp_shape(c),
             "STAMP_HEADING_PADDING" | "NATIVE_STAMP_HEADING_PADDING" => {
                 self.handle_stamp_heading_padding(c)
             }

@@ -285,13 +285,13 @@ Canonical `.stampalbum` examples standardize on singular `NATIVE_PAGE_*` names a
 )
 
 #command_entry(
-  "Non-Rectangular Stamp Shapes (stamp-shapes-v1 — Legacy AlbumEasy / Planned)",
+  "Non-Rectangular Stamp Shapes (stamp-shapes-v1)",
   "Stamp Frames, Shapes & Rows",
-  "Legacy AlbumEasy: STAMP_ADD_TRIANGLE / STAMP_ADD_DIAMOND / STAMP_ADD_OVAL / STAMP_ADD_HEXAGON / STAMP_ADD_OCTAGON",
-  [Legacy AlbumEasy commands for triangular, diamond, oval, pentagonal, hexagonal, and octagonal stamp mounts. Shaped frames are not yet implemented in Native PDF—during conversion they are commented with `# NATIVE-TODO:` so you can substitute rectangular `STAMP_ADD_IMG` or `STAMP_IMAGE` boxes.],
-  "STAMP_ADD_TRIANGLE (28.0 20.0 \"TRIANGLE\" \"\" \"apex 4 mm\" \"\" 4.0)\nSTAMP_ADD_DIAMOND (28.0 20.0 \"DIAMOND\" \"\" \"\" \"\")",
-  "# Planned in Native PDF (commented as # NATIVE-TODO:)\n# Current workaround: rectangular STAMP_ADD_IMG / STAMP_IMAGE",
-  thumb_name: "stamp-shapes-v1--triangle-up.png",
+  "NATIVE_STAMP_SHAPE (HEXAGON | HEXAGON_POINTY | TRIANGLE | TRIANGLE_INV | DIAMOND | TRAPEZOID | TRAPEZOID_INV | PARALLELOGRAM_R | PARALLELOGRAM_L | OVAL | ROUNDED_RECT | PENTAGON | OCTAGON | ARCH | SHIELD | HEART | RT_TRIANGLE_*)",
+  [Renders crisp vector non-rectangular stamp mounts—including outer frames, concentric inner borders, shaped background fills, and clipped stamp images. Supports both per-stamp `NATIVE_STAMP_SHAPE (...)` (configurable directly in the Review UI *Stamp Style…* dialog) and legacy AlbumEasy `STAMP_ADD_HEXAGON`, `STAMP_ADD_TRIANGLE`, `STAMP_ADD_TRIANGLE_INV`, `STAMP_ADD_RT_TRIANGLE`, `STAMP_ADD_DIAMOND`, `STAMP_ADD_OVAL`, `STAMP_ADD_ROUND`, `STAMP_ADD_PENTAGON`, and `STAMP_ADD_OCTAGON` commands.],
+  "STAMP_ADD_TRIANGLE (28.0 20.0 \"TRIANGLE\" \"\" \"apex 4 mm\" \"\" 4.0)\nSTAMP_ADD_HEXAGON (28.0 CU \"HEXAGON CU\" \"\" \"corner up\" \"\")\nSTAMP_ADD_DIAMOND (28.0 20.0 \"DIAMOND\" \"\" \"\" \"\")",
+  "NATIVE_STAMP_SETTINGS_SAVE\nNATIVE_STAMP_SHAPE (HEXAGON)\nNATIVE_STAMP_BACKGROUND (#faf6ea)\nSTAMP_INNER_BORDER (1.2 0.15)\nSTAMP_ADD_IMG (32.0 28.0 \"images/hex.jpg\" \"\" \"Hexagon\" \"\")\nNATIVE_STAMP_SETTINGS_RESTORE",
+  thumb_name: "stamp-shapes-v1--all-in-one-compare-native.png",
 )
 
 #command_entry(

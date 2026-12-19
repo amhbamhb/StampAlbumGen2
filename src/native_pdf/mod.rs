@@ -18,6 +18,7 @@ pub mod stamp_heading;
 pub mod stamp_image;
 pub mod stamp_inner_border;
 pub mod stamp_rows;
+pub mod stamp_shape;
 pub mod stamp_style;
 pub mod stamp_text;
 pub mod text;
