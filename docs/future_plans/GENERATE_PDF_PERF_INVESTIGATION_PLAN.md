@@ -1,6 +1,6 @@
 # Investigation & Optimization Plan: Slow "Generate PDF Now" Pre-Render Pipeline (Issue #204)
 
-**Status:** In Progress on branch `perf/issue-204-generate-pdf-pipeline` — Phase 0 Complete (Baseline Measured)  
+**Status:** In Progress on branch `perf/issue-204-generate-pdf-pipeline` — Phase 0 (`42fae547`) & Step 1.1 (`7f828bba`) Complete  
 **GitHub Issue:** [#204 — `perf(review-ui): investigate and optimize slow 'Generate PDF Now' pre-render pipeline`](https://github.com/amhbamhb/StampAlbumGen2/issues/204)  
 **Backlog ID:** `PERF-01` ([`DEFERRED_UX_AND_CLI_BACKLOG.md`](DEFERRED_UX_AND_CLI_BACKLOG.md))  
 **Scope:** End-to-end Review UI PDF generation (`POST /generate-pdf-now` in Compare view & `POST /api/generate-pdf-now` in Bootstrap view), album layout generation, SQLite loading, asset/placeholder/cover preparation, `.stampalbum` validation/conversion, and Native PDF image/text preparation.
@@ -312,8 +312,8 @@ After **every phase**:
 
 | Step / Item | Target Findings | Status | Commit | Notes |
 |---|---|---|---|---|
-| **Phase 0** — Timing Instrumentation & Baseline | Baseline + `placeholder_image.rs` `resolve_album_dir` fix | **DONE** | *(Phase 0 commit)* | Added per-stage `Instant` timing logs in `pdf_convert.rs`, `bootstrap.rs`, `page_gen/mod.rs`, `native_pdf/albumeasy/mod.rs`; created isolated benchmark suite `tests/perf_generate_pdf_baseline.rs`; fixed 3 hardcoded `Path::new("Albums")` bugs in `placeholder_image.rs`. |
-| **Step 1.1** — `clean_text()` Regex Caching | Finding #1 | Pending | — | Pre-compile 11 `Regex` patterns via `LazyLock` + empty/ASCII fast paths (`text_utils.rs`). |
+| **Phase 0** — Timing Instrumentation & Baseline | Baseline + `placeholder_image.rs` `resolve_album_dir` fix | **DONE** | `42fae547` | Added per-stage `Instant` timing logs in `pdf_convert.rs`, `bootstrap.rs`, `page_gen/mod.rs`, `native_pdf/albumeasy/mod.rs`; created isolated benchmark suite `tests/perf_generate_pdf_baseline.rs`; fixed 3 hardcoded `Path::new("Albums")` bugs in `placeholder_image.rs`. |
+| **Step 1.1** — `clean_text()` Regex Caching | Finding #1 | **DONE** | `7f828bba` | Replaced 11 uncached `Regex::new().unwrap()` compilations in `src/album_utils/text_utils.rs` with a single-pass O(n) zero-regex, unwrap-free scan + unit parity tests in `text_utils_tests.rs`. **`layout_emit` 81×–90× faster** with bit-for-bit identical `.stampalbum` fingerprints across all 3 benchmarks! |
 | **Step 1.2** — Eliminate per-stamp `config.toml` reloads | Finding #2 | Pending | — | Pass resolved `album_dir` into image-path resolution; drop duplicate parse in `load_config`. |
 | **Step 1.3** — Deduplicate & short-circuit `.stampalbum` validation | Finding #5 | Pending | — | Short-circuit `inspect_album_format_status` when no `.txt`; avoid 3–4× re-validation. |
 | **Step 1.4** — Remove dead Bootstrap `.tmpimg` decode loop | Finding #6 | Pending | — | Inspect & remove broken `normalize_album_images_for_pdf` call in `bootstrap.rs`. |
@@ -330,9 +330,12 @@ After **every phase**:
 
 | Step | Benchmark | Stamps / Pages | `options` | `db_fetch` | `layout_emit` | `finalize` | `native_pdf` | **Total `gen+render`** | Parity `fp` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| **Phase 0 (Baseline)** | **Synthetic-600** | 540 / 91p | 160 ms | 190 ms | **37,266 ms** | 3 ms | 101 ms | **37,572 ms** | `0x765ec56e46fc24b3` |
-| **Phase 0 (Baseline)** | **Real: Netherlands** | 408 / 71p | 153 ms | 180 ms | **18,614 ms** | 4 ms | 104 ms | **18,930 ms** *(22,401 ms w/o env override)* | `0xe023f4cd80bbadd9` |
-| **Phase 0 (Baseline)** | **Real: Switzerland** | 618 / 134p | 306 ms | 352 ms | **25,559 ms** | 5 ms | 1,361 ms | **27,292 ms** | `0xdaccacfbfb241403` |
+| **Phase 0 (Baseline)** `42fae547` | **Synthetic-600** | 540 / 91p | 160 ms | 190 ms | **37,266 ms** | 3 ms | 101 ms | **37,572 ms** | `0x765ec56e46fc24b3` |
+| **Phase 0 (Baseline)** `42fae547` | **Real: Netherlands** | 408 / 71p | 153 ms | 180 ms | **18,614 ms** | 4 ms | 104 ms | **18,930 ms** *(22,401 ms w/o env override)* | `0xe023f4cd80bbadd9` |
+| **Phase 0 (Baseline)** `42fae547` | **Real: Switzerland** | 618 / 134p | 306 ms | 352 ms | **25,559 ms** | 5 ms | 1,361 ms | **27,292 ms** | `0xdaccacfbfb241403` |
+| **Step 1.1** `7f828bba` | **Synthetic-600** | 540 / 91p | 171 ms | 190 ms | **412 ms** *(90.5× faster)* | 3 ms | 101 ms | **719 ms** *(52.3× faster)* | `0x765ec56e46fc24b3` (EXACT) |
+| **Step 1.1** `7f828bba` | **Real: Netherlands** | 408 / 71p | 227 ms | 171 ms | **207 ms** *(89.9× faster)* | 3 ms | 102 ms | **541 ms** *(35.0× faster)* | `0xe023f4cd80bbadd9` (EXACT) |
+| **Step 1.1** `7f828bba` | **Real: Switzerland** | 618 / 134p | 255 ms | 305 ms | **316 ms** *(80.9× faster)* | 5 ms | 1,348 ms | **1,986 ms** *(13.7× faster)* | `0xdaccacfbfb241403` (EXACT) |
 
 *Key Phase 0 observation:* Across all three albums, `layout_emit` accounts for **93.6%–99.2%** of total generation+render time (19×–369× slower than Native PDF rendering itself). Without `STAMP_ALBUMS_ROOT`, `Netherlands` + `Synthetic-600` also triggered **2,825 redundant `config.toml` disk reads/parses** (~3.5s extra on `Netherlands` alone).
 
