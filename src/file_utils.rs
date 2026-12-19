@@ -31,7 +31,7 @@ pub fn resolve_album_dir(album_name: &str) -> PathBuf {
     resolve_runtime_albums_root().join(album_name.replace(' ', "-"))
 }
 
-pub fn resolve_album_image_path(album_name: &str, image_path: &str) -> PathBuf {
+pub fn resolve_image_path_in_album_dir(album_dir: &Path, image_path: &str) -> PathBuf {
     let clean_image_path = image_path.strip_prefix("images/").unwrap_or(image_path);
     // Sanitize any path traversal segments (.. or absolute root prefixes)
     let sanitized_rel: PathBuf = Path::new(clean_image_path)
@@ -42,9 +42,11 @@ pub fn resolve_album_image_path(album_name: &str, image_path: &str) -> PathBuf {
         })
         .collect();
 
-    resolve_album_dir(album_name)
-        .join("images")
-        .join(sanitized_rel)
+    album_dir.join("images").join(sanitized_rel)
+}
+
+pub fn resolve_album_image_path(album_name: &str, image_path: &str) -> PathBuf {
+    resolve_image_path_in_album_dir(&resolve_album_dir(album_name), image_path)
 }
 
 /// Sets the database path from CLI arguments
@@ -162,3 +164,7 @@ pub fn get_image_path_or_placeholder(album_name: &str, image_path: &str) -> Stri
         "images/no_image_placeholder.png".to_string()
     }
 }
+
+#[cfg(test)]
+#[path = "file_utils_tests.rs"]
+mod tests;

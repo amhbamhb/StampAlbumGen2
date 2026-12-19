@@ -97,7 +97,7 @@ impl PageGenerationContext<'_> {
         for stamp in stamps_vec.iter() {
             let image_path = stamp.image_path.trim();
             let full_image_path =
-                crate::file_utils::resolve_album_image_path(self.album_name, image_path)
+                crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
                     .to_string_lossy()
                     .to_string();
             if let (Some(w_px), Some(h_px)) = (stamp.image_width_px, stamp.image_height_px) {
@@ -139,7 +139,7 @@ impl PageGenerationContext<'_> {
             } else {
                 let image_path = s.image_path.trim();
                 let full_image_path =
-                    crate::file_utils::resolve_album_image_path(self.album_name, image_path)
+                    crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
                         .to_string_lossy()
                         .to_string();
                 if let (Some(w_px), Some(h_px)) = (s.image_width_px, s.image_height_px) {
@@ -205,7 +205,7 @@ impl PageGenerationContext<'_> {
 
             let image_path = s.image_path.trim();
             let full_image_path =
-                crate::file_utils::resolve_album_image_path(self.album_name, image_path)
+                crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
                     .to_string_lossy()
                     .to_string();
             if s.image_width_px.is_none()

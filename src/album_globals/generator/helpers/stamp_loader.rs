@@ -298,16 +298,50 @@ pub fn fetch_and_filter_stamps(
     start_year: Option<i32>,
     end_year: Option<i32>,
 ) -> SqlResult<Vec<Stamp>> {
-    fetch_and_filter_stamps_impl(conn, series, start_year, end_year, false)
+    let default_catalog_code =
+        crate::config::load_effective_config("config.toml").effective_default_catalog_code();
+    fetch_and_filter_stamps_impl(
+        conn,
+        series,
+        start_year,
+        end_year,
+        false,
+        &default_catalog_code,
+    )
 }
 
-pub(crate) fn fetch_and_filter_stamps_for_selection(
+pub(crate) fn fetch_and_filter_stamps_with_catalog(
     conn: &Connection,
     series: &str,
     start_year: Option<i32>,
     end_year: Option<i32>,
+    default_catalog_code: &str,
 ) -> SqlResult<Vec<Stamp>> {
-    fetch_and_filter_stamps_impl(conn, series, start_year, end_year, true)
+    fetch_and_filter_stamps_impl(
+        conn,
+        series,
+        start_year,
+        end_year,
+        false,
+        default_catalog_code,
+    )
+}
+
+pub(crate) fn fetch_and_filter_stamps_for_selection_with_catalog(
+    conn: &Connection,
+    series: &str,
+    start_year: Option<i32>,
+    end_year: Option<i32>,
+    default_catalog_code: &str,
+) -> SqlResult<Vec<Stamp>> {
+    fetch_and_filter_stamps_impl(
+        conn,
+        series,
+        start_year,
+        end_year,
+        true,
+        default_catalog_code,
+    )
 }
 
 fn fetch_and_filter_stamps_impl(
@@ -316,6 +350,7 @@ fn fetch_and_filter_stamps_impl(
     start_year: Option<i32>,
     end_year: Option<i32>,
     strict_colnect: bool,
+    default_catalog_code: &str,
 ) -> SqlResult<Vec<Stamp>> {
     let has_colnect_table = if strict_colnect {
         conn.query_row(
@@ -326,8 +361,6 @@ fn fetch_and_filter_stamps_impl(
     } else {
         true
     };
-    let default_catalog_code =
-        crate::config::load_effective_config("config.toml").effective_default_catalog_code();
     // Fast path: when a single target year is requested, ask the DB helper
     // for that year directly to avoid loading full-series history.
     let mut stamps = if let (Some(sy), Some(ey)) = (start_year, end_year) {
@@ -385,7 +418,7 @@ fn fetch_and_filter_stamps_impl(
             conn,
             &stamp,
             stored_colnect.as_ref(),
-            &default_catalog_code,
+            default_catalog_code,
             has_colnect_table,
             strict_colnect,
         )?;

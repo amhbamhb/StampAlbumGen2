@@ -1,4 +1,4 @@
-use super::{Stamp, generator::helpers::fetch_and_filter_stamps_for_selection};
+use super::{Stamp, generator::helpers::fetch_and_filter_stamps_for_selection_with_catalog};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -64,9 +64,17 @@ fn load_stamps(
     start_year: Option<i32>,
     end_year: Option<i32>,
 ) -> rusqlite::Result<PreparedPdfStamps> {
+    let default_catalog_code =
+        crate::config::load_effective_config("config.toml").effective_default_catalog_code();
     let mut prepared = HashMap::new();
     for series in crate::db_utils::get_all_series(conn, None)? {
-        let stamps = fetch_and_filter_stamps_for_selection(conn, &series, start_year, end_year)?;
+        let stamps = fetch_and_filter_stamps_for_selection_with_catalog(
+            conn,
+            &series,
+            start_year,
+            end_year,
+            &default_catalog_code,
+        )?;
         prepared.insert(series, stamps);
     }
     Ok(prepared)

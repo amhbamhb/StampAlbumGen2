@@ -226,31 +226,9 @@ pub fn load_config(path: &str) -> Config {
                 eprintln!("Consider removing the duplicate entries to clean up your config file.");
             }
 
-            // First parse into a generic toml::Value to inspect raw mapping
-            if let Ok(_value) = toml::from_str::<toml::Value>(&content) {
-                // Successfully parsed into toml::Value; suppress noisy stdout debug prints
-                // and use the log crate for structured logging instead.
-                debug!("Successfully parsed as TOML");
-            } else {
-                // Provide user-friendly error message for TOML parsing failures
-                eprintln!(
-                    "ERROR: Config file '{}' contains invalid TOML syntax.",
-                    candidate.display()
-                );
-                eprintln!("Common issues:");
-                eprintln!("- Duplicate keys (same setting appears multiple times)");
-                eprintln!("- Invalid value format (e.g., missing quotes around strings)");
-                eprintln!("- Syntax errors (unmatched brackets, invalid characters)");
-                eprintln!("Please check the file and fix any syntax errors.");
-                eprintln!("File content preview (first 10 lines):");
-                for (i, line) in content.lines().enumerate().take(10) {
-                    eprintln!("  {}: {}", i + 1, line);
-                }
-                continue;
-            }
-
-            // Parse the content into a toml::Value so we can detect keys that
-            // may have been placed inside `[header_formatting]` by mistake.
+            // Parse the content once into a generic toml::Value so we can both
+            // report friendly TOML syntax errors and promote keys misplaced
+            // inside `[header_formatting]` to top-level before deserializing `Config`.
             match toml::from_str::<toml::Value>(&content) {
                 Ok(mut value) => {
                     debug!(

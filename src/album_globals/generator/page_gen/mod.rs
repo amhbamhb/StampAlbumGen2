@@ -76,6 +76,7 @@ impl TextBlockBuckets {
 pub(super) struct PageGenerationContext<'a> {
     pub(super) conn: &'a Connection,
     pub(super) album_name: &'a str,
+    pub(super) album_dir: PathBuf,
     pub(super) passed_start_year: Option<i32>,
     pub(super) config: Config,
     pub(super) cfg_defaults: Config,
@@ -619,9 +620,11 @@ where
     let series_order_slice = series_order.as_deref();
     let _series_list = get_all_series(conn, series_order_slice).expect("Failed to get series");
 
+    let default_catalog_code = config.effective_default_catalog_code();
     let mut ctx = PageGenerationContext {
         conn,
         album_name,
+        album_dir: album_dir.clone(),
         passed_start_year,
         config,
         cfg_defaults,
@@ -663,11 +666,12 @@ where
         let stamps_vec = if let Some(selected) = prepared.as_ref() {
             selected.get(series).cloned().unwrap_or_default()
         } else {
-            super::helpers::fetch_and_filter_stamps(
+            super::helpers::fetch_and_filter_stamps_with_catalog(
                 conn,
                 series,
                 passed_start_year,
                 passed_end_year,
+                &default_catalog_code,
             )
             .expect("Failed to get stamps")
         };

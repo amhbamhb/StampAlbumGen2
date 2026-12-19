@@ -39,12 +39,13 @@ pub fn estimate_and_ensure_placeholders(
     stamps: &mut [Stamp],
 ) -> Result<(), Box<dyn std::error::Error>> {
     // Compute series averages from available images
+    let album_dir = crate::file_utils::resolve_album_dir(opts.album_name);
     let mut series_widths_mm: Vec<f64> = Vec::new();
     let mut series_heights_mm: Vec<f64> = Vec::new();
     for stamp in stamps.iter() {
         let image_path = stamp.image_path.trim();
         let full_image_path =
-            crate::file_utils::resolve_album_image_path(opts.album_name, image_path)
+            crate::file_utils::resolve_image_path_in_album_dir(&album_dir, image_path)
                 .to_string_lossy()
                 .to_string();
         if let (Some(w_px), Some(h_px)) = (stamp.image_width_px, stamp.image_height_px) {
@@ -90,7 +91,7 @@ pub fn estimate_and_ensure_placeholders(
             // Fall back to existing logic for image-based or default dimensions
             let image_path = s.image_path.trim();
             let full_image_path =
-                crate::file_utils::resolve_album_image_path(opts.album_name, image_path)
+                crate::file_utils::resolve_image_path_in_album_dir(&album_dir, image_path)
                     .to_string_lossy()
                     .to_string();
             if let (Some(w_px), Some(h_px)) = (s.image_width_px, s.image_height_px) {

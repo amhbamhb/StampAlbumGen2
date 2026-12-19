@@ -371,7 +371,7 @@ impl PageGenerationContext<'_> {
         let (series_avg_w_mm, series_avg_h_mm) = series_avg;
         let image_path = stamp.image_path.trim();
         let full_image_path =
-            crate::file_utils::resolve_album_image_path(self.album_name, image_path)
+            crate::file_utils::resolve_image_path_in_album_dir(&self.album_dir, image_path)
                 .to_string_lossy()
                 .to_string();
 
