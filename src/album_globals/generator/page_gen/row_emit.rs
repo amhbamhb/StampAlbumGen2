@@ -530,7 +530,25 @@ impl PageGenerationContext<'_> {
             clean_text(series).replace('"', "'")
         );
 
-        if !image_path.is_empty() && Path::new(&full_image_path).exists() {
+        let is_stale_placeholder = if image_path.starts_with("images/no_image_") {
+            let year_str = stamp.attrs.get("year").map(String::as_str).unwrap_or("");
+            let year_clean = clean_text(year_str);
+            let prepass_catalog = stamp
+                .attrs
+                .get("scott_number")
+                .or_else(|| stamp.attrs.get("sg_number"))
+                .map(String::as_str)
+                .unwrap_or("");
+            let expected_from_sgnum =
+                crate::placeholder_image::placeholder_rel_path(&sgnum, &year_clean);
+            let expected_from_prepass =
+                crate::placeholder_image::placeholder_rel_path(prepass_catalog, year_str);
+            image_path != expected_from_sgnum && image_path != expected_from_prepass
+        } else {
+            false
+        };
+
+        if !image_path.is_empty() && !is_stale_placeholder && Path::new(&full_image_path).exists() {
             if self.is_us1847 {
                 self.emit_us1847_stamp(emit_width, emit_height, image_path, &sgnum, text);
             } else {

@@ -77,5 +77,49 @@ fn placeholder_reuses_matching_dimensions_unless_always_overwrite_or_size_change
             w2 > w && h2 > h,
             "expected resized placeholder dims > {w}x{h}, got {w2}x{h2}"
         );
+
+        // Punctuation-only catalog change ("100/a" -> "100-a") sanitizes to the same
+        // filename `no_image_100_a_1985.png` with the same dimensions, but MUST recreate
+        // the placeholder instead of reusing the stale label; repeating "100-a" reuses it.
+        let slash_opts = PlaceholderImageOptions {
+            catalog_number: "100/a",
+            ..opts
+        };
+        let slash_rel = ensure_placeholder_image_for_stamp_with_hint_opts(&slash_opts, false)
+            .expect("create slash placeholder");
+        let slash_path = dir.path().join("ReuseTest").join(&slash_rel);
+        let slash_bytes = std::fs::read(&slash_path).expect("read slash png");
+
+        let dash_opts = PlaceholderImageOptions {
+            catalog_number: "100-a",
+            ..opts
+        };
+        let dash_rel = ensure_placeholder_image_for_stamp_with_hint_opts(&dash_opts, false)
+            .expect("recreate for punctuation change");
+        assert_eq!(dash_rel, slash_rel);
+        let dash_bytes = std::fs::read(&slash_path).expect("read dash png");
+        assert_ne!(
+            dash_bytes, slash_bytes,
+            "punctuation-only catalog number change must regenerate placeholder PNG"
+        );
+
+        // Repeating the exact same "100-a" label and size must reuse without rewriting.
+        let mtime_before = std::fs::metadata(&slash_path)
+            .expect("meta")
+            .modified()
+            .expect("mtime");
+        ensure_placeholder_image_for_stamp_with_hint_opts(&dash_opts, false)
+            .expect("reuse exact dash label");
+        assert_eq!(
+            std::fs::read(&slash_path).expect("read reused dash png"),
+            dash_bytes
+        );
+        assert_eq!(
+            std::fs::metadata(&slash_path)
+                .expect("meta after")
+                .modified()
+                .expect("mtime after"),
+            mtime_before
+        );
     });
 }

@@ -630,6 +630,101 @@ pub struct PlaceholderImageOptions<'a> {
     pub mm_per_px_h: Option<f32>,
 }
 
+/// Canonical relative path for a per-stamp placeholder image inside an album directory.
+pub fn placeholder_rel_path(catalog_number: &str, year: &str) -> String {
+    let safe_catalog = catalog_number.replace(|c: char| !c.is_alphanumeric(), "_");
+    let safe_year = if year.is_empty() { "unknown" } else { year };
+    format!("images/no_image_{}_{}.png", safe_catalog, safe_year)
+}
+
+const PNG_LABEL_CHUNK_KEYWORD: &[u8] = b"StampAlbumGen2Label";
+
+fn png_crc32(chunk_type: &[u8; 4], data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in chunk_type.iter().chain(data.iter()) {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    !crc
+}
+
+/// Insert a valid PNG `tEXt` chunk right before the trailing `IEND` chunk so
+/// punctuation-sanitized placeholder filenames (e.g. `100/a` vs `100-a`) can
+/// verify exact label identity on reuse without changing filenames.
+fn embed_placeholder_label_chunk(path: &Path, label: &str) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 20 || &bytes[..8] != PNG_SIG {
+        return;
+    }
+    // Locate the final IEND chunk (typically the last 12 bytes).
+    let iend_pos = bytes.len() - 12;
+    if &bytes[iend_pos + 4..iend_pos + 8] != b"IEND" {
+        return;
+    }
+    let mut data = Vec::with_capacity(PNG_LABEL_CHUNK_KEYWORD.len() + 1 + label.len());
+    data.extend_from_slice(PNG_LABEL_CHUNK_KEYWORD);
+    data.push(0);
+    data.extend_from_slice(label.as_bytes());
+    let len = match u32::try_from(data.len()) {
+        Ok(n) => n,
+        Err(_) => return,
+    };
+    let crc = png_crc32(b"tEXt", &data);
+
+    let mut out = Vec::with_capacity(bytes.len() + 12 + data.len());
+    out.extend_from_slice(&bytes[..iend_pos]);
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(b"tEXt");
+    out.extend_from_slice(&data);
+    out.extend_from_slice(&crc.to_be_bytes());
+    out.extend_from_slice(&bytes[iend_pos..]);
+    let _ = std::fs::write(path, out);
+}
+
+/// Read the `StampAlbumGen2Label` PNG `tEXt` chunk if present.
+fn read_placeholder_label_chunk(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 20 || &bytes[..8] != PNG_SIG {
+        return None;
+    }
+    let mut pos = 8usize;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let chunk_type = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        let data_end = data_start.checked_add(len)?;
+        let next_pos = data_end.checked_add(4)?;
+        if next_pos > bytes.len() {
+            break;
+        }
+        if chunk_type == b"tEXt" {
+            let data = &bytes[data_start..data_end];
+            if let Some(rest) = data
+                .strip_prefix(PNG_LABEL_CHUNK_KEYWORD)
+                .and_then(|r| r.strip_prefix(&[0]))
+            {
+                return std::str::from_utf8(rest).ok().map(str::to_string);
+            }
+        }
+        if chunk_type == b"IEND" {
+            break;
+        }
+        pos = next_pos;
+    }
+    None
+}
+
 pub fn ensure_placeholder_image_for_stamp_with_hint(
     opts: &PlaceholderImageOptions,
 ) -> Result<String, Box<dyn std::error::Error>> {
@@ -652,11 +747,11 @@ pub fn ensure_placeholder_image_for_stamp_with_hint_opts(
     let mm_per_px_h = opts.mm_per_px_h;
     // Normalize album directory name to match other modules (use hyphens for spaces)
     let album_dir = crate::file_utils::resolve_album_dir(album_name);
-    // sanitize catalog_number for filename (replace slashes etc.)
-    let safe_catalog = catalog_number.replace(|c: char| !c.is_alphanumeric(), "_");
-    let safe_year = if year.is_empty() { "unknown" } else { year };
-    let filename = format!("no_image_{}_{}.png", safe_catalog, safe_year);
-    let placeholder_path = album_dir.join("images").join(&filename);
+    let rel_path = placeholder_rel_path(catalog_number, year);
+    let placeholder_path = album_dir.join(&rel_path);
+    let expected_label = format!("{}\t{}", catalog_number, year);
+    let filename_is_bijective = catalog_number.chars().all(|c| c.is_alphanumeric())
+        && year.chars().all(|c| c.is_alphanumeric());
 
     // Ensure parent dir exists even if file already exists (we may overwrite)
     if let Some(parent) = placeholder_path.parent() {
@@ -687,7 +782,18 @@ pub fn ensure_placeholder_image_for_stamp_with_hint_opts(
     if placeholder_path.exists() && !always_overwrite {
         if let Some((aw, ah)) = crate::image_utils::get_image_dimensions(&placeholder_path) {
             if aw == desired_px_w && ah == desired_px_h {
-                need_create = false;
+                let label_matches = filename_is_bijective
+                    || read_placeholder_label_chunk(&placeholder_path).as_deref()
+                        == Some(expected_label.as_str());
+                if label_matches {
+                    need_create = false;
+                } else {
+                    log::info!(
+                        "Placeholder {} label changed (expected {:?}); recreating",
+                        placeholder_path.display(),
+                        expected_label
+                    );
+                }
             } else {
                 log::info!(
                     "Placeholder {} exists with size {}x{} px but desired is {}x{} px; recreating",
@@ -775,6 +881,9 @@ pub fn ensure_placeholder_image_for_stamp_with_hint_opts(
         }
 
         img.save(&placeholder_path)?;
+        if !filename_is_bijective {
+            embed_placeholder_label_chunk(&placeholder_path, &expected_label);
+        }
         // Verify saved header dimensions (fast header-only read instead of full PNG decode).
         match crate::image_utils::get_image_dimensions(&placeholder_path) {
             Some((sw, sh)) => {
@@ -829,7 +938,7 @@ pub fn ensure_placeholder_image_for_stamp_with_hint_opts(
     }
 
     // Return relative path from album dir
-    Ok(format!("images/{}", filename))
+    Ok(rel_path)
 }
 
 /// Generates the default placeholder image if it doesn't exist
