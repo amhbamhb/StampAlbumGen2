@@ -79,3 +79,41 @@ fn excessive_inset_returns_none_without_inverting_polygon() {
             .is_none()
     );
 }
+
+#[test]
+fn replace_exterior_matte_replaces_black_diamond_corners_without_affecting_interior() {
+    // 40x40 image with black exterior matte corners and a white-bordered red diamond in the center.
+    let mut img = image::RgbaImage::from_pixel(40, 40, image::Rgba([0, 0, 0, 255]));
+    for y in 0..40i32 {
+        for x in 0..40i32 {
+            let manhattan = (x - 20).abs() + (y - 20).abs();
+            if manhattan <= 12 {
+                // Dark ink dot in center must NOT be replaced because it is enclosed!
+                let px = if manhattan <= 2 {
+                    image::Rgba([5, 5, 5, 255])
+                } else {
+                    image::Rgba([200, 40, 40, 255])
+                };
+                img.put_pixel(x as u32, y as u32, px);
+            } else if manhattan <= 16 {
+                // White perforated stamp edge.
+                img.put_pixel(x as u32, y as u32, image::Rgba([250, 250, 250, 255]));
+            }
+        }
+    }
+
+    let linen = [250, 240, 230];
+    let out = super::super::stamp_image::replace_exterior_matte_with_fill(
+        image::DynamicImage::ImageRgba8(img),
+        linen,
+    )
+    .to_rgba8();
+
+    // All 4 exterior corners must now be linen.
+    for (cx, cy) in [(0, 0), (39, 0), (0, 39), (39, 39)] {
+        assert_eq!(out.get_pixel(cx, cy).0, [250, 240, 230, 255]);
+    }
+    // Enclosed dark ink at center (20, 20) and red artwork (20, 14) must be untouched!
+    assert_eq!(out.get_pixel(20, 20).0, [5, 5, 5, 255]);
+    assert_eq!(out.get_pixel(20, 14).0, [200, 40, 40, 255]);
+}

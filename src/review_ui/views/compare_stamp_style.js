@@ -908,9 +908,14 @@ function updateStampStylePreview() {
     const showImage = !s.hide_image && b(stampStyleCurrentImageSrc);
     if (img && noImg) {
         if (showImage) {
-            if (img.getAttribute('data-src') !== stampStyleCurrentImageSrc) {
-                img.setAttribute('data-src', stampStyleCurrentImageSrc);
-                img.src = stampStyleCurrentImageSrc;
+            let previewImgSrc = stampStyleCurrentImageSrc;
+            if (shapeGeom && previewImgSrc.startsWith('/image?')) {
+                const sep = previewImgSrc.includes('?') ? '&' : '?';
+                previewImgSrc = `${previewImgSrc}${sep}matte_bg=${encodeURIComponent(bgCol)}`;
+            }
+            if (img.getAttribute('data-src') !== previewImgSrc) {
+                img.setAttribute('data-src', previewImgSrc);
+                img.src = previewImgSrc;
             }
             if (imgWrap) imgWrap.style.display = 'flex';
             img.style.display = 'block';

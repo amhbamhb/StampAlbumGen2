@@ -292,6 +292,7 @@ impl NativeAlbumBuilder<'_> {
             visible,
             rotation_deg: self.image_options.rotation_deg,
             rotation_fill_rgb: self.image_options.rotation_fill_rgb,
+            shaped_matte_fill_rgb: self.image_options.shaped_matte_fill_rgb,
         };
         Ok(())
     }

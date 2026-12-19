@@ -803,6 +803,7 @@ impl InterpreterState<'_> {
             visible,
             rotation_deg: self.options.rotation_deg,
             rotation_fill_rgb: self.options.rotation_fill_rgb,
+            shaped_matte_fill_rgb: self.options.shaped_matte_fill_rgb,
         };
         Ok(())
     }

@@ -176,6 +176,7 @@ impl<'a> InterpreterState<'a> {
                 visible: true,
                 rotation_deg: 0.0,
                 rotation_fill_rgb: None,
+                shaped_matte_fill_rgb: None,
             },
             frame: true,
             background: None,

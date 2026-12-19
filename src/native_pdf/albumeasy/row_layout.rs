@@ -1180,7 +1180,11 @@ fn flush_with_gap(
             } else {
                 (0.0, 0.0)
             };
-            let img_options = item.options.with_default_rotation_fill(item.background);
+            let mut img_options = item.options.with_default_rotation_fill(item.background);
+            if !item.shape.is_rectangle() {
+                img_options = img_options
+                    .with_shaped_matte_fill(Some(item.background.unwrap_or(NamedColour::WHITE)));
+            }
             page.images.push(StampImageSettings {
                 image_path,
                 box_bounds: image_bounds,

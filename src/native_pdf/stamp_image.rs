@@ -56,6 +56,7 @@ pub struct StampImageOptions {
     pub visible: bool,
     pub rotation_deg: f64,
     pub rotation_fill_rgb: Option<[u8; 3]>,
+    pub shaped_matte_fill_rgb: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -89,6 +90,7 @@ impl Default for StampImageOptions {
             visible: true,
             rotation_deg: 0.0,
             rotation_fill_rgb: None,
+            shaped_matte_fill_rgb: None,
         }
     }
 }
@@ -98,17 +100,27 @@ impl StampImageOptions {
     /// explicitly set so arbitrary-angle rotated corners match the stamp mount.
     pub fn with_default_rotation_fill(mut self, background: Option<NamedColour>) -> Self {
         if self.rotation_fill_rgb.is_none() {
-            self.rotation_fill_rgb = background.map(|colour| {
-                let [r, g, b] = colour.rgb();
-                [
-                    (r * 255.0).round().clamp(0.0, 255.0) as u8,
-                    (g * 255.0).round().clamp(0.0, 255.0) as u8,
-                    (b * 255.0).round().clamp(0.0, 255.0) as u8,
-                ]
-            });
+            self.rotation_fill_rgb = background.map(named_colour_to_rgb_u8);
         }
         self
     }
+
+    /// Populate `shaped_matte_fill_rgb` for non-rectangular stamp mounts so solid
+    /// black/white scan corners baked into catalog JPEGs blend seamlessly into the
+    /// active stamp mount background colour.
+    pub fn with_shaped_matte_fill(mut self, background: Option<NamedColour>) -> Self {
+        self.shaped_matte_fill_rgb = background.map(named_colour_to_rgb_u8);
+        self
+    }
+}
+
+fn named_colour_to_rgb_u8(colour: NamedColour) -> [u8; 3] {
+    let [r, g, b] = colour.rgb();
+    [
+        (r * 255.0).round().clamp(0.0, 255.0) as u8,
+        (g * 255.0).round().clamp(0.0, 255.0) as u8,
+        (b * 255.0).round().clamp(0.0, 255.0) as u8,
+    ]
 }
 
 #[derive(Clone, Debug)]
@@ -298,49 +310,56 @@ impl StampImageSettings {
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
-        let image = if self.options.grayscale || rotation_deg.is_some() || is_png {
-            let decoded = image::open(&self.image_path).map_err(|error| {
-                format!(
-                    "Cannot load native stamp image {}: {error}",
-                    self.image_path.display()
-                )
-            })?;
-            let decoded = apply_grayscale_and_rotation(
-                decoded,
-                self.options.grayscale,
-                rotation_deg,
-                self.options.rotation_fill_rgb,
-            );
-            if self.options.grayscale && rotation_deg.is_none() {
-                let grayscale = decoded.to_luma8();
-                Image::from_gray_data(grayscale.into_raw(), decoded.width(), decoded.height())
-                    .map_err(|error| {
+        let needs_matte_fill = self.options.shaped_matte_fill_rgb.is_some();
+        let image =
+            if self.options.grayscale || rotation_deg.is_some() || is_png || needs_matte_fill {
+                let decoded = image::open(&self.image_path).map_err(|error| {
+                    format!(
+                        "Cannot load native stamp image {}: {error}",
+                        self.image_path.display()
+                    )
+                })?;
+                let decoded = if let Some(matte_rgb) = self.options.shaped_matte_fill_rgb {
+                    replace_exterior_matte_with_fill(decoded, matte_rgb)
+                } else {
+                    decoded
+                };
+                let decoded = apply_grayscale_and_rotation(
+                    decoded,
+                    self.options.grayscale,
+                    rotation_deg,
+                    self.options.rotation_fill_rgb,
+                );
+                if self.options.grayscale && rotation_deg.is_none() {
+                    let grayscale = decoded.to_luma8();
+                    Image::from_gray_data(grayscale.into_raw(), decoded.width(), decoded.height())
+                        .map_err(|error| {
                         format!(
                             "Cannot prepare grayscale native stamp image {}: {error}",
                             self.image_path.display()
                         )
                     })?
+                } else {
+                    Image::from_rgba_data(
+                        decoded.to_rgba8().into_raw(),
+                        decoded.width(),
+                        decoded.height(),
+                    )
+                    .map_err(|error| {
+                        format!(
+                            "Cannot prepare native stamp image {}: {error}",
+                            self.image_path.display()
+                        )
+                    })?
+                }
             } else {
-                Image::from_rgba_data(
-                    decoded.to_rgba8().into_raw(),
-                    decoded.width(),
-                    decoded.height(),
-                )
-                .map_err(|error| {
+                Image::from_file(&self.image_path).map_err(|error| {
                     format!(
-                        "Cannot prepare native stamp image {}: {error}",
+                        "Cannot load native stamp image {}: {error}",
                         self.image_path.display()
                     )
                 })?
-            }
-        } else {
-            Image::from_file(&self.image_path).map_err(|error| {
-                format!(
-                    "Cannot load native stamp image {}: {error}",
-                    self.image_path.display()
-                )
-            })?
-        };
+            };
 
         let box_width = self.box_bounds.right - self.box_bounds.left;
         let box_height = self.box_bounds.top - self.box_bounds.bottom;
@@ -1000,6 +1019,248 @@ pub(crate) fn prepare_box_labels(
         )?);
     }
     Ok(out)
+}
+
+/// Replaces uniform dark (black) or light (white) exterior scan matte corners —
+/// as well as semi-transparent PNG edges — with `target_rgb` using a corner-seeded
+/// flood fill. Used on non-rectangular stamp mounts (diamond, hexagon, triangle,
+/// oval, etc.) so solid black/white scan corners baked into catalog JPEGs blend
+/// seamlessly into the collector's chosen stamp box background colour.
+pub fn replace_exterior_matte_with_fill(
+    decoded: image::DynamicImage,
+    target_rgb: [u8; 3],
+) -> image::DynamicImage {
+    let mut rgba = decoded.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 4 || h < 4 {
+        return image::DynamicImage::ImageRgba8(rgba);
+    }
+
+    // 1. Composite any transparent/semi-transparent pixels over target_rgb first.
+    let mut has_transparency = false;
+    for px in rgba.pixels_mut() {
+        let a = px[3];
+        if a < 255 {
+            has_transparency = true;
+            let af = f32::from(a) / 255.0;
+            let inv = 1.0 - af;
+            px[0] = (f32::from(px[0]) * af + f32::from(target_rgb[0]) * inv)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            px[1] = (f32::from(px[1]) * af + f32::from(target_rgb[1]) * inv)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            px[2] = (f32::from(px[2]) * af + f32::from(target_rgb[2]) * inv)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            px[3] = 255;
+        }
+    }
+    if has_transparency {
+        return image::DynamicImage::ImageRgba8(rgba);
+    }
+
+    // 2. Detect uniform neutral dark (black) or light (white) scan matte from image corners.
+    let corner_coords = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)];
+    let is_neutral_dark = |p: [u8; 3]| -> bool {
+        let max_c = p[0].max(p[1]).max(p[2]);
+        let min_c = p[0].min(p[1]).min(p[2]);
+        max_c <= 48 && (max_c - min_c) <= 22
+    };
+    let is_neutral_light = |p: [u8; 3]| -> bool {
+        let max_c = p[0].max(p[1]).max(p[2]);
+        let min_c = p[0].min(p[1]).min(p[2]);
+        min_c >= 212 && (max_c - min_c) <= 22
+    };
+
+    let mut dark_corners: Vec<((u32, u32), [u8; 3])> = Vec::new();
+    let mut light_corners: Vec<((u32, u32), [u8; 3])> = Vec::new();
+    for &(cx, cy) in &corner_coords {
+        let p = rgba.get_pixel(cx, cy).0;
+        let rgb = [p[0], p[1], p[2]];
+        if is_neutral_dark(rgb) {
+            dark_corners.push(((cx, cy), rgb));
+        } else if is_neutral_light(rgb) {
+            light_corners.push(((cx, cy), rgb));
+        }
+    }
+
+    // Require at least 2 matching matte corners (handles 4-corner diamonds/hexagons/ovals
+    // as well as 2-corner upright/inverted triangles).
+    let (seed_corners, is_dark_matte) =
+        if dark_corners.len() >= 2 && dark_corners.len() >= light_corners.len() {
+            (dark_corners, true)
+        } else if light_corners.len() >= 2 {
+            (light_corners, false)
+        } else {
+            return image::DynamicImage::ImageRgba8(rgba);
+        };
+
+    let count = seed_corners.len() as u32;
+    let matte_rgb = [
+        (seed_corners
+            .iter()
+            .map(|(_, c)| u32::from(c[0]))
+            .sum::<u32>()
+            / count) as u8,
+        (seed_corners
+            .iter()
+            .map(|(_, c)| u32::from(c[1]))
+            .sum::<u32>()
+            / count) as u8,
+        (seed_corners
+            .iter()
+            .map(|(_, c)| u32::from(c[2]))
+            .sum::<u32>()
+            / count) as u8,
+    ];
+
+    let max_diff = |a: [u8; 3], b: [u8; 3]| -> u8 {
+        a[0].abs_diff(b[0])
+            .max(a[1].abs_diff(b[1]))
+            .max(a[2].abs_diff(b[2]))
+    };
+
+    // Already matches target background colour closely.
+    if max_diff(matte_rgb, target_rgb) <= 6 {
+        return image::DynamicImage::ImageRgba8(rgba);
+    }
+
+    let matches_matte = |rgb: [u8; 3]| -> bool {
+        let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
+        let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
+        if (max_c - min_c) > 28 {
+            return false;
+        }
+        if is_dark_matte {
+            max_diff(rgb, matte_rgb) <= 38 && max_c <= 56
+        } else {
+            max_diff(rgb, matte_rgb) <= 34 && min_c >= 205
+        }
+    };
+
+    let total = (w as usize).saturating_mul(h as usize);
+    let mut visited = vec![0u8; total];
+    let mut queue = std::collections::VecDeque::new();
+    let idx_of = |x: u32, y: u32| -> usize { (y as usize) * (w as usize) + (x as usize) };
+
+    // Seed from matching corners and any border pixels matching matte_rgb.
+    for &((cx, cy), _) in &seed_corners {
+        let idx = idx_of(cx, cy);
+        if visited[idx] == 0 {
+            visited[idx] = 1;
+            queue.push_back((cx, cy));
+        }
+    }
+    for x in 0..w {
+        for y in [0, h - 1] {
+            let p = rgba.get_pixel(x, y).0;
+            if matches_matte([p[0], p[1], p[2]]) {
+                let idx = idx_of(x, y);
+                if visited[idx] == 0 {
+                    visited[idx] = 1;
+                    queue.push_back((x, y));
+                }
+            }
+        }
+    }
+    for y in 0..h {
+        for x in [0, w - 1] {
+            let p = rgba.get_pixel(x, y).0;
+            if matches_matte([p[0], p[1], p[2]]) {
+                let idx = idx_of(x, y);
+                if visited[idx] == 0 {
+                    visited[idx] = 1;
+                    queue.push_back((x, y));
+                }
+            }
+        }
+    }
+
+    while let Some((x, y)) = queue.pop_front() {
+        let neighbors = [
+            x.checked_sub(1).map(|nx| (nx, y)),
+            (x + 1 < w).then_some((x + 1, y)),
+            y.checked_sub(1).map(|ny| (x, ny)),
+            (y + 1 < h).then_some((x, y + 1)),
+        ];
+        for (nx, ny) in neighbors.into_iter().flatten() {
+            let nidx = idx_of(nx, ny);
+            if visited[nidx] != 0 {
+                continue;
+            }
+            let p = rgba.get_pixel(nx, ny).0;
+            if matches_matte([p[0], p[1], p[2]]) {
+                visited[nidx] = 1;
+                queue.push_back((nx, ny));
+            }
+        }
+    }
+
+    // Replace flooded exterior matte pixels with target_rgb.
+    for y in 0..h {
+        for x in 0..w {
+            if visited[idx_of(x, y)] == 1 {
+                rgba.put_pixel(
+                    x,
+                    y,
+                    image::Rgba([target_rgb[0], target_rgb[1], target_rgb[2], 255]),
+                );
+            }
+        }
+    }
+
+    // Soft 1-pixel anti-aliasing fringe pass on immediate neighbors of flooded pixels
+    // so dark/light JPEG ringing around stamp perforations blends cleanly into target_rgb.
+    let mut fringe_updates: Vec<(u32, u32, [u8; 3])> = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            if visited[idx_of(x, y)] != 0 {
+                continue;
+            }
+            let touches_flood = [
+                x.checked_sub(1).map(|nx| (nx, y)),
+                (x + 1 < w).then_some((x + 1, y)),
+                y.checked_sub(1).map(|ny| (x, ny)),
+                (y + 1 < h).then_some((x, y + 1)),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|(nx, ny)| visited[idx_of(nx, ny)] == 1);
+            if !touches_flood {
+                continue;
+            }
+            let p = rgba.get_pixel(x, y).0;
+            let rgb = [p[0], p[1], p[2]];
+            let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
+            let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
+            if (max_c - min_c) > 30 {
+                continue;
+            }
+            let dist = max_diff(rgb, matte_rgb);
+            if dist <= 120 {
+                // Linear blend: closer to matte_rgb => stronger replacement toward target_rgb.
+                let t = (1.0 - (f32::from(dist) / 120.0)).clamp(0.0, 1.0);
+                let blended = [
+                    (f32::from(rgb[0]) * (1.0 - t) + f32::from(target_rgb[0]) * t)
+                        .round()
+                        .clamp(0.0, 255.0) as u8,
+                    (f32::from(rgb[1]) * (1.0 - t) + f32::from(target_rgb[1]) * t)
+                        .round()
+                        .clamp(0.0, 255.0) as u8,
+                    (f32::from(rgb[2]) * (1.0 - t) + f32::from(target_rgb[2]) * t)
+                        .round()
+                        .clamp(0.0, 255.0) as u8,
+                ];
+                fringe_updates.push((x, y, blended));
+            }
+        }
+    }
+    for (x, y, rgb) in fringe_updates {
+        rgba.put_pixel(x, y, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+    }
+
+    image::DynamicImage::ImageRgba8(rgba)
 }
 
 pub(crate) fn apply_grayscale_and_rotation(
