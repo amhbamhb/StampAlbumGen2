@@ -227,22 +227,10 @@ impl StampShapeSpec {
         match self.shape {
             StampShape::Rectangle => vec![(l, b), (r, b), (r, t), (l, t)],
             StampShape::RoundedRect => {
-                let rad = (w.min(h) * 0.14).clamp(0.5, w.min(h) * 0.45);
-                const ARC_STEPS: usize = 8;
-                let mut pts = Vec::with_capacity((ARC_STEPS + 1) * 4);
-                let corners = [
-                    (r - rad, b + rad, -PI / 2.0, 0.0),
-                    (r - rad, t - rad, 0.0, PI / 2.0),
-                    (l + rad, t - rad, PI / 2.0, PI),
-                    (l + rad, b + rad, PI, 1.5 * PI),
-                ];
-                for (ccx, ccy, a0, a1) in corners {
-                    for step in 0..=ARC_STEPS {
-                        let a = a0 + (a1 - a0) * (step as f64 / ARC_STEPS as f64);
-                        pts.push((ccx + rad * a.cos(), ccy + rad * a.sin()));
-                    }
-                }
-                pts
+                let min_dim = w.min(h);
+                let max_rad = (min_dim * 0.45).max(0.0);
+                let rad = (min_dim * 0.14).clamp(0.5_f64.min(max_rad), max_rad);
+                rounded_rect_points(bounds, rad)
             }
             StampShape::HexagonFlat => {
                 // Flat top & bottom edges (quarter-width chamfer on left/right).
@@ -403,21 +391,151 @@ impl StampShapeSpec {
         if inset_mm == 0.0 {
             return Some(self.outline_points(bounds));
         }
-        if matches!(
-            self.shape,
-            StampShape::Oval
-                | StampShape::Rectangle
-                | StampShape::RoundedRect
-                | StampShape::Arch
-                | StampShape::Shield
-                | StampShape::Heart
-        ) {
-            let inner = bounds.inset(inset_mm, inset_mm).ok()?;
-            return Some(self.outline_points(inner));
+        match self.shape {
+            StampShape::Rectangle | StampShape::Oval => {
+                let inner = bounds.inset(inset_mm, inset_mm).ok()?;
+                Some(self.outline_points(inner))
+            }
+            StampShape::RoundedRect => {
+                let outer_w = (bounds.right - bounds.left).max(0.0);
+                let outer_h = (bounds.top - bounds.bottom).max(0.0);
+                let min_dim = outer_w.min(outer_h);
+                let max_rad = (min_dim * 0.45).max(0.0);
+                let outer_rad = (min_dim * 0.14).clamp(0.5_f64.min(max_rad), max_rad);
+                let inner = bounds.inset(inset_mm, inset_mm).ok()?;
+                let inner_max_rad =
+                    ((inner.right - inner.left).min(inner.top - inner.bottom) * 0.5).max(0.0);
+                let inner_rad = (outer_rad - inset_mm).clamp(0.0, inner_max_rad);
+                Some(rounded_rect_points(inner, inner_rad))
+            }
+            StampShape::Arch => {
+                let outer_w = (bounds.right - bounds.left).max(0.0);
+                let outer_h = (bounds.top - bounds.bottom).max(0.0);
+                let outer_rx = outer_w / 2.0;
+                let outer_ry = (outer_h * 0.42).min(outer_rx);
+                let inner = bounds.inset(inset_mm, inset_mm).ok()?;
+                let inner_rx = (outer_rx - inset_mm).max(0.0);
+                let inner_ry = (outer_ry - inset_mm).max(0.0);
+                if inner_rx <= 1e-4 {
+                    return None;
+                }
+                let cx = (inner.left + inner.right) / 2.0;
+                let spring_y = (bounds.top - outer_ry).max(inner.bottom);
+                const ARC_STEPS: usize = 32;
+                let mut pts = Vec::with_capacity(ARC_STEPS + 3);
+                pts.push((inner.left, inner.bottom));
+                pts.push((inner.right, inner.bottom));
+                for step in 0..=ARC_STEPS {
+                    let theta = PI * (step as f64 / ARC_STEPS as f64);
+                    pts.push((
+                        cx + inner_rx * theta.cos(),
+                        spring_y + inner_ry * theta.sin(),
+                    ));
+                }
+                Some(pts)
+            }
+            StampShape::Shield | StampShape::Heart => {
+                let outer = self.outline_points(bounds);
+                inset_smooth_closed_polygon(&outer, inset_mm).or_else(|| {
+                    let inner = bounds.inset(inset_mm, inset_mm).ok()?;
+                    Some(self.outline_points(inner))
+                })
+            }
+            _ => {
+                let outer = self.outline_points(bounds);
+                inset_convex_ccw_polygon(&outer, inset_mm)
+            }
         }
-        let outer = self.outline_points(bounds);
-        inset_convex_ccw_polygon(&outer, inset_mm)
     }
+}
+
+fn rounded_rect_points(bounds: Bounds, rad: f64) -> Vec<(f64, f64)> {
+    let l = bounds.left;
+    let r = bounds.right;
+    let b = bounds.bottom;
+    let t = bounds.top;
+    if rad <= 1e-4 {
+        return vec![(l, b), (r, b), (r, t), (l, t)];
+    }
+    const ARC_STEPS: usize = 8;
+    let mut pts = Vec::with_capacity((ARC_STEPS + 1) * 4);
+    let corners = [
+        (r - rad, b + rad, -PI / 2.0, 0.0),
+        (r - rad, t - rad, 0.0, PI / 2.0),
+        (l + rad, t - rad, PI / 2.0, PI),
+        (l + rad, b + rad, PI, 1.5 * PI),
+    ];
+    for (ccx, ccy, a0, a1) in corners {
+        for step in 0..=ARC_STEPS {
+            let a = a0 + (a1 - a0) * (step as f64 / ARC_STEPS as f64);
+            pts.push((ccx + rad * a.cos(), ccy + rad * a.sin()));
+        }
+    }
+    pts
+}
+
+/// Offsets a smooth closed (possibly concave) polygon inward along miter-clamped
+/// vertex bisectors so curved and pointed novelty shapes (Shield, Heart) keep a
+/// consistent perpendicular border gap.
+fn inset_smooth_closed_polygon(pts: &[(f64, f64)], inset_mm: f64) -> Option<Vec<(f64, f64)>> {
+    let n = pts.len();
+    if n < 3 || !inset_mm.is_finite() || inset_mm <= 0.0 {
+        return None;
+    }
+    let mut area2 = 0.0;
+    for i in 0..n {
+        let (x1, y1) = pts[i];
+        let (x2, y2) = pts[(i + 1) % n];
+        area2 += x1 * y2 - x2 * y1;
+    }
+    if area2.abs() < 1e-6 {
+        return None;
+    }
+    let sign = if area2 >= 0.0 { 1.0 } else { -1.0 };
+
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let prev = pts[(i + n - 1) % n];
+        let curr = pts[i];
+        let next = pts[(i + 1) % n];
+        let d1x = curr.0 - prev.0;
+        let d1y = curr.1 - prev.1;
+        let d2x = next.0 - curr.0;
+        let d2y = next.1 - curr.1;
+        let l1 = (d1x * d1x + d1y * d1y).sqrt();
+        let l2 = (d2x * d2x + d2y * d2y).sqrt();
+        if l1 < 1e-9 || l2 < 1e-9 {
+            out.push(curr);
+            continue;
+        }
+        let n1x = sign * (-d1y / l1);
+        let n1y = sign * (d1x / l1);
+        let n2x = sign * (-d2y / l2);
+        let n2y = sign * (d2x / l2);
+        let bx = n1x + n2x;
+        let by = n1y + n2y;
+        let blen = (bx * bx + by * by).sqrt();
+        if blen < 1e-6 {
+            out.push((curr.0 + n1x * inset_mm, curr.1 + n1y * inset_mm));
+            continue;
+        }
+        let ux = bx / blen;
+        let uy = by / blen;
+        let cos_half = (ux * n1x + uy * n1y).abs().max(0.35);
+        let miter = (inset_mm / cos_half).min(inset_mm * 2.5);
+        out.push((curr.0 + ux * miter, curr.1 + uy * miter));
+    }
+
+    let mut new_area2 = 0.0;
+    for i in 0..n {
+        let (x1, y1) = out[i];
+        let (x2, y2) = out[(i + 1) % n];
+        new_area2 += x1 * y2 - x2 * y1;
+    }
+    if new_area2 * area2 <= 0.0 || new_area2.abs() < 1e-4 {
+        return None;
+    }
+    Some(out)
 }
 
 fn normalize_points_to_bounds(raw: Vec<(f64, f64)>, bounds: Bounds) -> Vec<(f64, f64)> {

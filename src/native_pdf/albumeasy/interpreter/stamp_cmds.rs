@@ -530,13 +530,21 @@ impl InterpreterState<'_> {
                 (w, h, StampShapeSpec::new(shape), 2usize, 3usize)
             }
             "STAMP_ADD_TRIANGLE" | "STAMP_ADD_TRIANGLE_INV" => {
-                count(c, 6, 7)?;
+                count(c, 6, 8)?;
                 let shape = if upper == "STAMP_ADD_TRIANGLE_INV" {
                     StampShape::TriangleDown
                 } else {
                     StampShape::TriangleUp
                 };
-                let apex_mm = if c.args.len() == 7 { n(c, 6)? } else { 0.0 };
+                let apex_mm = if c.args.len() >= 7
+                    && !(c.args.len() == 7
+                        && !c.args[6].quoted
+                        && c.args[6].value.eq_ignore_ascii_case("NO_FRAME"))
+                {
+                    n(c, 6)?
+                } else {
+                    0.0
+                };
                 (
                     n(c, 0)? + self.adjust,
                     n(c, 1)? + self.adjust,
@@ -590,6 +598,12 @@ impl InterpreterState<'_> {
             Some(m.wrapped_to_width(wrap_w).unwrap_or(m))
         };
         let built = self.build_stamp_captions_from(c, caption_start, width, &row_font, row_size)?;
+        let trailing_no_frame = c.args.get(caption_start + 3..).is_some_and(|extra| {
+            extra
+                .iter()
+                .any(|arg| !arg.quoted && arg.value.eq_ignore_ascii_case("NO_FRAME"))
+        });
+        let frame = self.frame && !trailing_no_frame;
         let inner_border = self.build_inner_border(false)?;
         let item = Item {
             width,
@@ -603,7 +617,7 @@ impl InterpreterState<'_> {
             footer_padding_mm: self.footer_padding_mm,
             heading: None,
             raw_heading: None,
-            frame: self.frame,
+            frame,
             outer_style: self.outer_style,
             background: self.background,
             border_colour: self.stamp_colour,

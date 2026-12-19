@@ -18,6 +18,11 @@ pub use export_txt::{
     EXPORTED_TXT_MARKER, TxtExportReport, export_stampalbum_to_txt, is_exported_legacy_txt_file,
 };
 
+/// Returns `true` when `cmd_name` is supported by the Native PDF AlbumEasy/StampAlbum parser.
+pub fn is_supported_command(cmd_name: &str) -> bool {
+    parser::supported(&cmd_name.trim().to_ascii_uppercase())
+}
+
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::{

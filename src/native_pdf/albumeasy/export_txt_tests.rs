@@ -232,14 +232,15 @@ STAMP_ADD (25.0 30.0 \"1\" \"\" \"Blue\" \"\")
         "quoted hex color must be omitted:\n{exported}"
     );
 
-    // 3. Page border with hex color must be omitted, while named color maps to ALBUM_PAGES_BORDER!
+    // 3. Page border with hex color must be omitted, while named 5th color splits into
+    //    COLOR_ALBUM_BORDER (<color>) + valid 4-arg ALBUM_PAGES_BORDER!
     assert!(
         exported.contains("# [OMITTED-NATIVE] NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0 #1E4A7A)"),
         "page border with hex color must be omitted:\n{exported}"
     );
     assert!(
-        exported.contains("\nALBUM_PAGES_BORDER (0.1 0.5 0.1 1.0 black)\n"),
-        "page border with named color must map to ALBUM_PAGES_BORDER:\n{exported}"
+        exported.contains("\nCOLOR_ALBUM_BORDER (black)\nALBUM_PAGES_BORDER (0.1 0.5 0.1 1.0)\n"),
+        "5-arg NATIVE_PAGE_BORDER with named color must translate to COLOR_ALBUM_BORDER + 4-arg ALBUM_PAGES_BORDER:\n{exported}"
     );
 
     // 4. All physical lines of a backslash-continued omitted native command must be commented!
@@ -328,4 +329,47 @@ STAMP_ADD (25.0 30.0 \"2\" \"\" \"Second\" \"\")
     // and the SECOND duplicate to source line 8 (even with prepended metadata header lines!).
     assert_eq!(report.source_line_for_converted_line(row_lines[0]), Some(5));
     assert_eq!(report.source_line_for_converted_line(row_lines[1]), Some(8));
+}
+
+#[test]
+fn export_stampalbum_to_txt_omits_bare_hex_and_rgb_colors_without_misclassifying_numeric_borders() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("ColorEdge.stampalbum");
+    let dst = dir.path().join("ColorEdge.txt");
+
+    let script = "\
+STAMPALBUM 1
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (5.0 5.0)
+NATIVE_PAGE_BORDER (0.1 0.5 0.1 1.0)
+NATIVE_BORDER_COLOR (FF0000)
+COLOR_ALBUM_BORDER (\"rgb(255, 0, 0)\")
+NATIVE_STAMP_BACKGROUND (\"rgba(250, 240, 230, 0.9)\")
+NATIVE_PAGE_START
+";
+    fs::write(&src, script).expect("write src");
+
+    export_stampalbum_to_txt(&src, &dst).expect("export");
+    let exported = fs::read_to_string(&dst).expect("read exported");
+
+    // 4-arg numeric border must stay active!
+    assert!(
+        exported.contains("\nALBUM_PAGES_BORDER (0.1 0.5 0.1 1.0)\n"),
+        "numeric 4-arg border must remain active:\n{exported}"
+    );
+    // Bare 6-digit hex, rgb(...), and rgba(...) must all be omitted!
+    assert!(
+        exported.contains("# [OMITTED-NATIVE] NATIVE_BORDER_COLOR (FF0000)"),
+        "bare hex must be omitted:\n{exported}"
+    );
+    assert!(
+        exported.contains("# [OMITTED-NATIVE] COLOR_ALBUM_BORDER (\"rgb(255, 0, 0)\")"),
+        "rgb() color must be omitted:\n{exported}"
+    );
+    assert!(
+        exported
+            .contains("# [OMITTED-NATIVE] NATIVE_STAMP_BACKGROUND (\"rgba(250, 240, 230, 0.9)\")"),
+        "rgba() color must be omitted:\n{exported}"
+    );
 }

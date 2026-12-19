@@ -698,3 +698,119 @@ fn save_convert_source_aborts_without_overwrite_when_backup_fails() {
     server.unblock();
     worker.join().expect("server thread finished");
 }
+
+#[test]
+fn direct_render_shortcut_regenerates_on_year_range_mismatch_or_sort_mode_change() {
+    use super::pdf_convert::active_converted_stampalbum_for_direct_render;
+    use crate::review_ui::ReviewGeneratePdfRequest;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("RangeSort.db");
+    let db_str = db_path.to_string_lossy().to_string();
+    let _conn = crate::db_utils::init_db(&db_str).expect("init db");
+
+    let sa_unqualified = dir.path().join("RangeSort.stampalbum");
+    fs::write(
+        &sa_unqualified,
+        "STAMPALBUM 1\n# Converted from RangeSort.txt for native_pdf\nNATIVE_PAGE_SIZE (215.9 279.4)\nNATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)\nNATIVE_PAGE_SPACING (5.0 5.0)\nNATIVE_PAGE_START\n",
+    )
+    .expect("write unqualified stampalbum");
+
+    let make_req = |start_year, end_year, sort_mode: Option<&str>| ReviewGeneratePdfRequest {
+        open_pdf: false,
+        start_year,
+        end_year,
+        sort_mode: sort_mode.map(ToString::to_string),
+        render_existing_stampalbum: false,
+        filters: crate::album_globals::selection::ColnectPdfFilters::default(),
+    };
+    let base_req = make_req(None, None, None);
+    assert!(
+        active_converted_stampalbum_for_direct_render(
+            dir.path(),
+            &db_str,
+            "RangeSort",
+            "year_series_date_catalog",
+            &base_req
+        )
+        .is_some(),
+        "matching default request should reuse converted source"
+    );
+
+    let start_only = make_req(Some(1970), None, None);
+    assert!(
+        active_converted_stampalbum_for_direct_render(
+            dir.path(),
+            &db_str,
+            "RangeSort",
+            "year_series_date_catalog",
+            &start_only
+        )
+        .is_none(),
+        "start-only year request must bypass direct-render shortcut"
+    );
+
+    let full_range = make_req(Some(1970), Some(1980), None);
+    assert!(
+        active_converted_stampalbum_for_direct_render(
+            dir.path(),
+            &db_str,
+            "RangeSort",
+            "year_series_date_catalog",
+            &full_range
+        )
+        .is_none(),
+        "unqualified filename must not bypass requested year bounds"
+    );
+
+    let changed_sort = make_req(None, None, Some("catalog_number"));
+    assert!(
+        active_converted_stampalbum_for_direct_render(
+            dir.path(),
+            &db_str,
+            "RangeSort",
+            "year_series_date_catalog",
+            &changed_sort
+        )
+        .is_none(),
+        "changed sort_mode must bypass direct-render shortcut"
+    );
+
+    let same_sort = make_req(None, None, Some("year_series_date_catalog"));
+    assert!(
+        active_converted_stampalbum_for_direct_render(
+            dir.path(),
+            &db_str,
+            "RangeSort",
+            "year_series_date_catalog",
+            &same_sort
+        )
+        .is_some(),
+        "matching sort_mode should still reuse converted source"
+    );
+}
+
+#[test]
+fn album_format_status_enables_upgrade_when_native_todo_command_is_now_supported() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let txt_path = dir.path().join("UpgradeHex.txt");
+    let sa_path = dir.path().join("UpgradeHex.stampalbum");
+    fs::write(
+        &txt_path,
+        "ALBUM_PAGES_SIZE (215.9 279.4)\nALBUM_PAGES_MARGINS (15.0 15.0 15.0 15.0)\nALBUM_PAGES_SPACING (5.0 5.0)\nPAGE_START\nROW_START_FS (HN 6 0.2 5.0)\nSTAMP_ADD_HEXAGON (30 26 \"\" \"\" \"Hex\" \"\")\n",
+    )
+    .expect("write legacy txt");
+    fs::write(
+        &sa_path,
+        "STAMPALBUM 1\n# Converted from UpgradeHex.txt for native_pdf\nNATIVE_PAGE_SIZE (215.9 279.4)\nNATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)\nNATIVE_PAGE_SPACING (5.0 5.0)\nNATIVE_PAGE_START\n# NATIVE-TODO: STAMP_ADD_HEXAGON (30 26 \"\" \"\" \"Hex\" \"\")\n",
+    )
+    .expect("write older converted stampalbum with TODO");
+
+    let status = inspect_album_format_status(dir.path(), "UpgradeHex");
+    assert!(status.using_stampalbum);
+    assert!(
+        status.can_convert_to_stampalbum,
+        "now-supported NATIVE-TODO command must re-enable upgrade conversion: {status:?}"
+    );
+    assert!(status.can_export_txt);
+}

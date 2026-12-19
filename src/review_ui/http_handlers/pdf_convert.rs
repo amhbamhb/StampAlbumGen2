@@ -176,10 +176,55 @@ fn filename_year_span(path: &Path) -> Option<(i32, i32)> {
     }
 }
 
-fn active_converted_stampalbum_for_direct_render(
+fn count_recoverable_native_todo_commands(path: &Path) -> usize {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return 0;
+    };
+    text.lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            let Some(rest) = trimmed
+                .strip_prefix("# NATIVE-TODO:")
+                .or_else(|| trimmed.strip_prefix("#NATIVE-TODO:"))
+            else {
+                return false;
+            };
+            let code = rest.trim();
+            let head = code
+                .split(|c: char| c.is_whitespace() || c == '(')
+                .next()
+                .unwrap_or("");
+            !head.is_empty() && crate::native_pdf::albumeasy::is_supported_command(head)
+        })
+        .count()
+}
+
+fn saved_sort_order_in_stampalbum(sa_path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(sa_path).ok()?;
+    for line in text.lines().take(60) {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("# Config:") {
+            for token in rest.split_whitespace() {
+                if let Some(val) = token
+                    .strip_prefix("stamp_sort_order=")
+                    .or_else(|| token.strip_prefix("sort_order="))
+                {
+                    let clean = val.trim().trim_matches('"');
+                    if !clean.is_empty() {
+                        return Some(clean.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn active_converted_stampalbum_for_direct_render(
     album_dir: &Path,
     db_path: &str,
     album_name: &str,
+    default_sort_mode: &str,
     req: &ReviewGeneratePdfRequest,
 ) -> Option<PathBuf> {
     let sa_path = find_latest_album_stampalbum(album_dir, album_name)?;
@@ -198,11 +243,27 @@ fn active_converted_stampalbum_for_direct_render(
     if !db_is_not_newer_than(db_path, &sa_path) {
         return None;
     }
-    if let (Some(req_s), Some(req_e)) = (req.start_year, req.end_year)
-        && let Some((file_s, file_e)) = filename_year_span(&sa_path)
-        && (req_s != file_s || req_e != file_e)
+    // If the user explicitly requested a different sort mode than the baseline/saved
+    // layout's sort order, regenerate so the newly chosen stamp order takes effect.
+    if let Some(req_sort) = req
+        .sort_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
     {
-        return None;
+        let baseline_sort = saved_sort_order_in_stampalbum(&sa_path)
+            .unwrap_or_else(|| default_sort_mode.trim().to_string());
+        if !baseline_sort.is_empty() && !req_sort.eq_ignore_ascii_case(&baseline_sort) {
+            return None;
+        }
+    }
+    // If ANY year bound was requested (start-only, end-only, or both), reuse the
+    // converted source ONLY when its filename encodes an exact matching year span.
+    if req.start_year.is_some() || req.end_year.is_some() {
+        let (file_s, file_e) = filename_year_span(&sa_path)?;
+        if req.start_year != Some(file_s) || req.end_year != Some(file_e) {
+            return None;
+        }
     }
     Some(sa_path)
 }
@@ -242,7 +303,17 @@ pub(in crate::review_ui) fn inspect_album_format_status(
                 status_detail: detail,
             };
         }
-        let status_detail = if native_todo_count == 0 {
+        let recoverable_todos = if legacy_txt_file.is_some() && native_todo_count > 0 {
+            count_recoverable_native_todo_commands(sa_path)
+        } else {
+            0
+        };
+        let status_detail = if recoverable_todos > 0 {
+            let txt_name = legacy_txt_file.as_deref().unwrap_or("album.txt");
+            format!(
+                "Using {sa_name} ({recoverable_todos} previously unsupported command(s) are now supported in Native PDF — click Convert to .stampalbum to upgrade from {txt_name})."
+            )
+        } else if native_todo_count == 0 {
             format!(
                 "Using {sa_name} going forward. You can export a legacy .txt copy anytime, while continuing with .stampalbum."
             )
@@ -253,7 +324,7 @@ pub(in crate::review_ui) fn inspect_album_format_status(
         };
         AlbumFormatStatus {
             using_stampalbum: true,
-            can_convert_to_stampalbum: false,
+            can_convert_to_stampalbum: recoverable_todos > 0,
             can_export_txt: true,
             is_new_stampalbum_only: false,
             stampalbum_file,
@@ -417,6 +488,7 @@ pub(super) fn handle_pdf_convert_request(
             &album_dir,
             &input.db_path,
             &input.album_name,
+            &input.default_sort_mode,
             &req,
         );
         let stampalbum_only =
@@ -543,7 +615,7 @@ pub(super) fn handle_pdf_convert_request(
         let log_start = runtime_log_seq();
         let album_dir = album_dir_for_ui(&input.db_path, &input.album_name);
         let current_status = inspect_album_format_status(&album_dir, &input.album_name);
-        if current_status.using_stampalbum {
+        if current_status.using_stampalbum && !current_status.can_convert_to_stampalbum {
             let msg = if current_status.is_new_stampalbum_only {
                 "This country/theme already starts in .stampalbum-only format. Click Generate PDF Now to create its .stampalbum file.".to_string()
             } else {

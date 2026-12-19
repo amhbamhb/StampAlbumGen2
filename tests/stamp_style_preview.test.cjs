@@ -208,4 +208,41 @@ test('updateStampStylePreview aligns triangle background fill and clip-path 1:1 
 
     const expectedClip = `polygon(${(boxW / 2).toFixed(2)}px 0.00px, ${boxW.toFixed(2)}px ${boxH.toFixed(2)}px, 0.00px ${boxH.toFixed(2)}px)`;
     assert.equal(inner.style.clipPath, expectedClip);
+
+    // Image wrapper must receive an inset polygon clip matching the inner border clearance!
+    const imgWrap = elements.get('stampStylePrevImgWrap');
+    assert.ok(
+        imgWrap.style.clipPath.startsWith('polygon('),
+        `expected inset clipPath on imgWrap when inner_border_enabled, got: ${imgWrap.style.clipPath}`
+    );
+});
+
+test('shaped preview honors CORNER border style with polylines and applies server-side grayscale for colored matte', () => {
+    const { sandbox, elements } = loadStampStyleVm();
+    vm.runInContext("stampStyleCurrentImageSrc = '/image?path=south_korea_3376.jpg';", sandbox);
+    elements.get('ssStampShape').value = 'DIAMOND';
+    elements.get('ssBackgroundColor').value = 'linen';
+    elements.get('ssBorderStyle').value = 'CORNER';
+    elements.get('ssBorderColor').value = '#111827';
+    elements.get('ssGrayscale').value = 'true';
+
+    sandbox.updateStampStylePreview();
+
+    const svg = elements.get('stampStylePrevShapeSvg');
+    const img = elements.get('stampStylePrevImg');
+
+    // CORNER mode on a 4-vertex diamond should render 4 corner chevron <polyline> elements.
+    assert.equal(svg.children.length, 4, 'expected 4 corner chevrons for diamond CORNER border');
+    assert.ok(
+        svg.children.every(child => child.tagName === 'POLYLINE'),
+        'expected all CORNER elements to be <polyline>'
+    );
+
+    // Shaped /image? preview with grayscale=true passes grayscale=1 to server and keeps CSS filter=none
+    // so the colored linen exterior matte is NOT desaturated to gray.
+    assert.ok(
+        img.src.includes('matte_bg=linen') && img.src.includes('grayscale=1'),
+        `expected server matte_bg and grayscale=1 query params, got: ${img.src}`
+    );
+    assert.equal(img.style.filter, 'none');
 });

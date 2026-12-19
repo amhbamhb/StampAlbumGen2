@@ -138,18 +138,29 @@ impl InnerBorderPaths {
     pub fn for_closed_polygon(
         points: Vec<(f64, f64)>,
         thickness_mm: f64,
-        style: InnerBorderStyle,
+        state: BorderStyleState,
         colour: NamedColour,
     ) -> Self {
         Self {
             thickness_mm,
-            style,
+            style: state.style,
             colour,
             segments: [(0.0, 0.0, 0.0, 0.0); 4],
             closed_polygon: Some(points),
-            state: BorderStyleState::new(style),
+            state,
             corners: [[(0.0, 0.0); 3]; 4],
         }
+    }
+
+    /// Returns `true` when this border should be stroked as a single unbroken closed
+    /// polygon path (all sides enabled, not `Blank`, and not `Corner` marks).
+    pub fn uses_full_closed_polygon(&self) -> bool {
+        self.closed_polygon.is_some()
+            && self.state.sides == 0b1111
+            && !matches!(
+                self.style,
+                InnerBorderStyle::Blank | InnerBorderStyle::Corner(_)
+            )
     }
 
     fn at(bounds: Bounds, thickness_mm: f64, state: BorderStyleState, colour: NamedColour) -> Self {
@@ -184,6 +195,9 @@ impl InnerBorderPaths {
     }
 
     pub fn stroke_paths(&self) -> Vec<Vec<(f64, f64)>> {
+        if let Some(poly) = &self.closed_polygon {
+            return polygon_stroke_paths(poly, self.state);
+        }
         match self.style {
             InnerBorderStyle::Blank => Vec::new(),
             InnerBorderStyle::Corner(mask) => self
@@ -202,6 +216,123 @@ impl InnerBorderPaths {
                 .collect(),
         }
     }
+}
+
+fn polygon_stroke_paths(poly: &[(f64, f64)], state: BorderStyleState) -> Vec<Vec<(f64, f64)>> {
+    let n = poly.len();
+    if n < 3 || matches!(state.style, InnerBorderStyle::Blank) {
+        return Vec::new();
+    }
+    let min_x = poly.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+    let max_x = poly.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = poly.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let max_y = poly.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+    let cx = (min_x + max_x) / 2.0;
+    let cy = (min_y + max_y) / 2.0;
+
+    if let InnerBorderStyle::Corner(mask) = state.style {
+        // Draw corner chevrons at real polygon vertices (skipping smooth curve intermediate samples).
+        let mut out = Vec::new();
+        let leg_cap = 2.5_f64;
+        for i in 0..n {
+            let prev = poly[(i + n - 1) % n];
+            let curr = poly[i];
+            let next = poly[(i + 1) % n];
+            let v1 = (prev.0 - curr.0, prev.1 - curr.1);
+            let v2 = (next.0 - curr.0, next.1 - curr.1);
+            let l1 = (v1.0 * v1.0 + v1.1 * v1.1).sqrt();
+            let l2 = (v2.0 * v2.0 + v2.1 * v2.1).sqrt();
+            if l1 < 1e-6 || l2 < 1e-6 {
+                continue;
+            }
+            let cos_angle = ((v1.0 * v2.0 + v1.1 * v2.1) / (l1 * l2)).clamp(-1.0, 1.0);
+            // Smooth curves have cos_angle near -1 (nearly 180°); real corners turn >= ~18°.
+            if n > 12 && cos_angle < -0.95 {
+                continue;
+            }
+            let is_top = curr.1 >= cy;
+            let is_right = curr.0 >= cx;
+            let quad_bit = match (is_top, is_right) {
+                (true, false) => 1 << 0,  // C1 / top-left
+                (true, true) => 1 << 1,   // C2 / top-right
+                (false, false) => 1 << 2, // C3 / bottom-left
+                (false, true) => 1 << 3,  // C4 / bottom-right
+            };
+            if mask != 0b1111 && (mask & quad_bit) == 0 {
+                continue;
+            }
+            let d1 = (l1 * 0.28).min(leg_cap);
+            let d2 = (l2 * 0.28).min(leg_cap);
+            let p1 = (curr.0 + v1.0 / l1 * d1, curr.1 + v1.1 / l1 * d1);
+            let p2 = (curr.0 + v2.0 / l2 * d2, curr.1 + v2.1 / l2 * d2);
+            out.push(vec![p1, curr, p2]);
+        }
+        if out.is_empty() {
+            // Smooth curve with no sharp vertices (e.g. Oval): place 4 diagonal corner arcs.
+            let step = (n / 4).max(1);
+            for (q_idx, start) in [n * 3 / 8, n / 8, n * 5 / 8, n * 7 / 8]
+                .into_iter()
+                .enumerate()
+            {
+                if mask & (1 << q_idx) == 0 {
+                    continue;
+                }
+                let span = (step / 4).max(1);
+                let mut arc = Vec::with_capacity(span * 2 + 1);
+                for offset in 0..=(span * 2) {
+                    let idx = (start + n - span + offset) % n;
+                    arc.push(poly[idx]);
+                }
+                out.push(arc);
+            }
+        }
+        return out;
+    }
+
+    if state.sides == 0b1111 {
+        let mut closed = poly.to_vec();
+        closed.push(poly[0]);
+        return vec![closed];
+    }
+
+    // Filter edges by outward normal orientation matching `state.sides` bits:
+    // bit 0 = left, bit 1 = right, bit 2 = top, bit 3 = bottom.
+    let mut area2 = 0.0;
+    for i in 0..n {
+        area2 += poly[i].0 * poly[(i + 1) % n].1 - poly[(i + 1) % n].0 * poly[i].1;
+    }
+    let sign = if area2 >= 0.0 { 1.0 } else { -1.0 };
+    let mut out = Vec::new();
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        let dx = b.0 - a.0;
+        let dy = b.1 - a.1;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-6 {
+            continue;
+        }
+        // Outward normal for CCW polygon (sign=+1) is (dy/len, -dx/len).
+        let nx = sign * (dy / len);
+        let ny = sign * (-dx / len);
+        let mut edge_mask = 0u8;
+        if nx < -0.25 {
+            edge_mask |= 1 << 0; // left
+        }
+        if nx > 0.25 {
+            edge_mask |= 1 << 1; // right
+        }
+        if ny > 0.25 {
+            edge_mask |= 1 << 2; // top
+        }
+        if ny < -0.25 {
+            edge_mask |= 1 << 3; // bottom
+        }
+        if (state.sides & edge_mask) != 0 {
+            out.push(vec![a, b]);
+        }
+    }
+    out
 }
 
 impl StampInnerBorder {
@@ -271,7 +402,7 @@ impl StampInnerBorder {
             return Ok(Some(InnerBorderPaths::for_closed_polygon(
                 points,
                 self.thickness_mm,
-                self.state.style,
+                self.state,
                 self.colour,
             )));
         }

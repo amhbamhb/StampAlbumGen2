@@ -1228,7 +1228,7 @@ fn flush_with_gap(
                     .push(InnerBorderPaths::for_closed_polygon(
                         item.shape.outline_points(bounds),
                         row.border,
-                        item.outer_style.style,
+                        item.outer_style,
                         item.border_colour,
                     ));
             } else if item.outer_style.uses_legacy_rectangle() {

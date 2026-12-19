@@ -990,12 +990,10 @@ fn save_pdf(
                     inner.style.dash_points(),
                     0.0,
                 ));
-            if let Some(poly) = &inner.closed_polygon {
-                if !matches!(
-                    inner.style,
-                    super::stamp_inner_border::InnerBorderStyle::Blank
-                ) && poly.len() >= 3
-                {
+            if inner.uses_full_closed_polygon()
+                && let Some(poly) = &inner.closed_polygon
+            {
+                if poly.len() >= 3 {
                     graphics.move_to(mm_to_points(poly[0].0), mm_to_points(poly[0].1));
                     for &(x, y) in &poly[1..] {
                         graphics.line_to(mm_to_points(x), mm_to_points(y));

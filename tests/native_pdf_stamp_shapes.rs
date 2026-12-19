@@ -150,3 +150,24 @@ fn stamp_native_style_emits_and_converts_hexagon_and_trapezoid_shapes() {
     assert_eq!(pages, 1);
     assert!(fs::read(&pdf_path).expect("read pdf").starts_with(b"%PDF-"));
 }
+
+#[test]
+fn shaped_stamp_commands_honor_trailing_no_frame_argument() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = "\
+STAMPALBUM 1
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (5.0 5.0)
+NATIVE_PAGE_START
+ROW_START_FS (HN 6 0.2 6.0)
+STAMP_ADD_DIAMOND (28 20 \"\" \"\" \"Framed\" \"\")
+STAMP_ADD_DIAMOND (28 20 \"\" \"\" \"Frameless\" \"\" NO_FRAME)
+STAMP_ADD_TRIANGLE (28 24 \"\" \"\" \"TriNoFrame\" \"\" NO_FRAME)
+STAMP_ADD_TRIANGLE (28 24 \"\" \"\" \"FlatNoFrame\" \"\" 4.0 NO_FRAME)
+";
+    let pdf_path = dir.path().join("shaped-no-frame.pdf");
+    let pages = render(script, dir.path(), &pdf_path).expect("render shaped NO_FRAME document");
+    assert_eq!(pages, 1);
+    assert!(fs::read(&pdf_path).expect("read pdf").starts_with(b"%PDF-"));
+}

@@ -1805,3 +1805,31 @@ fn convert_txt_to_stampalbum_backs_up_existing_stampalbum_before_overwrite() -> 
 
     Ok(())
 }
+
+#[test]
+fn shaped_stamp_commands_honor_trailing_no_frame_argument() -> Result<()> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let source = "\
+STAMPALBUM 1
+NATIVE_PAGE_SIZE (215.9 279.4)
+NATIVE_PAGE_MARGINS (15.0 15.0 15.0 15.0)
+NATIVE_PAGE_SPACING (5.0 5.0)
+NATIVE_PAGE_START
+ROW_START_FS (HN 6 0.2 6.0)
+STAMP_ADD_DIAMOND (28 20 \"\" \"\" \"Framed\" \"\")
+STAMP_ADD_DIAMOND (28 20 \"\" \"\" \"Frameless\" \"\" NO_FRAME)
+STAMP_ADD_TRIANGLE (28 24 \"\" \"\" \"TriNoFrame\" \"\" NO_FRAME)
+STAMP_ADD_TRIANGLE (28 24 \"\" \"\" \"FlatNoFrame\" \"\" 4.0 NO_FRAME)
+";
+    let (_settings, pages) = build_pages_with_config(source, dir.path(), None)?;
+    assert_eq!(pages.len(), 1);
+    // Only the first (framed) STAMP_ADD_DIAMOND should emit a shaped outer border path;
+    // the three NO_FRAME shaped stamps must suppress their outer frames.
+    assert_eq!(
+        pages[0].inner_borders.len(),
+        1,
+        "expected only 1 outer shaped border when 3 of 4 shaped stamps pass NO_FRAME"
+    );
+    assert!(pages[0].frames.is_empty());
+    Ok(())
+}
