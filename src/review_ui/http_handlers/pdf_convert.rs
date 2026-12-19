@@ -117,18 +117,15 @@ fn inspect_native_todo_markers(path: &Path, check_recoverable: bool) -> (usize, 
     let mut recoverable = 0usize;
     for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
         let trimmed = line.trim_start();
-        let rest_opt = trimmed
-            .strip_prefix("# NATIVE-TODO:")
-            .or_else(|| trimmed.strip_prefix("#NATIVE-TODO:"))
-            .or_else(|| {
-                let after_hash = trimmed.trim_start_matches('#').trim_start();
-                if after_hash.len() >= 12 && after_hash[..12].eq_ignore_ascii_case("NATIVE-TODO:") {
-                    Some(&after_hash[12..])
-                } else {
-                    None
-                }
-            });
-        let Some(rest) = rest_opt else {
+        if !trimmed.starts_with('#') {
+            continue;
+        }
+        let after_hash = trimmed.trim_start_matches('#').trim_start();
+        let Some(rest) = after_hash
+            .get(..12)
+            .filter(|prefix| prefix.eq_ignore_ascii_case("NATIVE-TODO:"))
+            .and_then(|_| after_hash.get(12..))
+        else {
             continue;
         };
         total += 1;

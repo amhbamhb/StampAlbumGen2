@@ -847,3 +847,30 @@ fn inspect_album_format_status_short_circuits_validation_when_no_legacy_txt_or_k
     assert!(!status_uncached.using_stampalbum);
     assert!(status_uncached.can_convert_to_stampalbum);
 }
+
+#[test]
+fn inspect_album_format_status_handles_multibyte_utf8_at_byte_12_without_panicking() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sa_path = dir.path().join("Switzerland.stampalbum");
+    // Multi-byte UTF-8 characters (e.g. 'ü' at bytes 11..13) in both non-comment
+    // Wikipedia text-block content and comment lines must never panic when scanning
+    // for `# NATIVE-TODO:` markers.
+    fs::write(
+        &sa_path,
+        concat!(
+            "STAMPALBUM 1\n",
+            "NATIVE_PAGE_START\n",
+            "NATIVE_TEXT_BLOCK_START ()\n",
+            "Canton of Zürich issued famous early stamps.\n",
+            "12345678901ü trailing text\n",
+            "# 12345678901ü comment with umlaut crossing byte 12\n",
+            "##  native-todo: STAMP_ADD_HEXAGON (30 26 \"\" \"\" \"\" \"\")\n",
+            "NATIVE_TEXT_BLOCK_END\n",
+        ),
+    )
+    .expect("write utf8 stampalbum");
+
+    let status = inspect_album_format_status(dir.path(), "Switzerland");
+    assert!(status.using_stampalbum);
+    assert!(status.can_export_txt);
+}
