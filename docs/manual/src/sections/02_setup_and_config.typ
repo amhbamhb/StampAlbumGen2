@@ -630,8 +630,10 @@ The *Stamp Page Import* card lets you import saved stamp catalog web pages (`.ht
   img_width: 46%,
   [
     - *Current Country Display:* Confirms which country database will receive the imported stamps (for example *Netherlands*) so you never import a page into the wrong country by mistake.
-    - *Stamp Page Import (PDF/HTML)…:* Opens a file picker where you select a saved `.pdf` or `.html` stamp page. Stamp Album Generator 2 copies the file into the country's `stampworld/` folder, parses the stamps it recognizes, and adds new entries directly into this country's SQLite database while automatically skipping duplicates.
-    - *Live Status Line:* Reports progress and displays a summary once complete (total stamps found, imported, and skipped). If a particular website or PDF format is not yet supported, you can always use *Import Colnect - User Created Files* (Section 2.3.2.2) or a simple CSV spreadsheet instead.
+    - *Stamp Page Import (PDF/HTML)…:* Opens a file picker where you select a saved `.pdf` or `.html` stamp page. Stamp Album Generator 2 copies the file into the country's `stampworld/` folder, extracts stamp rows, and adds new entries directly into this country's SQLite database while skipping duplicates.
+    - *Automatic PDF Image Matching & Backfill:* For browser-printed StampWorld PDFs, extracted stamp images are grouped under each series in visual reading order (left-to-right, top-to-bottom). When a series has the same number of images as stamp rows, each image is matched 1-to-1, copied into the album's `images/` folder, and linked in SQLite; when a series has 1 image for multiple rows, that image is assigned to the first row; series with other mismatched counts (such as extra variety images or blocks) are left unlinked so nothing is mis-assigned. Re-importing a PDF automatically backfills missing images on existing stamps without overwriting images you already linked, while keeping all extracted originals in `stampworld/<pdf-name>/` as a backup.
+    - *Refresh Stamps:* Reloads the left-side stamp list and newly imported images immediately from the country database without leaving the Review UI.
+    - *Live Status Line:* Reports progress and displays a summary once complete (stamps found, imported, skipped, images linked/backfilled, and exact vs. unmatched series counts). If a particular website or PDF format is not yet supported, you can always use *Import Colnect - User Created Files* (Section 2.3.2.2) or a simple CSV spreadsheet instead.
   ],
 )
 

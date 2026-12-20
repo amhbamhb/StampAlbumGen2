@@ -274,12 +274,42 @@ fn handle_stampworld_import_request(
                 "9999",
             )
             .map_err(|e| format!("Import failed for {}: {}", path, e))?;
+            let image_note = if summary.images_extracted > 0
+                || summary.images_matched > 0
+                || summary.images_backfilled > 0
+            {
+                let mut parts = vec![format!("{} image(s) linked", summary.images_matched)];
+                if summary.images_backfilled > 0 {
+                    parts.push(format!(
+                        "{} backfilled on existing stamps",
+                        summary.images_backfilled
+                    ));
+                }
+                if summary.series_matched_exact > 0
+                    || summary.series_matched_first_only > 0
+                    || summary.series_unmatched > 0
+                {
+                    parts.push(format!(
+                        "series: {} exact, {} single-image first row, {} unmatched",
+                        summary.series_matched_exact,
+                        summary.series_matched_first_only,
+                        summary.series_unmatched
+                    ));
+                }
+                format!(
+                    " | Images: {} (backup kept in stampworld/)",
+                    parts.join(", ")
+                )
+            } else {
+                String::new()
+            };
             let message = format!(
-                "{}: found={}, imported={}, skipped={} (duplicates or year filter). Database: {}",
+                "{}: found={}, imported={}, skipped={} (duplicates or year filter){}. Database: {}",
                 picked.file_name.as_deref().unwrap_or(path),
                 summary.total_found,
                 summary.imported,
                 summary.skipped,
+                image_note,
                 db_path,
             );
             Ok(serde_json::json!({

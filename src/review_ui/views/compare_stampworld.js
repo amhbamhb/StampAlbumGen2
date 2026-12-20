@@ -244,10 +244,35 @@ function copyReviewStampWorldCommand() {
     if (status) status.innerText = 'Suggested command copied to clipboard.';
 }
 
+async function refreshLeftStampsReview() {
+    const btn = document.getElementById('refreshLeftStampsBtn');
+    const status = document.getElementById('reviewSwImportStatus');
+    if (btn) btn.disabled = true;
+    if (status) status.textContent = 'Refreshing stamps\u2026';
+    try {
+        const ok = await reloadLeftRowsFromServer();
+        if (status) {
+            status.textContent = ok
+                ? `\u2714 Refreshed (${left.length} stamp${left.length === 1 ? '' : 's'})`
+                : '\u2718 Refresh failed';
+        }
+        if (ok) {
+            logRuntimeCompare(`Left stamps refreshed: ${left.length} stamp(s) loaded.`);
+        }
+    } catch (error) {
+        if (status) status.textContent = '\u2718 Refresh error: ' + (error?.message || error);
+        logRuntimeCompare('Left stamps refresh error: ' + error);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
 async function importReviewStampworldFile() {
     const button = document.getElementById('reviewSwImportBtn');
+    const refreshBtn = document.getElementById('refreshLeftStampsBtn');
     const status = document.getElementById('reviewSwImportStatus');
     if (button) button.disabled = true;
+    if (refreshBtn) refreshBtn.disabled = true;
     if (status) status.textContent = 'Select a StampWorld PDF/HTML file. Importing may take a moment...';
     try {
         const response = await fetch('/api/stampworld-import-file', {
@@ -263,7 +288,7 @@ async function importReviewStampworldFile() {
             const showImageless = document.getElementById('f_show_imageless_left');
             if (showImageless) showImageless.checked = true;
             if (!await reloadLeftRowsFromServer()) {
-                throw new Error('Import completed, but refreshing the stamp list failed. Reload the page.');
+                throw new Error('Import completed, but refreshing the stamp list failed. Click Refresh Stamps to reload.');
             }
         }
     } catch (error) {
@@ -271,6 +296,7 @@ async function importReviewStampworldFile() {
         logRuntimeCompare('StampWorld import failed: ' + error.message);
     } finally {
         if (button) button.disabled = false;
+        if (refreshBtn) refreshBtn.disabled = false;
     }
 }
 
