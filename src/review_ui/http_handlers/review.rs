@@ -270,8 +270,8 @@ pub(in crate::review_ui) fn serve_review_requests(
                     &album_dir,
                     &input.album_name,
                     "config.toml",
-                    "StampAlbumGenerator2HelpManual.pdf",
                     "config_template.toml",
+                    "StampAlbumGenerator2HelpManual.pdf",
                     &req.values,
                 ) {
                     Ok(n) => SaveConfigEditorResponse {

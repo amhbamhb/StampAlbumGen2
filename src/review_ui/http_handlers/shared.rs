@@ -542,12 +542,21 @@ fn handle_config_staleness_request(request: tiny_http::Request) -> Option<tiny_h
     None
 }
 
+fn is_valid_pdf_bytes(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"%PDF-")
+}
+
 fn get_help_manual_bytes() -> Vec<u8> {
     let local_file = Path::new("StampAlbumGenerator2HelpManual.pdf");
     if local_file.is_file()
         && let Ok(bytes) = std::fs::read(local_file)
     {
-        return bytes;
+        if is_valid_pdf_bytes(&bytes) {
+            return bytes;
+        }
+        log_runtime_event(
+            "Warning: local StampAlbumGenerator2HelpManual.pdf is not a valid PDF; serving embedded copy.",
+        );
     }
     if let Ok(exe_path) = std::env::current_exe()
         && let Some(parent) = exe_path.parent()
@@ -556,7 +565,12 @@ fn get_help_manual_bytes() -> Vec<u8> {
         if exe_help.is_file()
             && let Ok(bytes) = std::fs::read(exe_help)
         {
-            return bytes;
+            if is_valid_pdf_bytes(&bytes) {
+                return bytes;
+            }
+            log_runtime_event(
+                "Warning: executable-adjacent StampAlbumGenerator2HelpManual.pdf is not a valid PDF; serving embedded copy.",
+            );
         }
     }
     crate::config::embedded_pdf_help().to_vec()
