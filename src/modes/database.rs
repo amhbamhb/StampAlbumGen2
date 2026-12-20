@@ -247,11 +247,17 @@ pub fn run_stampworld_file_import(cli: &crate::cli::Cli) -> Result<(), Box<dyn s
     )
     .map_err(std::io::Error::other)?;
     println!(
-        "StampWorld import complete: database={}, found={}, imported={}, skipped={} (duplicates or year filter)",
+        "StampWorld import complete: database={}, found={}, imported={}, skipped={} (duplicates or year filter), images_extracted={}, images_linked={}, images_backfilled={}, series_exact={}, series_first_row={}, series_unmatched={}",
         db_path.display(),
         summary.total_found,
         summary.imported,
         summary.skipped,
+        summary.images_extracted,
+        summary.images_matched,
+        summary.images_backfilled,
+        summary.series_matched_exact,
+        summary.series_matched_first_only,
+        summary.series_unmatched,
     );
     Ok(())
 }

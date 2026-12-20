@@ -16,6 +16,7 @@ const sortModeDefaultStorageKey = 'reviewui.defaultSortMode.' + String(payload.a
 const pdfSortModeDefaultStorageKey = 'reviewui.defaultPdfSortMode.' + String(payload.album_name || 'default');
 let countryDefaultCatalogCode = '';
 let leftIdx = 0;
+let leftImageCacheBust = 0;
 let rightIdxByLeft = {};
 let assignedByLeft = {}; // left_rowid -> colnect_id
 let selectedCatalogCodeByLeft = {}; // left_rowid -> chosen code
@@ -430,7 +431,7 @@ async function reloadLeftRowsFromServer(preferredRowid = null) {
     try {
         const checkbox = document.getElementById('f_show_imageless_left');
         const showNoImage = checkbox ? checkbox.checked : showImagelessLeftRowsDefault;
-        const url = `/api/fresh-left?show_no_image=${showNoImage ? '1' : '0'}`;
+        const url = `/api/fresh-left?show_no_image=${showNoImage ? '1' : '0'}&_ts=${Date.now()}`;
         const res = await fetch(url, { cache: 'no-store' });
         if (!res.ok) {
             logRuntimeCompare(`Failed to reload left rows: HTTP ${res.status}`);
@@ -438,8 +439,13 @@ async function reloadLeftRowsFromServer(preferredRowid = null) {
         }
         const freshLeft = await res.json();
         if (Array.isArray(freshLeft)) {
+            const hadNoRows = left.length === 0;
             const currentRowid = preferredRowid || left[leftIdx]?.rowid;
             left = freshLeft;
+            leftImageCacheBust = Date.now();
+            lastRenderedLeftPanelHtml = null;
+            lastRenderedLeftActionBannerHtml = null;
+            if (hadNoRows) leftIdx = 0;
             sortLeftRows(currentRowid);
             render();
             logRuntimeCompare(`Reloaded ${left.length} left rows from server`);
@@ -1725,6 +1731,7 @@ function render(options) {
         <p class='leftActionText'>Add a base/reference item here before matching Colnect data, or create one directly.${showImagelessLeftRowsDefault ? ' Image-less rows are currently visible.' : ''}</p>
         <div class='leftActionBtns'>
             <button class='btn-create-theme' onclick='openLeftEditor("add")'>Add Base / Watermark Item</button>
+            <button class='btn-refresh' onclick='refreshLeftStampsReview()'>Refresh Stamps</button>
         </div>`;
     document.getElementById('leftPanel').innerHTML = rightAll.length
         ? `<div class='imgph' style='text-align:left; padding:16px;'>
@@ -1784,7 +1791,7 @@ function render(options) {
     const leftCatalogTypeLabel = leftCatalogCode
         ? `${leftCatalogLabel} (${String(leftCatalogCode).toUpperCase()})`
         : leftCatalogLabel;
-  const leftImg = b(l.image_abs) ? `/image?path=${encodeURIComponent(l.image_abs)}` : l.stampworld_image_url;
+  const leftImg = b(l.image_abs) ? `/image?path=${encodeURIComponent(l.image_abs)}${leftImageCacheBust ? `&v=${leftImageCacheBust}` : ''}` : l.stampworld_image_url;
   const leftStyleObj = parseStampNativeStyle(l.native_style_json);
   const leftStylePills = summarizeStampStylePills(leftStyleObj);
   const leftVisOverrideCount = Object.keys(leftStyleObj.field_visibility || {}).length;

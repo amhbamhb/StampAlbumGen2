@@ -816,8 +816,8 @@ pub(super) fn handle_pdf_convert_request(
                                 &album_dir,
                                 &input.album_name,
                                 "config.toml",
-                                "StampAlbumGenerator2HelpManual.pdf",
                                 "config_template.toml",
+                                "StampAlbumGenerator2HelpManual.pdf",
                             ) {
                                 log_runtime_event(&format!(
                                     "[Convert] Note: could not update local config.toml renderer preference: {pin_err}"

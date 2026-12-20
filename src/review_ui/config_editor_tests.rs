@@ -5,7 +5,7 @@ fn editor_hides_and_preserves_sensitive_values_in_global_and_album_configs() {
     let temp = tempfile::tempdir().expect("temporary config directory");
     let global = temp.path().join("config.toml");
     let template = temp.path().join("template.toml");
-    let pdf = temp.path().join("pdf.toml");
+    let pdf = temp.path().join("manual.pdf");
     let album = temp.path().join("album");
     fs::create_dir(&album).expect("album directory");
     let defaults = "[stampworld]\nusername = \"\"\npassword = \"\"\n[colnect]\npassword = \"\"\n[runtime]\nname = \"\"\n";
@@ -48,8 +48,8 @@ fn editor_hides_and_preserves_sensitive_values_in_global_and_album_configs() {
         &album,
         "Test",
         global_path,
-        pdf_path,
         template_path,
+        pdf_path,
         &values,
     )
     .expect("save album");
@@ -178,7 +178,7 @@ fn renders_global_and_saves_album_config_with_quoted_windows_path() {
     let temp = tempfile::tempdir().expect("temporary config directory");
     let global = temp.path().join("config.toml");
     let template = temp.path().join("template.toml");
-    let pdf = temp.path().join("pdf.toml");
+    let pdf = temp.path().join("manual.pdf");
     let album = temp.path().join("album");
     let defaults = "[runtime]\nalbumeasy_cli_path = \"\"\n";
     fs::write(&global, defaults).expect("global config");
@@ -195,8 +195,8 @@ fn renders_global_and_saves_album_config_with_quoted_windows_path() {
             &album,
             "Test",
             global.to_str().expect("global path"),
-            pdf.to_str().expect("pdf path"),
             template.to_str().expect("template path"),
+            pdf.to_str().expect("pdf path"),
             &values,
         )
         .expect("save album config"),
@@ -399,4 +399,47 @@ fn config_template_and_full_example_have_exact_parity_without_dead_mirrors() {
             expected
         );
     }
+}
+
+#[test]
+fn update_default_catalog_preserves_template_toml_and_help_manual_pdf() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let global = temp.path().join("config.toml");
+    let template = temp.path().join("config_template.toml");
+    let pdf = temp.path().join("StampAlbumGenerator2HelpManual.pdf");
+    let album = temp.path().join("France");
+    fs::create_dir(&album).expect("album dir");
+    fs::write(&global, config::embedded_config_template()).expect("global");
+    fs::write(&template, config::embedded_config_template()).expect("template");
+    fs::write(&pdf, config::embedded_pdf_help()).expect("pdf");
+
+    let saved = update_default_catalog_code_for_album(
+        &album,
+        "France",
+        global.to_str().expect("global"),
+        template.to_str().expect("template"),
+        pdf.to_str().expect("pdf"),
+        "sw",
+    )
+    .expect("update default catalog");
+    assert_eq!(saved, "sw");
+
+    let pdf_bytes = fs::read(&pdf).expect("read pdf");
+    assert!(
+        pdf_bytes.starts_with(b"%PDF-"),
+        "Help Manual PDF must remain a valid PDF after updating local default catalog"
+    );
+    let tpl_text = fs::read_to_string(&template).expect("template must stay UTF-8 TOML");
+    assert!(tpl_text.contains("[page]"));
+
+    // Guard must refuse accidentally swapped (template, pdf) arguments
+    let swapped = config::ensure_config_and_template_files(
+        global.to_str().expect("global"),
+        pdf.to_str().expect("pdf"),
+        template.to_str().expect("template"),
+    );
+    assert!(
+        swapped.is_err(),
+        "ensure_config_and_template_files must reject swapped .pdf/.toml paths"
+    );
 }

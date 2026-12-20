@@ -10,8 +10,8 @@ pub(super) fn update_default_catalog_code_for_album(
     album_dir: &std::path::Path,
     album_name: &str,
     global_config_path: &str,
-    pdf_path: &str,
     template_path: &str,
+    pdf_path: &str,
     requested_code: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let normalized = crate::catalog::normalize_catalog_type(requested_code);
@@ -48,8 +48,8 @@ pub(super) fn update_default_catalog_code_for_album(
         album_dir,
         album_name,
         global_config_path,
-        pdf_path,
         template_path,
+        pdf_path,
         &merged,
     )?;
 
@@ -63,8 +63,8 @@ pub(super) fn pin_album_pdf_renderer_native(
     album_dir: &std::path::Path,
     album_name: &str,
     global_config_path: &str,
-    pdf_path: &str,
     template_path: &str,
+    pdf_path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _guard = super::lock_config_file();
 
@@ -81,8 +81,8 @@ pub(super) fn pin_album_pdf_renderer_native(
         album_dir,
         album_name,
         global_config_path,
-        pdf_path,
         template_path,
+        pdf_path,
         &merged,
     )?;
 
@@ -1034,8 +1034,8 @@ pub(super) fn save_album_config_diff(
     album_dir: &std::path::Path,
     album_name: &str,
     global_config_path: &str,
-    pdf_path: &str,
     template_path: &str,
+    pdf_path: &str,
     all_ui_values: &HashMap<String, String>,
 ) -> Result<usize, Box<dyn std::error::Error>> {
     let _guard = super::lock_config_file();
@@ -1043,8 +1043,8 @@ pub(super) fn save_album_config_diff(
         album_dir,
         album_name,
         global_config_path,
-        pdf_path,
         template_path,
+        pdf_path,
         all_ui_values,
     )
 }
@@ -1053,8 +1053,8 @@ fn save_album_config_diff_unlocked(
     album_dir: &std::path::Path,
     album_name: &str,
     global_config_path: &str,
-    pdf_path: &str,
     template_path: &str,
+    pdf_path: &str,
     all_ui_values: &HashMap<String, String>,
 ) -> Result<usize, Box<dyn std::error::Error>> {
     // Get template section data for normalization.

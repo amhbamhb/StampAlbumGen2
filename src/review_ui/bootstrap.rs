@@ -277,8 +277,8 @@ pub(super) fn create_bootstrap_country_or_theme(
         &country_dir,
         &display_country,
         "config.toml",
-        "StampAlbumGenerator2HelpManual.pdf",
         "config_template.toml",
+        "StampAlbumGenerator2HelpManual.pdf",
     ) {
         log_runtime_event(&format!(
             "Bootstrap: warning: could not pin native_pdf renderer for '{}': {}",

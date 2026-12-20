@@ -406,6 +406,31 @@ fn ensure_default_files(
     template_abs: &Path,
     pdf_abs: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Guard against accidentally swapped (template_path, pdf_path) arguments
+    // overwriting the Help Manual PDF with TOML or config_template.toml with PDF bytes.
+    if template_abs
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+    {
+        return Err(format!(
+            "Refusing to write config template to PDF path: {}",
+            template_abs.display()
+        )
+        .into());
+    }
+    if pdf_abs
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+    {
+        return Err(format!(
+            "Refusing to write Help Manual PDF to TOML path: {}",
+            pdf_abs.display()
+        )
+        .into());
+    }
+
     // Always keep config_template.toml in sync with the embedded defaults so
     // that users can see newly added options after upgrading. This file is
     // purely a reference; it is never user-edited.

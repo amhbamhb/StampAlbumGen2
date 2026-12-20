@@ -133,51 +133,56 @@ pub(in crate::review_ui) fn serve_review_requests(
                 "show_no_image",
                 input.show_imageless_left_rows_default,
             );
-            let html = if show_imageless_left_rows != input.show_imageless_left_rows_default {
-                match build_matcher_payload(
-                    &input.conn,
-                    &input.db_path,
-                    &input.album_name,
-                    &MatcherPayloadOptions {
-                        default_catalog_code: &input.default_catalog_code,
-                        default_sort_mode: &input.default_sort_mode,
-                        odd_row_color: &input.odd_row_color,
-                        even_row_color: &input.even_row_color,
-                        first_column_color: &input.first_column_color,
-                        second_column_color: &input.second_column_color,
-                        series_default_checked: input.series_default_checked,
-                        description_default_checked: input.description_default_checked,
-                        watermark_default_checked: input.watermark_default_checked,
-                        design_default_checked: input.design_default_checked,
-                        engraving_default_checked: input.engraving_default_checked,
-                        perforation_default_checked: input.perforation_default_checked,
-                        context_default_checked: input.context_default_checked,
-                        colnect_links_default_checked: input.colnect_links_default_checked,
-                        colnect_image_url_default_checked: input.colnect_image_url_default_checked,
-                        colnect_metadata_default_checked: input.colnect_metadata_default_checked,
-                        replace_sg_number_default_checked: input.replace_sg_number_default_checked,
-                        right_unmatched_only_default_checked: input
-                            .right_unmatched_only_default_checked,
-                        show_imageless_left_rows_default: input.show_imageless_left_rows_default,
-                        albumeasy_auto_generate_pdf_default: input
-                            .albumeasy_auto_generate_pdf_default,
-                        albumeasy_cli_configured: input.albumeasy_cli_configured,
-                        pdf_renderer: &input.pdf_renderer,
-                        catalog_family_options: &input.catalog_family_options,
-                    },
-                    show_imageless_left_rows,
-                ) {
-                    Ok(payload) => render_html(&payload),
-                    Err(error) => {
-                        log_runtime_event(&format!(
-                            "Review UI: failed to reload compare payload with image-less rows: {}",
-                            error
-                        ));
-                        input.html.clone()
-                    }
+            // Always rebuild from SQLite on page load/refresh so newly imported
+            // StampWorld/Colnect rows and backfilled images appear immediately
+            // without exiting and re-entering the country.
+            let html = match build_matcher_payload(
+                &input.conn,
+                &input.db_path,
+                &input.album_name,
+                &MatcherPayloadOptions {
+                    default_catalog_code: &input.default_catalog_code,
+                    default_sort_mode: &input.default_sort_mode,
+                    odd_row_color: &input.odd_row_color,
+                    even_row_color: &input.even_row_color,
+                    first_column_color: &input.first_column_color,
+                    second_column_color: &input.second_column_color,
+                    series_default_checked: input.series_default_checked,
+                    description_default_checked: input.description_default_checked,
+                    watermark_default_checked: input.watermark_default_checked,
+                    design_default_checked: input.design_default_checked,
+                    engraving_default_checked: input.engraving_default_checked,
+                    perforation_default_checked: input.perforation_default_checked,
+                    context_default_checked: input.context_default_checked,
+                    colnect_links_default_checked: input.colnect_links_default_checked,
+                    colnect_image_url_default_checked: input.colnect_image_url_default_checked,
+                    colnect_metadata_default_checked: input.colnect_metadata_default_checked,
+                    replace_sg_number_default_checked: input.replace_sg_number_default_checked,
+                    right_unmatched_only_default_checked: input
+                        .right_unmatched_only_default_checked,
+                    show_imageless_left_rows_default: input.show_imageless_left_rows_default,
+                    albumeasy_auto_generate_pdf_default: input.albumeasy_auto_generate_pdf_default,
+                    albumeasy_cli_configured: input.albumeasy_cli_configured,
+                    pdf_renderer: &input.pdf_renderer,
+                    catalog_family_options: &input.catalog_family_options,
+                },
+                show_imageless_left_rows,
+            ) {
+                Ok(payload) => {
+                    input.right_map = payload
+                        .right
+                        .iter()
+                        .map(|c| (c.colnect_id.clone(), c.clone()))
+                        .collect();
+                    render_html(&payload)
                 }
-            } else {
-                input.html.clone()
+                Err(error) => {
+                    log_runtime_event(&format!(
+                        "Review UI: failed to reload compare payload from database: {}",
+                        error
+                    ));
+                    input.html.clone()
+                }
             };
 
             let mut resp = Response::from_string(html);
@@ -265,8 +270,8 @@ pub(in crate::review_ui) fn serve_review_requests(
                     &album_dir,
                     &input.album_name,
                     "config.toml",
-                    "StampAlbumGenerator2HelpManual.pdf",
                     "config_template.toml",
+                    "StampAlbumGenerator2HelpManual.pdf",
                     &req.values,
                 ) {
                     Ok(n) => SaveConfigEditorResponse {

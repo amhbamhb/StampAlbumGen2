@@ -1,3 +1,7 @@
+use super::image_matcher::{
+    DocPos, ImageMatchStats, PositionedLine, SeriesSpan, assign_images_to_series,
+    extract_placed_pdf_images,
+};
 use super::types::PdfStampRecord;
 use oxidize_pdf::operations::{ExtractImagesOptions, extract_images_from_pdf};
 use pdf_extract::{Document, MediaBox, OutputDev, OutputError, Transform};
@@ -11,15 +15,22 @@ struct LayoutText {
     glyphs: Vec<(f64, f64, f64, f64, String)>,
     word: Option<(f64, f64, f64, f64, String)>,
     text: String,
+    lines: Vec<PositionedLine>,
+    page_count: usize,
+    current_page: usize,
+    current_page_ury: f64,
 }
 
 impl OutputDev for LayoutText {
     fn begin_page(
         &mut self,
         _: u32,
-        _: &MediaBox,
+        media_box: &MediaBox,
         _: Option<(f64, f64, f64, f64)>,
     ) -> Result<(), OutputError> {
+        self.current_page = self.page_count;
+        self.page_count += 1;
+        self.current_page_ury = media_box.ury;
         Ok(())
     }
 
@@ -52,19 +63,27 @@ impl OutputDev for LayoutText {
                 .position(|g| (g.1 - y).abs() > 2.0)
                 .map_or(self.glyphs.len(), |offset| start + offset);
             self.glyphs[start..end].sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut line_text = String::new();
             let mut last_end = None;
             for (x, _, width, size, character) in &self.glyphs[start..end] {
                 if let Some(previous) = last_end {
                     let gap = x - previous;
                     if gap > size * 1.5 {
-                        self.text.push_str("   ");
-                    } else if gap > size * 0.15 && !self.text.ends_with(' ') {
-                        self.text.push(' ');
+                        line_text.push_str("   ");
+                    } else if gap > size * 0.15 && !line_text.ends_with(' ') {
+                        line_text.push(' ');
                     }
                 }
-                self.text.push_str(character);
+                line_text.push_str(character);
                 last_end = Some(x + width);
             }
+            let top_y = (self.current_page_ury - y).max(0.0);
+            self.lines.push(PositionedLine {
+                page: self.current_page,
+                top_y,
+                text: line_text.clone(),
+            });
+            self.text.push_str(&line_text);
             self.text.push('\n');
             start = end;
         }
@@ -94,15 +113,22 @@ pub fn parse_stampworld_pdf<P: AsRef<Path>>(
     start_year: &str,
     end_year: &str,
 ) -> Result<Vec<PdfStampRecord>, String> {
-    let start = start_year.to_string();
-    let end = end_year.to_string();
-    let _images = extract_stampworld_pdf_images(path.as_ref(), country, &start, &end)?;
-    println!("path imgs: {}", path.as_ref().display());
-    println!("imgs: {}", _images.len());
-    println!("start year: {}", start);
-    println!("end year: {}", end);
-    println!("country: {}", country);
-    parse_stampworld_text(&extract_stampworld_pdf_text(path)?)
+    let (records, _stats) = parse_stampworld_pdf_with_stats(path, country, start_year, end_year)?;
+    Ok(records)
+}
+
+pub fn parse_stampworld_pdf_with_stats<P: AsRef<Path>>(
+    path: P,
+    country: &str,
+    start_year: &str,
+    end_year: &str,
+) -> Result<(Vec<PdfStampRecord>, ImageMatchStats), String> {
+    let pdf_path = path.as_ref();
+    let placed_images = extract_placed_pdf_images(pdf_path, country, start_year, end_year)?;
+    let (_, positioned_lines) = extract_stampworld_pdf_layout(pdf_path)?;
+    let (mut records, spans) = parse_stampworld_positioned_lines(&positioned_lines)?;
+    let stats = assign_images_to_series(&mut records, &spans, &placed_images);
+    Ok((records, stats))
 }
 
 pub fn extract_stampworld_pdf_content<P: AsRef<Path>>(
@@ -150,7 +176,9 @@ pub fn extract_stampworld_pdf_images<P: AsRef<Path>>(
         .map_err(|e| format!("Failed to extract images: {}", e))
 }
 
-pub fn extract_stampworld_pdf_text<P: AsRef<Path>>(path: P) -> Result<String, String> {
+fn extract_stampworld_pdf_layout<P: AsRef<Path>>(
+    path: P,
+) -> Result<(String, Vec<PositionedLine>), String> {
     let mut document = Document::load(path.as_ref())
         .map_err(|e| format!("Failed to read PDF {}: {}", path.as_ref().display(), e))?;
     if document.is_encrypted() {
@@ -161,7 +189,12 @@ pub fn extract_stampworld_pdf_text<P: AsRef<Path>>(path: P) -> Result<String, St
     let mut output = LayoutText::default();
     pdf_extract::output_doc(&document, &mut output)
         .map_err(|e| format!("Failed to extract PDF text: {}", e))?;
-    Ok(output.text)
+    Ok((output.text, output.lines))
+}
+
+pub fn extract_stampworld_pdf_text<P: AsRef<Path>>(path: P) -> Result<String, String> {
+    let (text, _) = extract_stampworld_pdf_layout(path)?;
+    Ok(text)
 }
 
 fn normalized(value: &str) -> String {
@@ -198,6 +231,22 @@ fn metadata(text: &str, record: &mut PdfStampRecord) -> Result<(), String> {
 }
 
 pub fn parse_stampworld_text(text: &str) -> Result<Vec<PdfStampRecord>, String> {
+    let lines: Vec<PositionedLine> = text
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| PositionedLine {
+            page: 0,
+            top_y: idx as f64,
+            text: line.to_string(),
+        })
+        .collect();
+    let (records, _) = parse_stampworld_positioned_lines(&lines)?;
+    Ok(records)
+}
+
+pub fn parse_stampworld_positioned_lines(
+    lines: &[PositionedLine],
+) -> Result<(Vec<PdfStampRecord>, Vec<SeriesSpan>), String> {
     let heading = Regex::new(r"^((?:18|19|20)\d{2})(?:\s*[-–]\s*\d{2,4})?\s+(.+)$")
         .map_err(|e| e.to_string())?;
     let row_start =
@@ -209,17 +258,31 @@ pub fn parse_stampworld_text(text: &str) -> Result<Vec<PdfStampRecord>, String> 
     let columns = Regex::new(r"\s{2,}").map_err(|e| e.to_string())?;
     let mut group = PdfStampRecord::default();
     let mut records: Vec<PdfStampRecord> = Vec::new();
+    let mut spans: Vec<SeriesSpan> = Vec::new();
     let mut pending = String::new();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for positioned in lines {
+        let line = positioned.text.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let pos = DocPos::new(positioned.page, positioned.top_y);
         if let Some(capture) = heading.captures(line).filter(|_| !row_start.is_match(line)) {
             if !pending.is_empty() {
                 return Err(format!("Incomplete StampWorld row: {}", pending));
             }
+            let series = normalized(line);
             group = PdfStampRecord {
                 year: capture[1].to_string(),
-                series: normalized(line),
+                series: series.clone(),
                 ..Default::default()
             };
+            spans.push(SeriesSpan {
+                series,
+                heading_pos: pos,
+                first_row_pos: None,
+                last_row_pos: None,
+                record_indices: Vec::new(),
+            });
         } else if line.contains("WM:") || line.contains("Design:") || line.contains("Perforation:")
         {
             metadata(line, &mut group)?;
@@ -236,6 +299,7 @@ pub fn parse_stampworld_text(text: &str) -> Result<Vec<PdfStampRecord>, String> 
                 let mut fields = columns.splitn(body, 2);
                 let color = fields.next().unwrap_or_default();
                 let description = fields.next().unwrap_or_default();
+                let rec_idx = records.len();
                 records.push(PdfStampRecord {
                     catalog_number: capture[1].to_string(),
                     stamp_type: capture[2].to_string(),
@@ -264,6 +328,13 @@ pub fn parse_stampworld_text(text: &str) -> Result<Vec<PdfStampRecord>, String> 
                     currency: capture[10].to_string(),
                     ..group.clone()
                 });
+                if let Some(span) = spans.last_mut() {
+                    if span.first_row_pos.is_none() {
+                        span.first_row_pos = Some(pos);
+                    }
+                    span.last_row_pos = Some(pos);
+                    span.record_indices.push(rec_idx);
+                }
                 pending.clear();
             }
         } else if !line.starts_with("No.")
@@ -290,7 +361,7 @@ pub fn parse_stampworld_text(text: &str) -> Result<Vec<PdfStampRecord>, String> 
             "No StampWorld stamp records found (scanned/image-only PDFs require OCR)".to_string(),
         );
     }
-    Ok(records)
+    Ok((records, spans))
 }
 
 pub fn parse_stampworld_html(path: &Path) -> Result<Vec<PdfStampRecord>, String> {

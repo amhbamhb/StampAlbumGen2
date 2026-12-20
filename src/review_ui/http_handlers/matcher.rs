@@ -725,6 +725,15 @@ pub(super) fn handle_matcher_request(
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
             resp = resp.with_header(h);
         }
+        if let Ok(h) = Header::from_bytes(
+            &b"Cache-Control"[..],
+            &b"no-store, no-cache, must-revalidate, max-age=0"[..],
+        ) {
+            resp = resp.with_header(h);
+        }
+        if let Ok(h) = Header::from_bytes(&b"Pragma"[..], &b"no-cache"[..]) {
+            resp = resp.with_header(h);
+        }
         let _ = respond_secure(request, resp);
         return None;
     }
@@ -751,6 +760,15 @@ pub(super) fn handle_matcher_request(
         };
         let mut resp = Response::from_string(resp_json);
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
+            resp = resp.with_header(h);
+        }
+        if let Ok(h) = Header::from_bytes(
+            &b"Cache-Control"[..],
+            &b"no-store, no-cache, must-revalidate, max-age=0"[..],
+        ) {
+            resp = resp.with_header(h);
+        }
+        if let Ok(h) = Header::from_bytes(&b"Pragma"[..], &b"no-cache"[..]) {
             resp = resp.with_header(h);
         }
         let _ = respond_secure(request, resp);

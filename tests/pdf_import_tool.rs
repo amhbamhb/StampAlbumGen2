@@ -192,6 +192,159 @@ fn insert_errors_roll_back_the_entire_file_and_are_not_counted_as_duplicates() {
     );
 }
 
+#[test]
+fn real_pdf_import_matches_images_copies_to_album_dir_keeps_backup_and_backfills_existing() {
+    let temp = tempfile::tempdir().expect("isolated album dir");
+    let sw_dir = temp.path().join("stampworld");
+    std::fs::create_dir_all(&sw_dir).expect("stampworld dir");
+    let pdf_src = fixture("Great Britain - Postage stamps (1970 - 1979).pdf");
+    let pdf_copy = sw_dir.join("Great Britain - Postage stamps (1970 - 1979).pdf");
+    std::fs::copy(&pdf_src, &pdf_copy).expect("copy fixture pdf");
+
+    let db_path = temp.path().join("Great Britain.db");
+    let conn =
+        stamp_album_gen2::db_utils::init_db(&db_path.to_string_lossy()).expect("initialize schema");
+
+    // First import: should insert records, match images, copy into images/, keep backup in stampworld/<stem>/
+    let first = import_stampworld_file(&conn, &pdf_copy, "Great Britain", "1840", "9999")
+        .expect("first import");
+    println!(
+        "GB first import: found={}, imported={}, extracted={}, matched={}, backfilled={}, exact={}, first_row={}, unmatched={}",
+        first.total_found,
+        first.imported,
+        first.images_extracted,
+        first.images_matched,
+        first.images_backfilled,
+        first.series_matched_exact,
+        first.series_matched_first_only,
+        first.series_unmatched
+    );
+    assert_eq!(first.imported, 22);
+    assert!(first.images_extracted > 0, "expected extracted PDF images");
+    assert!(first.images_matched > 0, "expected matched PDF images");
+    assert_eq!(first.images_backfilled, 0);
+
+    // Backup folder must still contain extracted images
+    let backup_dir = sw_dir.join("Great Britain - Postage stamps (1970 - 1979)");
+    let backup_count = std::fs::read_dir(&backup_dir)
+        .expect("backup dir exists")
+        .count();
+    assert_eq!(backup_count, first.images_extracted);
+
+    // Album images/ folder must contain copied images and DB rows must link to them
+    let linked_rows: Vec<(String, String, Option<i64>, Option<i64>)> = {
+        let mut stmt = conn
+            .prepare("SELECT sg_number, image_path, image_width_px, image_height_px FROM stamps WHERE TRIM(COALESCE(image_path, '')) != '' ORDER BY id")
+            .expect("prepare");
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .expect("query")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect")
+    };
+    assert_eq!(linked_rows.len(), first.images_matched);
+    for (sg, rel_path, w, h) in &linked_rows {
+        assert!(
+            rel_path.starts_with("images/"),
+            "expected relative images/ path for {sg}, got {rel_path}"
+        );
+        assert!(
+            temp.path().join(rel_path).exists(),
+            "copied image missing on disk for {sg}: {rel_path}"
+        );
+        assert!(w.unwrap_or(0) >= 20 && h.unwrap_or(0) >= 20);
+    }
+
+    // Second import with images already populated -> 0 backfilled
+    let second = import_stampworld_file(&conn, &pdf_copy, "Great Britain", "1840", "9999")
+        .expect("repeat import");
+    assert_eq!(second.imported, 0);
+    assert_eq!(second.skipped, 22);
+    assert_eq!(second.images_backfilled, 0);
+
+    // Simulate an already-imported DB where one stamp has a custom image and the rest are imageless
+    let first_sg = linked_rows[0].0.clone();
+    conn.execute(
+        "UPDATE stamps SET image_path = '', image_width_px = NULL, image_height_px = NULL",
+        [],
+    )
+    .expect("clear images");
+    conn.execute(
+        "UPDATE stamps SET image_path = 'images/custom_keep.jpg' WHERE sg_number = ?1",
+        [&first_sg],
+    )
+    .expect("set custom image");
+
+    let backfill = import_stampworld_file(&conn, &pdf_copy, "Great Britain", "1840", "9999")
+        .expect("backfill import");
+    assert_eq!(backfill.imported, 0);
+    assert_eq!(backfill.skipped, 22);
+    assert_eq!(
+        backfill.images_backfilled,
+        first.images_matched - 1,
+        "should backfill all imageless matched rows without touching custom image"
+    );
+    let kept: String = conn
+        .query_row(
+            "SELECT image_path FROM stamps WHERE sg_number = ?1",
+            [&first_sg],
+            |r| r.get(0),
+        )
+        .expect("query kept custom image");
+    assert_eq!(kept, "images/custom_keep.jpg");
+}
+
+#[test]
+#[ignore = "inspects local user France PDFs in /home/ray/Documents/StampAlbumGen2/Albums/France"]
+fn inspect_local_france_pdfs_image_matching() {
+    let france_sw = Path::new("/home/ray/Documents/StampAlbumGen2/Albums/France/stampworld");
+    let temp = tempfile::tempdir().expect("temp france album");
+    let sw_dir = temp.path().join("stampworld");
+    std::fs::create_dir_all(&sw_dir).expect("mkdir");
+    let db_path = temp.path().join("France.db");
+    let conn =
+        stamp_album_gen2::db_utils::init_db(&db_path.to_string_lossy()).expect("init france db");
+
+    for page in 1..=3 {
+        let name = format!("France - Postage stamps _1849 - 2026_ - Page {page}.pdf");
+        let src = france_sw.join(&name);
+        if !src.exists() {
+            println!("Skipping missing {}", src.display());
+            continue;
+        }
+        let dst = sw_dir.join(&name);
+        std::fs::copy(&src, &dst).expect("copy france pdf");
+        let summary = import_stampworld_file(&conn, &dst, "France", "1840", "9999")
+            .expect("import france pdf");
+        println!(
+            "France Page {page}: found={}, imported={}, extracted={}, linked={}, exact_series={}, first_row_series={}, unmatched_series={}",
+            summary.total_found,
+            summary.imported,
+            summary.images_extracted,
+            summary.images_matched,
+            summary.series_matched_exact,
+            summary.series_matched_first_only,
+            summary.series_unmatched
+        );
+    }
+
+    let mut stmt = conn
+        .prepare("SELECT series, COUNT(*), SUM(CASE WHEN TRIM(COALESCE(image_path,'')) != '' THEN 1 ELSE 0 END) FROM stamps GROUP BY series ORDER BY MIN(id)")
+        .expect("prepare");
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })
+        .expect("query");
+    for row in rows {
+        let (series, total, with_img) = row.expect("row");
+        println!("  [{with_img}/{total}] {series}");
+    }
+}
+
 // #[test]
 // fn filters_years_imports_html_and_reports_invalid_inputs() {
 //     let conn = stamp_album_gen2::db_utils::init_db(":memory:").expect("initialize schema");
