@@ -602,9 +602,9 @@ Need richer stamp metadata—such as cross-catalog numbers (Scott, Michel, Stanl
 )
 #v(6pt)
 
-==== 2.3.2.3 Stamp Page Import (PDF/HTML — Work in Progress)
+==== 2.3.2.3 Stamp Page Import (PDF/HTML)
 
-The *Stamp Page Import* card lets you import saved stamp catalog web pages (`.html`) or PDF-created stamp pages (`.pdf`) directly into the active country's database.
+The *Stamp Page Import* card lets you import saved stamp catalog web pages (`.html`) or browser-printed PDF stamp pages (`.pdf`) directly into the active country's database—now with automatic per-series image matching, missing-image backfill on re-import, and one-click *Refresh Stamps*.
 
 #block(
   breakable: false,
@@ -614,18 +614,18 @@ The *Stamp Page Import* card lets you import saved stamp catalog web pages (`.ht
   radius: 4pt,
   inset: 8pt,
   [
-    #text(size: 9.1pt, weight: "bold", fill: rgb("#92400E"))[Work in Progress — Partial Site & PDF Support]
+    #text(size: 9.1pt, weight: "bold", fill: rgb("#92400E"))[Active Development — StampWorld PDF & HTML Support]
     #v(2pt)
     #set text(size: 8.7pt, fill: rgb("#1F2A37"))
     #set par(justify: false, leading: 0.55em)
-    *Stamp Page Import (PDF/HTML)* is actively being developed and is currently *partially working*. It can already import PDF-created stamp pages and saved pages from a couple of stamp catalog websites (primarily StampWorld-formatted HTML and PDF exports), but it does not yet recognize every stamp website or custom PDF layout. Ongoing improvements are tracked in GitHub Issue `#174`.
+    *Stamp Page Import (PDF/HTML)* fully supports browser-printed StampWorld PDF pages—including automatic image extraction, per-series image-to-stamp matching, album `images/` copying, and re-import image backfill—as well as StampWorld HTML exports. Support for additional stamp catalog websites and custom PDF layouts is tracked in GitHub Issue `#174`.
   ],
 )
 #v(4pt)
 
 #config_row(
   "Stamp Page Import Card",
-  "Figure 2.7t: The Stamp Page Import card confirming the active country and launching the PDF/HTML importer.",
+  "Figure 2.7t: The Stamp Page Import card confirming the active country, launching the PDF/HTML importer with automatic image matching, and offering one-click Refresh Stamps.",
   "../images/fig2_7t_stamp_page_import_card.png",
   img_width: 46%,
   [
